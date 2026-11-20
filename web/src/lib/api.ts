@@ -34,6 +34,23 @@ export interface ArrayStatus {
 	parityDisks: number;
 	dataDisks: number;
 	parityCheck: ParityCheck | null;
+	snapshot: SnapshotInfo | null; // snapshot parity (SnapRAID)
+	problems: string[] | null;
+}
+
+export interface SnapshotInfo {
+	lastSync: string | null; // RFC 3339
+	checkedAt: string | null;
+	pendingChanges: number;
+	added: number;
+	removed: number;
+	updated: number;
+	moved: number;
+	neverScrubbedPct: number;
+	oldestScrubDays: number;
+	errors: number;
+	syncInProgress: boolean;
+	warnings: string[] | null;
 }
 
 export interface ParityCheck {

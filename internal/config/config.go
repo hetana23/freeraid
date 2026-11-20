@@ -33,7 +33,8 @@ type ServerConfig struct {
 
 // StorageConfig selects the array implementation.
 type StorageConfig struct {
-	Backend string `yaml:"backend"` // mock | host | snapraid | nonraid
+	Backend  string          `yaml:"backend"` // mock | host | snapraid | nonraid
+	SnapRAID *SnapRAIDConfig `yaml:"snapraid"`
 }
 
 // Default returns a config suitable for local development.
@@ -104,6 +105,14 @@ func (c Config) Validate() error {
 	case "mock", "host", "snapraid", "nonraid":
 	default:
 		return fmt.Errorf("storage.backend %q is not one of mock, host, snapraid, nonraid", c.Storage.Backend)
+	}
+	if c.Storage.Backend == "snapraid" {
+		if c.Storage.SnapRAID == nil {
+			return errors.New("storage.backend is snapraid but the storage.snapraid section is missing")
+		}
+		if err := c.Storage.SnapRAID.Validate(); err != nil {
+			return err
+		}
 	}
 	if c.System.Metrics != "host" && c.System.Metrics != "mock" {
 		return fmt.Errorf("system.metrics %q is not one of host, mock", c.System.Metrics)

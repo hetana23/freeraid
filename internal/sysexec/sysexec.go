@@ -1,0 +1,53 @@
+// Package sysexec is the only way freeRaid runs system commands that change
+// or inspect storage (docs/ko/design-snapraid-backend.md §8). Commands not on
+// the allow list cannot be run at all, which keeps a bug or a bad request from
+// reaching tools like mkfs before the plan/confirm flow exists.
+package sysexec
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+)
+
+// allowed lists the executables freeraidd may run. Destructive tools
+// (sgdisk, mkfs.*) are added only together with the plan/confirm flow.
+var allowed = map[string]bool{
+	"snapraid":  true,
+	"systemctl": true,
+}
+
+// Result is a finished command.
+type Result struct {
+	Output   []byte // stdout and stderr combined, as a person would see them
+	ExitCode int
+}
+
+// Runner runs a command. Tests substitute a fake.
+type Runner func(ctx context.Context, name string, args ...string) (Result, error)
+
+// ErrNotAllowed is returned for executables outside the allow list.
+var ErrNotAllowed = errors.New("command not allowed")
+
+// Run executes an allowed command. A non-zero exit status is not an error
+// (SnapRAID uses exit codes to report findings); err is set only when the
+// command could not run or was cancelled.
+func Run(ctx context.Context, name string, args ...string) (Result, error) {
+	if !allowed[name] {
+		return Result{}, fmt.Errorf("%w: %s", ErrNotAllowed, name)
+	}
+	var out bytes.Buffer
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && ctx.Err() == nil {
+		return Result{Output: out.Bytes(), ExitCode: exitErr.ExitCode()}, nil
+	}
+	if err != nil {
+		return Result{Output: out.Bytes(), ExitCode: -1}, fmt.Errorf("%s: %w", name, err)
+	}
+	return Result{Output: out.Bytes()}, nil
+}

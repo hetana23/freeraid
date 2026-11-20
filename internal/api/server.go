@@ -61,6 +61,7 @@ func New(d Deps) *Server {
 	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
 	s.mux.HandleFunc("GET /api/v1/network", list(s.inv.Interfaces))
 	s.mux.HandleFunc("GET /api/v1/notifications", list(s.inv.Notifications))
+	s.mux.HandleFunc("POST /api/v1/storage/refresh", s.refreshStorage)
 	s.mux.HandleFunc("POST /api/v1/apps/{name}/start", s.setApp(true))
 	s.mux.HandleFunc("POST /api/v1/apps/{name}/stop", s.setApp(false))
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
@@ -132,6 +133,28 @@ func (s *Server) array(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a)
+}
+
+// Refresher is implemented by backends whose status is expensive to read
+// (it may wake spun-down disks), so it is only refreshed on request.
+type Refresher interface {
+	Refresh(ctx context.Context) error
+}
+
+func (s *Server) refreshStorage(w http.ResponseWriter, r *http.Request) {
+	rf, ok := s.store.(Refresher)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "this storage backend has nothing to refresh")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+	defer cancel()
+	if err := rf.Refresh(ctx); err != nil {
+		slog.Error("storage refresh", "err", err)
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) setApp(running bool) http.HandlerFunc {

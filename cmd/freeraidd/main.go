@@ -20,6 +20,7 @@ import (
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/storage/host"
 	"github.com/freeraid/freeraid/internal/storage/mock"
+	"github.com/freeraid/freeraid/internal/storage/snapraid"
 	"github.com/freeraid/freeraid/internal/sysinfo"
 	"github.com/freeraid/freeraid/internal/version"
 )
@@ -63,13 +64,13 @@ func run() error {
 		cfg.Server.WebDir = *webDir
 	}
 
-	store, err := newBackend(cfg.Storage.Backend)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	store, err := newBackend(ctx, cfg.Storage)
 	if err != nil {
 		return err
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	var sys sysinfo.Provider = sysinfo.Mock{}
 	if cfg.System.Metrics == "host" {
@@ -138,16 +139,29 @@ func loadConfig(path, fallback string) (config.Config, config.Source, error) {
 	return cfg, config.SourceFile, nil
 }
 
-func newBackend(name string) (storage.Backend, error) {
-	switch name {
+func newBackend(ctx context.Context, sc config.StorageConfig) (storage.Backend, error) {
+	switch sc.Backend {
 	case "mock":
 		return mock.New(), nil
 	case "host":
 		// Real disks, read-only, no array. SMART is cached for 30 s.
 		return host.New(30 * time.Second), nil
-	case "snapraid", "nonraid":
-		return nil, fmt.Errorf("storage backend %q is not implemented yet; use \"mock\"", name)
+	case "snapraid":
+		b := snapraid.New(*sc.SnapRAID)
+		if sc.SnapRAID.AutostartEnabled() {
+			// Mounting can take a while (device timeouts for missing disks);
+			// the API serves meanwhile and reports the array as stopped.
+			go func() {
+				if err := b.Start(ctx); err != nil {
+					slog.Error("array did not start", "err", err)
+				}
+			}()
+		}
+		go b.RefreshLoop(ctx)
+		return b, nil
+	case "nonraid":
+		return nil, fmt.Errorf("storage backend %q is not implemented yet", sc.Backend)
 	default:
-		return nil, fmt.Errorf("unknown storage backend %q", name)
+		return nil, fmt.Errorf("unknown storage backend %q", sc.Backend)
 	}
 }

@@ -137,6 +137,14 @@ func TestAppStartStop(t *testing.T) {
 	}
 }
 
+func TestRefreshNotImplementedForMock(t *testing.T) {
+	rec := httptest.NewRecorder()
+	newTest("").ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storage/refresh", nil))
+	if rec.Code != http.StatusNotImplemented {
+		t.Errorf("status = %d, want 501", rec.Code)
+	}
+}
+
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {

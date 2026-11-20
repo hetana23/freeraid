@@ -4,7 +4,10 @@
 // Backend, so the API and UI never depend on a specific parity technology.
 package storage
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // DiskRole is what a disk is used for.
 type DiskRole string
@@ -80,6 +83,28 @@ type ArrayStatus struct {
 	DataDisks   int        `json:"dataDisks"`
 	// ParityCheck is the last or current parity check; nil if none has run.
 	ParityCheck *ParityCheck `json:"parityCheck"`
+	// Snapshot describes snapshot parity (SnapRAID): what is protected as of
+	// the last sync. Nil for realtime parity or when unknown.
+	Snapshot *SnapshotInfo `json:"snapshot"`
+	// Problems are human-readable reasons the array is not fully healthy
+	// (missing disks, refusal to start, SnapRAID warnings).
+	Problems []string `json:"problems"`
+}
+
+// SnapshotInfo is the state of snapshot parity — design-snapraid-backend.md §5.
+type SnapshotInfo struct {
+	LastSync         *time.Time `json:"lastSync"`       // last successful sync or scrub that saved state
+	CheckedAt        *time.Time `json:"checkedAt"`      // when status/diff below were read
+	PendingChanges   int        `json:"pendingChanges"` // files changed since the last sync
+	Added            int        `json:"added"`
+	Removed          int        `json:"removed"`
+	Updated          int        `json:"updated"`
+	Moved            int        `json:"moved"`
+	NeverScrubbedPct int        `json:"neverScrubbedPct"` // share of the array never scrubbed
+	OldestScrubDays  int        `json:"oldestScrubDays"`
+	Errors           int        `json:"errors"`         // blocks needing `fix`
+	SyncInProgress   bool       `json:"syncInProgress"` // interrupted sync to resume
+	Warnings         []string   `json:"warnings"`       // SnapRAID's own alarms
 }
 
 // ParityCheck reports a parity check (scrub) run.

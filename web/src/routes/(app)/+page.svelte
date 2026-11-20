@@ -37,6 +37,14 @@
 	let cpuTemp = $derived(system.data?.cpuTempC ?? null);
 	let arrayPct = $derived(array.data ? percent(array.data.usedBytes, array.data.sizeBytes) : 0);
 	let parityHealthy = $derived(!!array.data?.protected && !array.data.parityCheck?.errors);
+	let snap = $derived(array.data?.snapshot ?? null);
+	// Badge for snapshot parity: never synced and stale/unprotected are different stories.
+	let parityBadge = $derived.by((): { status: 'ok' | 'warn' | 'danger'; label: string } => {
+		if (parityHealthy) return { status: 'ok', label: 'Healthy' };
+		if (snap && (snap.errors > 0 || array.data?.state === 'stopped')) return { status: 'danger', label: 'Error' };
+		if (snap && !snap.lastSync) return { status: 'warn', label: 'Not synced' };
+		return array.data?.parityMode === 'snapshot' ? { status: 'warn', label: 'Warning' } : { status: 'danger', label: 'Error' };
+	});
 
 	let configured = $derived((array.data?.dataDisks ?? 0) > 0);
 
@@ -91,7 +99,7 @@
 		{#snippet actions()}
 			{#if array.data && configured}
 				<span class="caption muted">패리티</span>
-				<StatusBadge status={parityHealthy ? 'ok' : 'danger'} label={parityHealthy ? 'Healthy' : 'Error'} />
+				<StatusBadge status={parityBadge.status} label={parityBadge.label} />
 			{:else if array.data}
 				<StatusBadge status="unknown" label="Not configured" />
 			{/if}
@@ -104,6 +112,30 @@
 				<span class="muted">/ {bytes(array.data.sizeBytes)} · {arrayPct}%</span>
 			</div>
 			<UsageBar value={arrayPct} />
+			{#if snap}
+				<dl class="snapshot">
+					<div>
+						<dt>마지막 동기화</dt>
+						<dd>{snap.lastSync ? ago(snap.lastSync) : '없음'}</dd>
+					</div>
+					<div>
+						<dt>동기화 후 변경</dt>
+						<dd class:warn-text={snap.pendingChanges > 0}>
+							{snap.checkedAt ? `${snap.pendingChanges}개` : '확인 전'}
+						</dd>
+					</div>
+					<div>
+						<dt>검사 안 된 영역</dt>
+						<dd>{snap.checkedAt ? `${snap.neverScrubbedPct}%` : '—'}</dd>
+					</div>
+				</dl>
+				{#if snap.pendingChanges > 0}
+					<p class="caption muted">변경된 파일은 다음 동기화 전까지 패리티로 보호되지 않습니다.</p>
+				{/if}
+				{#each array.data.problems ?? [] as p (p)}
+					<p class="caption problem" role="status">{p}</p>
+				{/each}
+			{/if}
 		{/if}
 		<div class="table">
 			<DataTable
@@ -298,6 +330,26 @@
 
 	.table {
 		margin-top: var(--sp-3);
+	}
+
+	.snapshot {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: var(--sp-2);
+		margin: var(--sp-3) 0 0;
+	}
+
+	.snapshot dd {
+		font-weight: var(--fw-semibold);
+	}
+
+	.warn-text {
+		color: var(--warn);
+	}
+
+	.problem {
+		color: var(--warn);
+		margin-top: var(--sp-1);
 	}
 
 	.usage-cell {

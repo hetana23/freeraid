@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { useArray, useDisks, useSystem } from '#lib/live.svelte.ts';
 	import { health } from '#lib/health.ts';
+	import { ago } from '#lib/format.ts';
 	import StatusBadge from '#lib/ui/StatusBadge.svelte';
 	import UsageBar from '#lib/ui/UsageBar.svelte';
 	import Search from '@lucide/svelte/icons/search';
@@ -42,7 +43,14 @@
 		const state = { started: '어레이 시작됨', stopped: '어레이 중지됨', degraded: '어레이 성능 저하', syncing: '어레이 동기화 중' }[array.data.state];
 		if (array.data.dataDisks === 0) return `어레이 미구성 · 디스크 ${disks.data?.length ?? 0}개 감지`;
 		const pc = array.data.parityCheck;
-		return pc?.running ? `${state} · 패리티 검사 ${Math.round(pc.progressPct)}% 진행 중` : state;
+		if (pc?.running) return `${state} · 패리티 검사 ${Math.round(pc.progressPct)}% 진행 중`;
+		const snap = array.data.snapshot;
+		if (snap) {
+			const sync = snap.lastSync ? `마지막 동기화 ${ago(snap.lastSync)}` : '동기화 기록 없음';
+			const pending = snap.checkedAt ? ` · 동기화 후 변경 ${snap.pendingChanges}개` : '';
+			return `${state} · ${sync}${pending}`;
+		}
+		return state;
 	});
 </script>
 

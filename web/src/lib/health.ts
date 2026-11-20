@@ -3,6 +3,9 @@ import type { ArrayStatus, Disk, SystemInfo } from './api.ts';
 import { percent } from './format.ts';
 import { TEMP_DANGER, TEMP_WARN, USAGE_DANGER, type Status } from './status.ts';
 
+// A sync older than this with unsynced changes is worth a warning.
+const SYNC_STALE_MS = 24 * 60 * 60 * 1000;
+
 export interface Health {
 	status: Status;
 	label: string; // short word for the badge
@@ -28,6 +31,18 @@ export function health(
 	if (array.state === 'degraded') danger.push('어레이 성능 저하');
 	if (configured && !array.protected && array.state !== 'stopped') warn.push('패리티 보호 없음');
 	if (array.parityCheck?.errors) danger.push(`패리티 오류 ${array.parityCheck.errors}건`);
+
+	// Snapshot parity (SnapRAID) protects only what the last sync captured.
+	const snap = array.snapshot;
+	if (configured && snap) {
+		if (snap.errors > 0) danger.push(`패리티 오류 블록 ${snap.errors}개 — 복구(fix) 필요`);
+		if (snap.syncInProgress) warn.push('중단된 패리티 동기화가 있음');
+		if (!snap.lastSync) warn.push('패리티 동기화가 한 번도 실행되지 않음');
+		else if (snap.pendingChanges > 0 && Date.now() - Date.parse(snap.lastSync) > SYNC_STALE_MS)
+			warn.push(`마지막 동기화 이후 파일 ${snap.pendingChanges}개가 보호되지 않음`);
+	}
+	// Backend-reported problems (missing disks are already covered per disk).
+	for (const p of array.problems ?? []) if (!p.includes('찾을 수 없음')) warn.push(p);
 
 	for (const d of disks) {
 		if (d.state === 'failed' || d.state === 'missing') danger.push(`${d.name} 사용 불가`);

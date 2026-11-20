@@ -327,6 +327,11 @@ type Planner interface {
 ## 11. 구현 순서
 
 1. **읽기 전용 연결:** 손으로 구성한 SnapRAID 어레이(VM)를 `snapraid` 백엔드가 읽어서 대시보드에 보여 줌 — `config.go`, `render.go`(검증용), `parse.go`, `backend.go`
+   - **구현됨 (VM 에서 확인):** 설정 검증, `snapraid.conf`·마운트 유닛 생성, 부팅 시 자동 시작(마운트만, 포맷·sync 없음), 빠진 디스크는 건너뛰고 degraded, status/diff 파싱, 마지막 동기화(content 파일 시각), 갱신 API. 명령은 `internal/sysexec` 허용 목록(`snapraid`, `systemctl`)으로만 실행
+   - **VM 에서 배운 것:**
+     - mergerfs 를 셸에서 띄우면 그 세션이 끝날 때 함께 종료된다 → 풀은 반드시 systemd mount 유닛
+     - SnapRAID 자체도 위험한 sync 를 막는다: 디스크의 기존 파일이 전부 사라졌으면 `diff` 가 경고하고 `sync` 는 `--force-empty` 없이는 거부한다. freeRaid 는 이 경고를 문제 목록에 올리고 "보호 중" 표시를 끈다
+     - 데이터 디스크가 빠진 상태에서는 `snapraid status`/`diff` 가 실패해 "확인 전"으로 남는다 → 2단계에서 빠진 디스크를 알려 주는 별도 처리 필요
 2. **Job:** sync / scrub 실행·진행률·취소, 하단 상태 바 연동, 자동 sync 보호 장치
 3. **가져오기:** `import_array` 계획 (포맷 없음 → 위험이 가장 낮은 첫 변경 작업)
 4. **생성:** `create_array` (포맷 포함), 시리얼 확인 UI

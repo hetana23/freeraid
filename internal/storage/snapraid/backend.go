@@ -1,0 +1,457 @@
+package snapraid
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/freeraid/freeraid/internal/config"
+	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/freeraid/freeraid/internal/storage/discovery"
+	"github.com/freeraid/freeraid/internal/sysexec"
+)
+
+// Lister is satisfied by *discovery.Discoverer.
+type Lister interface {
+	List(ctx context.Context) ([]storage.Disk, error)
+}
+
+// Backend implements storage.Backend for SnapRAID + mergerfs.
+//
+// This is step 1 of the design (§11): it starts an array that is already
+// partitioned and formatted — generating snapraid.conf and systemd mount
+// units from freeraid.yaml on every (RAM) boot — and reports its state.
+// It never partitions, formats or syncs.
+type Backend struct {
+	layout Layout
+
+	// Replaceable for tests.
+	lister    Lister
+	run       sysexec.Runner
+	byIDDir   string
+	confPath  string
+	unitDir   string
+	mounts    func() (map[string]mountInfo, error)
+	statfs    func(path string) (size, used uint64, err error)
+	now       func() time.Time
+	discTTL   time.Duration
+	statusTTL time.Duration
+	root      string // prefix for content-file paths (tests relocate /mnt)
+
+	mu        sync.Mutex
+	disks     []storage.Disk // last discovery result
+	discAt    time.Time
+	startErr  error
+	status    *Status
+	changes   *Changes
+	checkedAt time.Time
+	refreshMu sync.Mutex // one snapraid status/diff run at a time
+}
+
+type mountInfo struct {
+	Source, FSType string
+}
+
+// New returns a backend for a validated config.
+func New(s config.SnapRAIDConfig) *Backend {
+	return &Backend{
+		layout:    NewLayout(s),
+		lister:    discovery.New(),
+		run:       sysexec.Run,
+		byIDDir:   "/dev/disk/by-id",
+		confPath:  ConfPath,
+		unitDir:   UnitDir,
+		mounts:    readMountinfo,
+		statfs:    statfs,
+		now:       time.Now,
+		discTTL:   30 * time.Second,
+		statusTTL: 24 * time.Hour,
+	}
+}
+
+// Name implements storage.Backend.
+func (b *Backend) Name() string { return "snapraid" }
+
+// resolve maps a by-id name to its kernel device ("" if absent).
+func (b *Backend) resolve(id string) string {
+	dev, err := filepath.EvalSymlinks(filepath.Join(b.byIDDir, id))
+	if err != nil {
+		return ""
+	}
+	return dev
+}
+
+func (b *Backend) members() []Disk { return append(slices.Clone(b.layout.Parity), b.layout.Data...) }
+
+// Start mounts the array: checks every configured disk, writes
+// snapraid.conf and mount units, and starts them through systemd. Missing
+// disks are skipped (the array comes up degraded); a configured disk that
+// turns out to be the boot/system disk aborts the start.
+func (b *Backend) Start(ctx context.Context) error {
+	err := b.start(ctx)
+	b.mu.Lock()
+	b.startErr = err
+	b.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	go func() {
+		if err := b.Refresh(context.WithoutCancel(ctx)); err != nil {
+			slog.Warn("snapraid status after start", "err", err)
+		}
+	}()
+	return nil
+}
+
+func (b *Backend) start(ctx context.Context) error {
+	found, err := b.lister.List(ctx)
+	if err != nil {
+		return fmt.Errorf("discover disks: %w", err)
+	}
+	system := map[string]bool{}
+	for _, d := range found {
+		if d.System {
+			system[d.Device] = true
+		}
+	}
+
+	var present []Disk
+	for _, d := range b.members() {
+		dev := b.resolve(d.ID)
+		switch {
+		case dev == "":
+			slog.Warn("array disk missing", "slot", d.Name, "id", d.ID)
+		case system[dev]:
+			return fmt.Errorf("refusing to start: %s (%s) is the boot/system disk", d.Name, d.ID)
+		case b.resolve(d.ID+"-part1") == "":
+			return fmt.Errorf("refusing to start: %s (%s) has no partition 1 — is it formatted?", d.Name, d.ID)
+		default:
+			present = append(present, d)
+		}
+	}
+
+	var presentData []Disk
+	for _, d := range present {
+		if strings.HasPrefix(d.Name, "disk") {
+			presentData = append(presentData, d)
+		}
+	}
+	if len(presentData) == 0 {
+		return errors.New("no data disk is present")
+	}
+
+	files := []File{b.layout.SnapRAIDConf()}
+	for _, d := range present {
+		files = append(files, DiskUnit(d))
+	}
+	files = append(files, b.layout.PoolUnit(presentData))
+	for _, f := range files {
+		p := f.Path
+		if strings.HasPrefix(p, UnitDir) {
+			p = filepath.Join(b.unitDir, strings.TrimPrefix(p, UnitDir))
+		} else if p == ConfPath {
+			p = b.confPath
+		}
+		if err := writeFileAtomic(p, []byte(f.Content)); err != nil {
+			return err
+		}
+	}
+
+	if err := b.systemctl(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	units := []string{}
+	for _, d := range present {
+		units = append(units, d.Unit())
+	}
+	units = append(units, MountUnitName(b.layout.Pool.Mount))
+	if err := b.systemctl(ctx, append([]string{"start"}, units...)...); err != nil {
+		return err
+	}
+	slog.Info("array started", "disks", len(present), "of", len(b.members()), "pool", b.layout.Pool.Mount)
+	return nil
+}
+
+func (b *Backend) systemctl(ctx context.Context, args ...string) error {
+	r, err := b.run(ctx, "systemctl", args...)
+	if err != nil {
+		return err
+	}
+	if r.ExitCode != 0 {
+		return fmt.Errorf("systemctl %s: exit %d: %s", strings.Join(args, " "), r.ExitCode, strings.TrimSpace(string(r.Output)))
+	}
+	return nil
+}
+
+// Refresh runs `snapraid status` and `snapraid diff` and caches the result.
+// Both read every data disk, so this wakes spun-down disks: it runs after
+// start, once a day, and on explicit request — never on UI polls (§5).
+func (b *Backend) Refresh(ctx context.Context) error {
+	b.refreshMu.Lock()
+	defer b.refreshMu.Unlock()
+
+	st, err := b.run(ctx, "snapraid", "-c", b.confPath, "status")
+	if err != nil {
+		return err
+	}
+	if st.ExitCode != 0 {
+		return fmt.Errorf("snapraid status: exit %d: %s", st.ExitCode, lastLine(st.Output))
+	}
+	df, err := b.run(ctx, "snapraid", "-c", b.confPath, "diff")
+	if err != nil {
+		return err
+	}
+	if df.ExitCode != 0 && df.ExitCode != 2 { // 2 = there are differences
+		return fmt.Errorf("snapraid diff: exit %d: %s", df.ExitCode, lastLine(df.Output))
+	}
+	s, c := ParseStatus(string(st.Output)), ParseDiff(string(df.Output))
+	b.mu.Lock()
+	b.status, b.changes, b.checkedAt = &s, &c, b.now()
+	b.mu.Unlock()
+	return nil
+}
+
+// RefreshLoop refreshes once per statusTTL until ctx ends.
+func (b *Backend) RefreshLoop(ctx context.Context) {
+	t := time.NewTicker(b.statusTTL)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := b.Refresh(ctx); err != nil {
+				slog.Warn("snapraid daily status", "err", err)
+			}
+		}
+	}
+}
+
+func lastLine(out []byte) string {
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	return lines[len(lines)-1]
+}
+
+func (b *Backend) discovered(ctx context.Context) ([]storage.Disk, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.disks == nil || b.now().Sub(b.discAt) >= b.discTTL {
+		d, err := b.lister.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		b.disks, b.discAt = d, b.now()
+	}
+	return slices.Clone(b.disks), nil
+}
+
+// Disks implements storage.Backend: configured slots first (missing ones
+// included), then any other disk as unassigned.
+func (b *Backend) Disks(ctx context.Context) ([]storage.Disk, error) {
+	found, err := b.discovered(ctx)
+	if err != nil {
+		return nil, err
+	}
+	mounts, _ := b.mounts()
+	byDev := map[string]storage.Disk{}
+	for _, d := range found {
+		byDev[d.Device] = d
+	}
+
+	var out []storage.Disk
+	used := map[string]bool{}
+	for _, m := range b.members() {
+		role := storage.RoleData
+		if strings.HasPrefix(m.Name, "parity") {
+			role = storage.RoleParity
+		}
+		dev := b.resolve(m.ID)
+		d, ok := byDev[dev]
+		if dev == "" || !ok {
+			out = append(out, storage.Disk{ID: m.ID, Name: m.Name, Role: role, State: storage.DiskMissing,
+				Warnings: []string{"disk not found: " + m.ID}})
+			continue
+		}
+		used[dev] = true
+		d.ID, d.Name, d.Role = m.ID, m.Name, role
+		if _, mounted := mounts[m.Dir]; mounted {
+			if size, u, err := b.statfs(m.Dir); err == nil {
+				d.SizeBytes, d.UsedBytes = size, u
+			}
+		}
+		out = append(out, cloneDisk(d))
+	}
+	for _, d := range found {
+		if !used[d.Device] {
+			d.Role = storage.RoleUnassigned
+			out = append(out, cloneDisk(d))
+		}
+	}
+	return out, nil
+}
+
+func cloneDisk(d storage.Disk) storage.Disk {
+	if d.TempC != nil {
+		t := *d.TempC
+		d.TempC = &t
+	}
+	d.Warnings = slices.Clone(d.Warnings)
+	return d
+}
+
+// Array implements storage.Backend.
+func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
+	disks, err := b.Disks(ctx)
+	if err != nil {
+		return storage.ArrayStatus{}, err
+	}
+	mounts, _ := b.mounts()
+
+	var problems []string
+	missing, unmountedData := 0, 0
+	for _, d := range disks {
+		if d.State == storage.DiskMissing {
+			missing++
+			problems = append(problems, fmt.Sprintf("%s 디스크를 찾을 수 없음 (%s)", d.Name, d.ID))
+		}
+	}
+	for _, d := range b.layout.Data {
+		if _, ok := mounts[d.Dir]; !ok {
+			unmountedData++
+		}
+	}
+	_, poolUp := mounts[b.layout.Pool.Mount]
+
+	state := storage.ArrayStarted
+	switch {
+	case !poolUp:
+		state = storage.ArrayStopped
+	case missing > 0 || unmountedData > 0:
+		state = storage.ArrayDegraded
+	}
+
+	b.mu.Lock()
+	startErr, st, ch, checked := b.startErr, b.status, b.changes, b.checkedAt
+	b.mu.Unlock()
+	if startErr != nil {
+		problems = append(problems, "어레이 시작 실패: "+startErr.Error())
+	}
+
+	s := storage.Summarize(disks, state, storage.ParitySnapshot)
+	snap := &storage.SnapshotInfo{LastSync: b.lastSync()}
+	if st != nil && ch != nil {
+		t := checked
+		snap.CheckedAt = &t
+		snap.PendingChanges = ch.Pending()
+		snap.Added, snap.Removed, snap.Updated, snap.Moved = ch.Added, ch.Removed, ch.Updated, ch.Moved
+		snap.NeverScrubbedPct, snap.OldestScrubDays = st.NeverScrubbedPct, st.OldestScrubDays
+		snap.Errors, snap.SyncInProgress = st.Errors, st.SyncInProgress
+		snap.Warnings = ch.Warnings
+		problems = append(problems, ch.Warnings...)
+	}
+	s.Snapshot = snap
+	// Snapshot parity protects only what the last sync captured, so
+	// "protected" needs a successful sync, no errors, no half-done sync and
+	// no SnapRAID alarm (e.g. a disk whose files all vanished — syncing then
+	// would overwrite the parity needed to recover them). Files changed since
+	// the last sync are reported separately (PendingChanges), not here, or
+	// the array would almost never count as protected between nightly syncs.
+	s.Protected = s.Protected && state == storage.ArrayStarted && snap.LastSync != nil &&
+		snap.Errors == 0 && !snap.SyncInProgress && len(snap.Warnings) == 0
+	s.Problems = problems
+	return s, nil
+}
+
+// lastSync is the newest content-file modification time: SnapRAID rewrites
+// the content files at the end of every successful sync or scrub. Stat only
+// touches cached metadata, so it does not spin disks up in practice.
+func (b *Backend) lastSync() *time.Time {
+	var newest time.Time
+	for _, c := range b.layout.Content {
+		if fi, err := os.Stat(b.contentPath(c)); err == nil && fi.ModTime().After(newest) {
+			newest = fi.ModTime()
+		}
+	}
+	if newest.IsZero() {
+		return nil
+	}
+	return &newest
+}
+
+func (b *Backend) contentPath(p string) string { return b.root + p }
+
+// readMountinfo returns mount points from /proc/self/mountinfo.
+func readMountinfo() (map[string]mountInfo, error) {
+	data, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return nil, err
+	}
+	return parseMountinfo(string(data)), nil
+}
+
+func parseMountinfo(s string) map[string]mountInfo {
+	out := map[string]mountInfo{}
+	for _, line := range strings.Split(s, "\n") {
+		// id parent major:minor root mountpoint options [optional...] - fstype source superopts
+		left, right, ok := strings.Cut(line, " - ")
+		if !ok {
+			continue
+		}
+		lf, rf := strings.Fields(left), strings.Fields(right)
+		if len(lf) < 5 || len(rf) < 2 {
+			continue
+		}
+		out[unescapeMount(lf[4])] = mountInfo{FSType: rf[0], Source: rf[1]}
+	}
+	return out
+}
+
+// unescapeMount decodes the octal escapes mountinfo uses for spaces etc.
+func unescapeMount(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+3 < len(s) {
+			var v int
+			if _, err := fmt.Sscanf(s[i+1:i+4], "%o", &v); err == nil {
+				b.WriteByte(byte(v))
+				i += 3
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+func statfs(path string) (size, used uint64, err error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil {
+		return 0, 0, err
+	}
+	bs := uint64(st.Bsize)
+	return st.Blocks * bs, (st.Blocks - st.Bfree) * bs, nil
+}
+
+// writeFileAtomic writes via a temp file + rename so a crash never leaves a
+// half-written unit or config behind.
+func writeFileAtomic(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}

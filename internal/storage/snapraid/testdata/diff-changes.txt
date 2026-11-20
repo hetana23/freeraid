@@ -1,0 +1,18 @@
+Loading state from /mnt/disk1/.snapraid.content...
+Comparing...
+move media/a.bin -> media/a-renamed.bin
+add media/d.bin
+update backup/pc.img
+remove photos/y.jpg
+WARNING! All the files previously present in disk 'disk3' at dir '/mnt/disk3/'
+are now missing or have been rewritten!
+This could occur when restoring a disk from a backup
+program that is not setting correctly the timestamps.
+       3 equal
+       1 added
+       1 removed
+       1 updated
+       1 moved
+       0 copied
+       0 restored
+There are differences!
