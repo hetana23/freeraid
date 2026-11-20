@@ -58,14 +58,21 @@ type lsblkDevice struct {
 	Serial      *string       `json:"serial"`
 	Rota        bool          `json:"rota"`
 	Tran        *string       `json:"tran"`
+	Label       *string       `json:"label"` // filesystem label
 	Mountpoints []*string     `json:"mountpoints"`
 	Children    []lsblkDevice `json:"children"`
 }
 
-var lsblkArgs = []string{"--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,ROTA,TRAN,MOUNTPOINTS"}
+var lsblkArgs = []string{"--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,ROTA,TRAN,LABEL,MOUNTPOINTS"}
 
 // systemMounts are mount points that mark the disk holding the OS.
 var systemMounts = []string{"/", "/boot", "/boot/efi", "/usr"}
+
+// BootLabel is the filesystem label of the freeRaid boot disk
+// (docs/ko/design-os-image.md §2). The OS runs from RAM and live-boot
+// unmounts the boot disk after copying the image, so mount points alone
+// cannot identify it — the label can.
+const BootLabel = "FREERAID"
 
 // List returns every whole disk (no partitions, loop, zram or optical
 // drives), all as unassigned. Array backends assign roles on top of this.
@@ -125,9 +132,12 @@ func isVirtualName(name string) bool {
 	return false
 }
 
-// holdsSystem reports whether the device or any partition on it is mounted
-// at a system path.
+// holdsSystem reports whether the device or any partition on it is the
+// freeRaid boot disk (by label) or is mounted at a system path.
 func holdsSystem(dev lsblkDevice) bool {
+	if dev.Label != nil && *dev.Label == BootLabel {
+		return true
+	}
 	for _, m := range dev.Mountpoints {
 		if m != nil && slices.Contains(systemMounts, *m) {
 			return true

@@ -255,6 +255,44 @@ qemu-system-x86_64 -enable-kvm -m 4G \
 
 `make image`, `make usb-img`, `make test-vm` 으로 묶는다.
 
+> **개발 환경 메모:** 개발 PC(AMD, WSL2)는 Windows 가 WSL 에 CPU 가상화(SVM)를 넘겨주지 않아 WSL 안에서 KVM 을 쓸 수 없다. 그래서 통합 테스트 VM 은 **Hyper-V 2세대 VM** 으로 돌린다 (`scripts/hyperv/`). 부팅 디스크는 USB 대신 같은 이미지를 변환한 VHDX 다. live-boot 는 버스가 아니라 라벨로 매체를 찾으므로 동작은 같다.
+
+### 9.1 VM 테스트의 한계
+
+VM 에서 통과한 것은 **"VM 에서 확인됨"** 이지 실제 하드웨어에서 동작한다는 뜻이 아니다. 테스트 보고에서는 둘을 반드시 구분한다.
+
+| 영역 | VM 에서 보이는 것 | 실제와의 차이 |
+|---|---|---|
+| SMART / 온도 | Hyper-V 가상 디스크도 `smart_status: passed` 를 돌려줌 | **값에 의미가 없다.** 실제 HDD/NVMe 의 SMART 속성, 온도, 경고 파싱은 실물로만 검증 가능 |
+| 스핀다운 | 가상 디스크는 잠들지 않음 | `smartctl -n standby` 가 디스크를 깨우지 않는지, 상태 조회 주기가 스핀다운을 방해하지 않는지 실물 HDD 필요 |
+| 디스크 식별 | `scsi-3600224…` | 실물은 `ata-모델_시리얼`, `nvme-…`, USB 브리지는 시리얼이 없거나 중복될 수 있음 |
+| 부팅 매체 | SCSI 가상 디스크 | USB 인식 지연(live-boot 대기), USB 2.0 속도로 `toram` 복사 시간, 저가 USB 의 읽기 오류 |
+| 펌웨어 / 부트로더 | Hyper-V UEFI, Secure Boot 끔 | 메인보드마다 다른 UEFI 동작, 기본으로 켜진 Secure Boot, 부팅 순서, CSM(레거시) 모드 |
+| 드라이버 | Hyper-V 가상 장치(hv_*) | 실제 NIC(Realtek, Intel i225/i226), SATA/HBA(AHCI, mpt3sas), NVMe. **non-free 펌웨어와 CPU 마이크로코드가 이미지에 아직 없음** |
+| 전원 / 장애 | 깔끔한 종료·재시작만 | 정전, 디스크 기동 전류, 디스크 핫플러그·탈락, 실행 중 USB 제거 |
+| 성능 | 호스트 SSD 위 가상 디스크 | 패리티 sync/scrub 속도, 여러 HDD 동시 처리량, RAM 사용량 |
+| 네트워크 | Default Switch(NAT) | 실제 LAN 에서 SMB 공유 검색, mDNS 이름, DHCP 환경 차이 |
+
+### 9.2 실제 하드웨어 확인 목록 (공개 전 필수)
+
+준비물: 안 쓰는 데스크톱 또는 미니 PC, **크기가 서로 다른** 중고 HDD 3~4개, USB 메모리 2개.
+
+- [ ] USB 부팅: 일반 USB 2.0/3.0 메모리, Secure Boot 켜진 상태에서의 안내, 꺼진 상태에서 부팅
+- [ ] `toram` 복사 시간과 부팅 후 USB 제거 시 동작
+- [ ] 온보드 NIC 동작 (펌웨어 필요 여부 확인)
+- [ ] 디스크 by-id, 시리얼, 시스템(부팅) 디스크 판별
+- [ ] SMART: 정상 디스크, 재할당 섹터가 있는 디스크, NVMe
+- [ ] 스핀다운 후 대시보드 폴링이 디스크를 깨우지 않음
+- [ ] SnapRAID sync/scrub 속도, 디스크 하나 분리 후 fix 로 복구
+- [ ] 정전(전원 차단) 후 재부팅: 설정 파일·어레이 무결성
+- [ ] 실제 LAN 에서 웹 UI·SMB 접근
+
+### 9.3 실제 하드웨어 대비 이미지 보강 (검토 대기)
+
+- `non-free-firmware` 저장소 활성화 후 `firmware-realtek`, `firmware-misc-nonfree`, `firmware-amd-graphics` 등 포함 여부
+- `amd64-microcode`, `intel-microcode` 포함
+- 가상 디스크처럼 SMART 값이 의미 없는 장치를 구분할 방법 (모델명 `Virtual Disk` 등) — 최소한 UI 에 "가상 장치" 표시
+
 ---
 
 ## 10. 결정 사항

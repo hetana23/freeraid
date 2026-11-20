@@ -1,0 +1,14 @@
+[Unit]
+Description=freeRaid system daemon (API and web UI)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# Step 1 of design §11: the config is baked into the image. Step 3 switches
+# to /boot/config/freeraid.yaml on the boot USB.
+ExecStart=/usr/bin/freeraidd -config /usr/share/freeraid/freeraid.yaml
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

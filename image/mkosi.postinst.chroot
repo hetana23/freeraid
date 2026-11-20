@@ -1,0 +1,27 @@
+#!/bin/sh
+# Runs inside the image after packages and mkosi.extra are installed.
+set -eu
+
+# Service on/off defaults live in
+# mkosi.extra/usr/lib/systemd/system-preset/00-freeraid.preset (mkosi runs
+# preset-all after this script, which would undo systemctl calls made here).
+
+# Networking: resolved stub for DNS (DHCP config in mkosi.extra).
+ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+
+# Include Hyper-V and virtio storage/network drivers in the initrd so the
+# same image boots on real hardware, Hyper-V and QEMU.
+cat >> /etc/initramfs-tools/modules <<'EOF'
+hv_vmbus
+hv_storvsc
+hv_netvsc
+virtio_pci
+virtio_blk
+virtio_scsi
+usb_storage
+uas
+EOF
+
+# Rebuild the initrd now that live-boot is installed (it adds the
+# boot=live / toram logic).
+update-initramfs -u -k all || update-initramfs -c -k all

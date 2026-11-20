@@ -52,6 +52,28 @@ const lsblkTemplate = `{"blockdevices": [
   {"name":"sr0","path":"/dev/sr0","type":"rom","size":1073741312,"model":"DVD","serial":null,"rota":true,"tran":"sata","mountpoints":[null]}
 ]}`
 
+// After a RAM boot the boot disk is no longer mounted anywhere; only its
+// FAT32 label identifies it.
+func TestBootDiskByLabel(t *testing.T) {
+	byID, path := fakeDevs(t, nil)
+	lsblk := fmt.Sprintf(`{"blockdevices":[
+	  {"name":"sda","path":"%[1]s","type":"disk","size":1073741824,"model":"USB","serial":"U1","rota":false,"tran":"usb","label":null,"mountpoints":[null],
+	   "children":[{"name":"sda1","path":"%[1]s1","type":"part","size":1072693248,"label":"FREERAID","mountpoints":[null]}]},
+	  {"name":"sdb","path":"%[2]s","type":"disk","size":8000000000,"model":"HDD","serial":"H1","rota":true,"tran":"sata","label":"data1","mountpoints":[null]}
+	]}`, path("sda"), path("sdb"))
+	run := func(_ context.Context, name string, _ ...string) ([]byte, error) { return []byte(lsblk), nil }
+	disks, err := (&Discoverer{run: run, byIDDir: byID}).List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !disks[0].System {
+		t.Error("disk with a FREERAID partition must be System")
+	}
+	if disks[1].System {
+		t.Error("ordinary data disk must not be System")
+	}
+}
+
 const smartATAWarn = `{"smartctl":{"exit_status":0},"power_mode":"ACTIVE or IDLE",
  "smart_status":{"passed":true},"temperature":{"current":41},
  "ata_smart_attributes":{"table":[
