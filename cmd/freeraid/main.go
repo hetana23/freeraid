@@ -105,15 +105,22 @@ func (c client) disks(w io.Writer) error {
 			t = fmt.Sprintf("%d°C", *d.TempC)
 		}
 		smart := "ok"
-		if !d.SMARTOK {
+		switch {
+		case !d.SMARTKnown:
+			smart = "?"
+		case !d.SMARTOK:
 			smart = "WARN"
 		}
 		used := "-"
-		if d.Role != storage.RoleParity {
+		if d.Role == storage.RoleData || d.Role == storage.RoleCache {
 			used = humanBytes(d.UsedBytes)
 		}
+		role := string(d.Role)
+		if d.System {
+			role += " (os)"
+		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			d.Name, d.Role, d.Device, humanBytes(d.SizeBytes), used, d.State, t, smart, d.Model)
+			d.Name, role, d.Device, humanBytes(d.SizeBytes), used, d.State, t, smart, d.Model)
 	}
 	return tw.Flush()
 }

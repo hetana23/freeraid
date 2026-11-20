@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { useDisks } from '#lib/live.svelte.ts';
 	import { bytes, percent, roleLabel } from '#lib/format.ts';
-	import { statusOf, tempStatus } from '#lib/status.ts';
+	import { diskWord, statusOf, tempStatus } from '#lib/status.ts';
 	import Card from '#lib/ui/Card.svelte';
 	import DataTable from '#lib/ui/DataTable.svelte';
 	import StatusBadge from '#lib/ui/StatusBadge.svelte';
@@ -9,7 +9,8 @@
 
 	const disks = useDisks();
 
-	const stateWord = { active: 'Active', standby: 'Standby', missing: 'Missing', failed: 'Failed' } as const;
+	const kind = (d: { transport: string; rotational: boolean }) =>
+		d.transport === 'nvme' ? 'NVMe' : d.rotational ? 'HDD' : 'SSD';
 </script>
 
 <h1 class="page-title">디스크</h1>
@@ -28,6 +29,7 @@
 			{ label: '용량', numeric: true },
 			{ label: '사용량' },
 			{ label: '역할' },
+			{ label: '종류' },
 			{ label: '장치' },
 			{ label: '모델' },
 			{ label: '시리얼' },
@@ -38,23 +40,27 @@
 	>
 		{#snippet row(d)}
 			{@const used = percent(d.usedBytes, d.sizeBytes)}
-			<td><StatusBadge status={statusOf(d.state)} label={stateWord[d.state]} /></td>
+			{@const word = diskWord(d)}
+			<td><StatusBadge status={statusOf(word)} label={word} /></td>
 			<td><strong>{d.name}</strong></td>
 			<td class="num temp {tempStatus(d.tempC)}">{d.tempC == null ? '—' : `${d.tempC}°C`}</td>
 			<td class="num">{bytes(d.sizeBytes)}</td>
 			<td class="usage-cell">
-				{#if d.role === 'parity'}
+				{#if d.role === 'parity' || d.role === 'unassigned'}
 					<span class="muted">—</span>
 				{:else}
 					<div class="usage-inline"><UsageBar value={used} /><span class="num">{used}%</span></div>
 				{/if}
 			</td>
-			<td>{roleLabel[d.role]}</td>
+			<td>{roleLabel[d.role]}{#if d.system}<span class="muted">{' · 시스템'}</span>{/if}</td>
+			<td>{kind(d)}{#if d.transport && d.transport !== 'nvme'}<span class="muted">{` · ${d.transport.toUpperCase()}`}</span>{/if}</td>
 			<td class="mono">{d.device}</td>
 			<td>{d.model}</td>
 			<td class="mono">{d.serial}</td>
 			<td>
-				{#if d.smartOk}
+				{#if !d.smartKnown}
+					<StatusBadge status="unknown" label="Unknown" />
+				{:else if d.smartOk}
 					<StatusBadge status="ok" label="Healthy" />
 				{:else}
 					<span title={(d.warnings ?? []).join('\n')}><StatusBadge status="warn" label="Warning" /></span>

@@ -36,6 +36,17 @@ Production-like run (daemon serves the built UI itself):
 make run          # http://localhost:8080
 ```
 
+Against this machine's real disks (read-only, nothing is written):
+
+```bash
+make run-host     # storage.backend: host, real CPU/memory metrics
+```
+
+All disks show as unassigned and the disk holding the OS is marked as a
+system disk. SMART health needs `smartctl` (package `smartmontools`) and
+usually root; without it the health column shows "Unknown". Shares, apps,
+VMs, network and notifications are still mock data in this mode.
+
 ## Checks
 
 ```bash

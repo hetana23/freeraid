@@ -17,8 +17,12 @@ export interface Disk {
 	role: DiskRole;
 	state: DiskState;
 	tempC: number | null;
+	smartKnown: boolean; // false: SMART unreadable, smartOk is meaningless
 	smartOk: boolean;
 	warnings: string[] | null;
+	rotational: boolean;
+	transport: string;
+	system: boolean; // holds the running OS — never assign to the array
 }
 
 export interface ArrayStatus {

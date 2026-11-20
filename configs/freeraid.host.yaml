@@ -1,0 +1,13 @@
+# Development config against the real machine: lists this computer's disks
+# (read-only, all unassigned) and real CPU/memory metrics.
+# SMART needs smartctl (smartmontools) and usually root; without it disks show
+# "Unknown" health.
+server:
+  listen: ":8080"
+  web_dir: "web/build"
+
+storage:
+  backend: host
+
+system:
+  metrics: host

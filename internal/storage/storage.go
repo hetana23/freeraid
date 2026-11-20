@@ -38,8 +38,16 @@ type Disk struct {
 	Role      DiskRole  `json:"role"`
 	State     DiskState `json:"state"`
 	TempC     *int      `json:"tempC"` // nil when unknown or spun down
-	SMARTOK   bool      `json:"smartOk"`
-	Warnings  []string  `json:"warnings"`
+	// SMARTKnown is false when SMART could not be read (no smartctl, no
+	// permission, unsupported device); SMARTOK is meaningless then.
+	SMARTKnown bool     `json:"smartKnown"`
+	SMARTOK    bool     `json:"smartOk"`
+	Warnings   []string `json:"warnings"`
+	Rotational bool     `json:"rotational"` // HDD (true) or SSD/NVMe (false)
+	Transport  string   `json:"transport"`  // sata, nvme, usb, ... (empty if unknown)
+	// System marks the disk holding the running OS; it must never be
+	// assigned to the array.
+	System bool `json:"system"`
 }
 
 // ArrayState is the overall state of the protected array.

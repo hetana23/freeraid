@@ -12,7 +12,7 @@
 	} from '#lib/live.svelte.ts';
 	import { api } from '#lib/api.ts';
 	import { ago, bytes, duration, percent, rate } from '#lib/format.ts';
-	import { TEMP_DANGER, statusOf, tempStatus } from '#lib/status.ts';
+	import { diskWord, statusOf, tempStatus } from '#lib/status.ts';
 	import Card from '#lib/ui/Card.svelte';
 	import UsageBar from '#lib/ui/UsageBar.svelte';
 	import StatusBadge from '#lib/ui/StatusBadge.svelte';
@@ -22,7 +22,6 @@
 	import Square from '@lucide/svelte/icons/square';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
-	import type { Disk } from '#lib/api.ts';
 
 	const system = useSystem();
 	const array = useArray();
@@ -39,13 +38,7 @@
 	let arrayPct = $derived(array.data ? percent(array.data.usedBytes, array.data.sizeBytes) : 0);
 	let parityHealthy = $derived(!!array.data?.protected && !array.data.parityCheck?.errors);
 
-	// Badge word for a disk: problems first, then spin state.
-	function diskState(d: Disk): string {
-		if (d.state === 'failed' || d.state === 'missing') return 'Error';
-		if (!d.smartOk || (d.tempC ?? 0) >= TEMP_DANGER) return 'Warning';
-		if (d.state === 'standby') return 'Standby';
-		return 'Healthy';
-	}
+	let configured = $derived((array.data?.dataDisks ?? 0) > 0);
 
 	let busy = $state<Record<string, boolean>>({});
 	let actionError = $state('');
@@ -96,12 +89,16 @@
 
 	<Card title="Array" storageKey="array">
 		{#snippet actions()}
-			{#if array.data}
+			{#if array.data && configured}
 				<span class="caption muted">패리티</span>
 				<StatusBadge status={parityHealthy ? 'ok' : 'danger'} label={parityHealthy ? 'Healthy' : 'Error'} />
+			{:else if array.data}
+				<StatusBadge status="unknown" label="Not configured" />
 			{/if}
 		{/snippet}
-		{#if array.data}
+		{#if array.data && !configured}
+			<p class="muted">어레이가 아직 구성되지 않았습니다. 감지된 디스크 {disks.data?.length ?? 0}개</p>
+		{:else if array.data}
 			<div class="capacity">
 				<span class="metric">{bytes(array.data.usedBytes)}</span>
 				<span class="muted">/ {bytes(array.data.sizeBytes)} · {arrayPct}%</span>
@@ -123,7 +120,7 @@
 			>
 				{#snippet row(d)}
 					{@const used = percent(d.usedBytes, d.sizeBytes)}
-					{@const word = diskState(d)}
+					{@const word = diskWord(d)}
 					<td><span title={(d.warnings ?? []).join('\n')}><StatusBadge status={statusOf(word)} label={word} /></span></td>
 					<td>{d.name}</td>
 					<td class="num temp {tempStatus(d.tempC)}">{d.tempC == null ? '—' : `${d.tempC}°C`}</td>
@@ -131,6 +128,8 @@
 					<td class="usage-cell">
 						{#if d.role === 'parity'}
 							<span class="muted">패리티</span>
+						{:else if d.role === 'unassigned'}
+							<span class="muted">{d.system ? '시스템 디스크' : '미할당'}</span>
 						{:else}
 							<div class="usage-inline"><UsageBar value={used} /><span class="num">{used}%</span></div>
 						{/if}

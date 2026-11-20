@@ -14,22 +14,26 @@ export function health(array: ArrayStatus | null, disks: Disk[] | null): Health 
 
 	const danger: string[] = [];
 	const warn: string[] = [];
+	const configured = array.dataDisks > 0;
 
-	if (array.state === 'stopped') danger.push('어레이 중지됨');
+	if (configured && array.state === 'stopped') danger.push('어레이 중지됨');
 	if (array.state === 'degraded') danger.push('어레이 성능 저하');
-	if (!array.protected && array.state !== 'stopped') warn.push('패리티 보호 없음');
+	if (configured && !array.protected && array.state !== 'stopped') warn.push('패리티 보호 없음');
 	if (array.parityCheck?.errors) danger.push(`패리티 오류 ${array.parityCheck.errors}건`);
 
 	for (const d of disks) {
 		if (d.state === 'failed' || d.state === 'missing') danger.push(`${d.name} 사용 불가`);
 		if (d.tempC != null && d.tempC >= TEMP_DANGER) danger.push(`${d.name} ${d.tempC}°C`);
 		else if (d.tempC != null && d.tempC >= TEMP_WARN) warn.push(`${d.name} ${d.tempC}°C`);
-		if (!d.smartOk) warn.push(`${d.name} SMART 경고`);
-		if (d.role !== 'parity' && percent(d.usedBytes, d.sizeBytes) >= USAGE_DANGER)
+		if (d.smartKnown && !d.smartOk) warn.push(`${d.name} SMART 경고`);
+		if ((d.role === 'data' || d.role === 'cache') && percent(d.usedBytes, d.sizeBytes) >= USAGE_DANGER)
 			warn.push(`${d.name} 공간 부족`);
 	}
 
 	if (danger.length) return { status: 'danger', label: 'Error', issues: [...danger, ...warn] };
 	if (warn.length) return { status: 'warn', label: 'Warning', issues: warn };
+	// No array yet (e.g. the read-only "host" backend): nothing is wrong, but
+	// nothing is protected either, so don't claim "Healthy".
+	if (!configured) return { status: 'unknown', label: 'Not configured', issues: ['어레이가 구성되지 않았습니다'] };
 	return { status: 'ok', label: 'Healthy', issues: [] };
 }

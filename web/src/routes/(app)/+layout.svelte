@@ -40,6 +40,7 @@
 		if (array.error) return '서버에 연결할 수 없음';
 		if (!array.data) return '불러오는 중…';
 		const state = { started: '어레이 시작됨', stopped: '어레이 중지됨', degraded: '어레이 성능 저하', syncing: '어레이 동기화 중' }[array.data.state];
+		if (array.data.dataDisks === 0) return `어레이 미구성 · 디스크 ${disks.data?.length ?? 0}개 감지`;
 		const pc = array.data.parityCheck;
 		return pc?.running ? `${state} · 패리티 검사 ${Math.round(pc.progressPct)}% 진행 중` : state;
 	});

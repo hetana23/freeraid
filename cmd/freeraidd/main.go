@@ -18,6 +18,7 @@ import (
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/freeraid/freeraid/internal/storage/host"
 	"github.com/freeraid/freeraid/internal/storage/mock"
 	"github.com/freeraid/freeraid/internal/sysinfo"
 	"github.com/freeraid/freeraid/internal/version"
@@ -114,6 +115,9 @@ func newBackend(name string) (storage.Backend, error) {
 	switch name {
 	case "mock":
 		return mock.New(), nil
+	case "host":
+		// Real disks, read-only, no array. SMART is cached for 30 s.
+		return host.New(30 * time.Second), nil
 	case "snapraid", "nonraid":
 		return nil, fmt.Errorf("storage backend %q is not implemented yet; use \"mock\"", name)
 	default:

@@ -19,6 +19,19 @@ const statusWords: Record<string, Status> = {
 	missing: 'danger'
 };
 
+// Badge word for a disk: problems first, then spin state, then SMART result.
+export function diskWord(d: {
+	state: string;
+	smartKnown: boolean;
+	smartOk: boolean;
+	tempC: number | null;
+}): string {
+	if (d.state === 'failed' || d.state === 'missing') return 'Error';
+	if ((d.smartKnown && !d.smartOk) || (d.tempC ?? 0) >= TEMP_DANGER) return 'Warning';
+	if (d.state === 'standby') return 'Standby';
+	return d.smartKnown ? 'Healthy' : 'Unknown';
+}
+
 export function statusOf(word: string): Status {
 	return statusWords[word.toLowerCase()] ?? 'unknown';
 }
