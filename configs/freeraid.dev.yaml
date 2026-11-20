@@ -1,0 +1,7 @@
+# Development config: mock storage, UI served from the local web build.
+server:
+  listen: ":8080"
+  web_dir: "web/build"
+
+storage:
+  backend: mock

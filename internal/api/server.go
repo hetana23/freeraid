@@ -1,0 +1,170 @@
+// Package api exposes the REST API used by the web UI, the CLI and
+// third-party automation. All clients go through the same endpoints.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/freeraid/freeraid/internal/inventory"
+	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/freeraid/freeraid/internal/sysinfo"
+	"github.com/freeraid/freeraid/internal/version"
+)
+
+// Deps are the services the API exposes.
+type Deps struct {
+	Storage   storage.Backend
+	Inventory inventory.Provider
+	Sys       *sysinfo.Sampler // may be nil (metrics reported as zero)
+	WebDir    string           // built web UI; empty disables static serving
+}
+
+// Server serves /api/v1 and, optionally, the built web UI.
+type Server struct {
+	store   storage.Backend
+	inv     inventory.Provider
+	sys     *sysinfo.Sampler
+	started time.Time
+	webDir  string
+	mux     *http.ServeMux
+}
+
+// New builds the HTTP handler. WebDir may be empty or missing; the API still
+// works and "/" then returns 404.
+func New(d Deps) *Server {
+	s := &Server{
+		store: d.Storage, inv: d.Inventory, sys: d.Sys,
+		started: time.Now(), webDir: d.WebDir, mux: http.NewServeMux(),
+	}
+	s.mux.HandleFunc("GET /api/v1/health", s.health)
+	s.mux.HandleFunc("GET /api/v1/system", s.system)
+	s.mux.HandleFunc("GET /api/v1/disks", s.disks)
+	s.mux.HandleFunc("GET /api/v1/array", s.array)
+	s.mux.HandleFunc("GET /api/v1/shares", list(s.inv.Shares))
+	s.mux.HandleFunc("GET /api/v1/apps", list(s.inv.Apps))
+	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
+	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "unknown API endpoint")
+	})
+	s.mux.HandleFunc("/", s.web)
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	s.mux.ServeHTTP(w, r)
+	slog.Debug("request", "method", r.Method, "path", r.URL.Path, "dur", time.Since(start))
+}
+
+func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": version.Version})
+}
+
+// SystemInfo is returned by GET /api/v1/system.
+type SystemInfo struct {
+	Name         string `json:"name"`
+	Version      string `json:"version"`
+	Commit       string `json:"commit"`
+	Hostname     string `json:"hostname"`
+	OS           string `json:"os"`
+	Arch         string `json:"arch"`
+	DaemonUptime int64  `json:"daemonUptimeSeconds"`
+	Backend      string `json:"backend"`
+	sysinfo.Snapshot
+}
+
+func (s *Server) system(w http.ResponseWriter, _ *http.Request) {
+	host, _ := os.Hostname()
+	var snap sysinfo.Snapshot
+	if s.sys != nil {
+		snap = s.sys.Get()
+	}
+	writeJSON(w, http.StatusOK, SystemInfo{
+		Name:         version.Name,
+		Version:      version.Version,
+		Commit:       version.Commit,
+		Hostname:     host,
+		OS:           runtime.GOOS,
+		Arch:         runtime.GOARCH,
+		DaemonUptime: int64(time.Since(s.started).Seconds()),
+		Backend:      s.store.Name(),
+		Snapshot:     snap,
+	})
+}
+
+func (s *Server) disks(w http.ResponseWriter, r *http.Request) {
+	d, err := s.store.Disks(r.Context())
+	if err != nil {
+		slog.Error("list disks", "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to list disks")
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Server) array(w http.ResponseWriter, r *http.Request) {
+	a, err := s.store.Array(r.Context())
+	if err != nil {
+		slog.Error("array status", "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to read array status")
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+// list adapts a context-taking lister into a JSON handler.
+func list[T any](fn func(context.Context) ([]T, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		items, err := fn(r.Context())
+		if err != nil {
+			slog.Error("list", "path", r.URL.Path, "err", err)
+			writeError(w, http.StatusInternalServerError, "failed to list items")
+			return
+		}
+		writeJSON(w, http.StatusOK, items)
+	}
+}
+
+// web serves the static SPA. Unknown paths fall back to 200.html (the
+// adapter-static fallback) so client-side routes like /storage survive reload.
+func (s *Server) web(w http.ResponseWriter, r *http.Request) {
+	if s.webDir == "" {
+		http.NotFound(w, r)
+		return
+	}
+	root := os.DirFS(s.webDir)
+	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+	if name == "" {
+		name = "index.html"
+	}
+	if st, err := fs.Stat(root, name); err != nil || st.IsDir() {
+		name = "200.html"
+	}
+	if _, err := fs.Stat(root, name); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeFile(w, r, filepath.Join(s.webDir, filepath.FromSlash(name)))
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Error("encode response", "err", err)
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}

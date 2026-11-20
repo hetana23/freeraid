@@ -1,0 +1,14 @@
+# Build outputs
+/bin/
+/dist/
+/image/out/
+
+# Editors / OS
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local overrides
+*.local.yaml
+.env

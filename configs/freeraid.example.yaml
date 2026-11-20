@@ -1,0 +1,15 @@
+# freeraid.yaml — the single file that holds all system settings.
+# On an installed system it lives at /boot/config/freeraid.yaml.
+# Only the keys below are implemented today; the rest of the schema will grow
+# with each feature (shares, apps, notifications, ...).
+
+server:
+  # Address the web UI and API listen on.
+  listen: ":80"
+  # Directory with the built web UI.
+  web_dir: "/usr/share/freeraid/web"
+
+storage:
+  # Array implementation: mock | snapraid | nonraid
+  # (snapraid and nonraid are not implemented yet)
+  backend: snapraid
