@@ -34,3 +34,6 @@
 - Debian 13 base, built reproducibly (mkosi), boots from USB into RAM.
 - Persistent partition on the USB holds `/boot/config`.
 - A/B system images for safe updates and rollback.
+
+Design documents (Korean): [OS image and RAM boot](ko/design-os-image.md),
+[SnapRAID + mergerfs backend](ko/design-snapraid-backend.md).
