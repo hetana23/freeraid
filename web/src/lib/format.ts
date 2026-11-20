@@ -9,6 +9,10 @@ export function bytes(n: number): string {
 	return `${n.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
+export function rate(bytesPerSec: number): string {
+	return `${bytes(bytesPerSec)}/s`;
+}
+
 export function percent(used: number, total: number): number {
 	return total > 0 ? Math.round((used / total) * 100) : 0;
 }
@@ -22,20 +26,18 @@ export function duration(seconds: number): string {
 	return `${m}분`;
 }
 
+// Relative time in Korean: "방금", "5분 전", "2시간 전", "3일 전".
+export function ago(iso: string, now = Date.now()): string {
+	const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
+	if (s < 60) return '방금';
+	if (s < 3600) return `${Math.floor(s / 60)}분 전`;
+	if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
+	return `${Math.floor(s / 86400)}일 전`;
+}
+
 export const roleLabel: Record<string, string> = {
 	parity: '패리티',
 	data: '데이터',
 	cache: '캐시',
 	unassigned: '미할당'
-};
-
-export const stateLabel: Record<string, string> = {
-	active: '동작 중',
-	standby: '대기(스핀다운)',
-	missing: '없음',
-	failed: '실패',
-	started: '정상',
-	stopped: '중지됨',
-	degraded: '성능 저하',
-	syncing: '동기화 중'
 };

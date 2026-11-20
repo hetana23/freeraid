@@ -1,0 +1,110 @@
+/*
+ * freeRaid design tokens — DESIGN_GUIDE.md §1.
+ * Every color, font size, spacing, radius and fixed size used by the UI lives
+ * here (R1). Components must not hard-code hex or px values (1px borders aside).
+ */
+
+:root,
+[data-theme='dark'] {
+	/* Surface */
+	--bg: #121212; /* 페이지 배경 */
+	--surface: #1e1e1e; /* 카드 배경 */
+	--surface-2: #2a2a2a; /* 테이블 헤더, 호버, 바 트랙 */
+	--border: #333333; /* 카드 테두리, 구분선 */
+
+	/* Text */
+	--text: #ededed; /* 값, 본문 */
+	--text-muted: #9a9a9a; /* 라벨, 보조 텍스트 — 5.9:1 on --surface */
+
+	/* Brand accent (R3: logo, selected-tab underline, primary button only) */
+	--accent-start: #ff8c2f;
+	--accent-end: #e22828;
+	--accent: var(--accent-start);
+	--accent-gradient: linear-gradient(90deg, var(--accent-start), var(--accent-end));
+	/*
+	 * Text on the primary button, as §3.5 specifies. Known issue: white on the
+	 * orange end of the gradient is 2.3:1, below §5's 4.5:1 — pending decision.
+	 */
+	--on-accent: #ffffff;
+
+	/* Status */
+	--ok: #3fb950;
+	--warn: #f0a020;
+	--danger: #ff6b63; /* guide: #F85149 — lightened, badge text was 4.3:1 (§5) */
+
+	/* Typography */
+	--font-sans: 'Pretendard Variable', 'Pretendard', 'Inter', system-ui, sans-serif;
+	--fs-page-title: 20px;
+	--fs-card-title: 14px;
+	--fs-body: 13px;
+	--fs-metric: 26px;
+	--fs-caption: 12px;
+	--fw-regular: 400;
+	--fw-semibold: 600;
+
+	/* Spacing (이 값 외 사용 금지) */
+	--sp-1: 4px;
+	--sp-2: 8px;
+	--sp-3: 12px;
+	--sp-4: 16px;
+	--sp-6: 24px;
+	--sp-8: 32px;
+
+	/* Radius */
+	--r-card: 8px;
+	--r-control: 6px;
+	--r-pill: 999px;
+
+	/* Layout */
+	--header-h: 56px;
+	--tabs-h: 44px;
+	--footer-h: 32px;
+	--content-max: 1440px;
+
+	/*
+	 * Component sizes — the fixed numbers from DESIGN_GUIDE.md §3, turned into
+	 * tokens so components stay free of literal px values (R1).
+	 */
+	--accent-line-h: 3px; /* §2 header top line */
+	--tab-underline-h: 2px; /* §2 selected tab */
+	--card-header-h: 24px; /* §3.1 */
+	--bar-h: 6px; /* §3.2 usage bar track */
+	--bar-h-thin: 4px; /* footer progress bar — simplest variant of §3.2 */
+	--dot: 6px; /* §3.3 badge dot */
+	--badge-pad-y: 2px; /* §3.3 */
+	--row-h: 36px; /* §3.4 table row */
+	--control-h: 32px; /* §3.5 button */
+	--icon-btn: 28px; /* §3.5 icon button */
+	--toggle-w: 36px; /* §3.6 */
+	--toggle-h: 20px;
+	--toggle-knob: 16px;
+	--icon-sm: 16px; /* §3 icons: body */
+	--icon-md: 18px; /* §3 icons: header */
+	--icon-stroke: 1.75;
+	--focus-ring: 2px; /* §3 focus-visible outline width and offset */
+	--status-tint: 12%; /* §3.3 badge background opacity */
+	--duration: 150ms; /* §3 transitions */
+	--disabled-opacity: 0.45; /* not in the guide: simplest readable disabled state */
+	--sidebar-min: 280px; /* card min width before the grid wraps */
+
+	color-scheme: dark;
+}
+
+[data-theme='light'] {
+	--bg: #f5f5f5;
+	--surface: #ffffff;
+	--surface-2: #efefef;
+	--border: #dddddd;
+	--text: #1a1a1a;
+	--text-muted: #666666; /* 5.7:1 on --surface */
+
+	/*
+	 * Not in the guide: the dark-theme status colors drop below 4.5:1 on white
+	 * (warn is ~2:1). Darker values keep badge text ≥ 4.5:1 (guide §5).
+	 */
+	--ok: #15702f;
+	--warn: #875a00;
+	--danger: #b31d28;
+
+	color-scheme: light;
+}

@@ -5,3 +5,7 @@ server:
 
 storage:
   backend: mock
+
+system:
+  # mock: fixed sample metrics from DESIGN_GUIDE.md §4; host: real /proc values
+  metrics: mock

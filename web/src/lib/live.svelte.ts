@@ -8,11 +8,16 @@ export interface Live<T> {
 	error: string | null;
 }
 
+export interface Resource<T> {
+	(): Live<T>; // call from a component's <script> to subscribe for its lifetime
+	refresh: () => Promise<void>; // fetch now, e.g. after an action
+}
+
 function shared<T>(
 	fn: () => Promise<T>,
 	intervalMs = 5000,
 	onData?: (data: T) => void
-): () => Live<T> {
+): Resource<T> {
 	const state = $state<Live<T>>({ data: null, error: null });
 	let refs = 0;
 	let timer: ReturnType<typeof setInterval> | undefined;
@@ -28,8 +33,7 @@ function shared<T>(
 		}
 	};
 
-	// Call from a component's <script> to subscribe for its lifetime.
-	return () => {
+	const use = () => {
 		$effect(() => {
 			if (refs++ === 0) {
 				tick();
@@ -41,19 +45,23 @@ function shared<T>(
 		});
 		return state;
 	};
+	return Object.assign(use, { refresh: tick });
 }
 
-// Recent CPU / RAM samples for sparklines (last ~3 minutes at 3 s).
+// Recent network throughput for the sparkline (~3 minutes at 3 s).
 const HISTORY = 60;
-export const history = $state<{ cpu: number[]; mem: number[] }>({ cpu: [], mem: [] });
+export const netHistory = $state<{ rx: number[]; tx: number[] }>({ rx: [], tx: [] });
 
-export const useSystem = shared(api.system, 3000, (s) => {
-	history.cpu = [...history.cpu, s.cpuPercent].slice(-HISTORY);
-	const mem = s.memTotalBytes > 0 ? (100 * s.memUsedBytes) / s.memTotalBytes : 0;
-	history.mem = [...history.mem, mem].slice(-HISTORY);
-});
+export const useSystem = shared(api.system, 3000);
 export const useArray = shared(api.array);
 export const useDisks = shared(api.disks);
 export const useShares = shared(api.shares, 30000);
 export const useApps = shared(api.apps);
 export const useVMs = shared(api.vms);
+export const useNotifications = shared(api.notifications, 30000);
+export const useNetwork = shared(api.network, 3000, (ifs) => {
+	const rx = ifs.reduce((n, i) => n + i.rxBytesPerSec, 0);
+	const tx = ifs.reduce((n, i) => n + i.txBytesPerSec, 0);
+	netHistory.rx = [...netHistory.rx, rx].slice(-HISTORY);
+	netHistory.tx = [...netHistory.tx, tx].slice(-HISTORY);
+});

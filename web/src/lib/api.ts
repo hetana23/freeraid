@@ -29,6 +29,15 @@ export interface ArrayStatus {
 	usedBytes: number;
 	parityDisks: number;
 	dataDisks: number;
+	parityCheck: ParityCheck | null;
+}
+
+export interface ParityCheck {
+	running: boolean;
+	progressPct: number;
+	speedBytesPerSec: number;
+	etaSeconds: number;
+	errors: number;
 }
 
 export interface SystemInfo {
@@ -46,6 +55,22 @@ export interface SystemInfo {
 	memUsedBytes: number;
 	uptimeSeconds: number; // host uptime
 	load1: number;
+	cpuTempC: number | null;
+}
+
+export interface NetInterface {
+	name: string;
+	up: boolean;
+	speedMbps: number;
+	rxBytesPerSec: number;
+	txBytesPerSec: number;
+}
+
+export interface Notification {
+	id: string;
+	level: 'ok' | 'warn' | 'danger';
+	message: string;
+	time: string; // RFC 3339
 }
 
 export interface Share {
@@ -81,11 +106,20 @@ async function get<T>(path: string): Promise<T> {
 	return res.json() as Promise<T>;
 }
 
+async function post(path: string): Promise<void> {
+	const res = await fetch(`/api/v1${path}`, { method: 'POST' });
+	if (!res.ok) throw new Error(`${path}: ${res.status} ${res.statusText}`);
+}
+
 export const api = {
 	system: () => get<SystemInfo>('/system'),
 	array: () => get<ArrayStatus>('/array'),
 	disks: () => get<Disk[]>('/disks'),
 	shares: () => get<Share[]>('/shares'),
 	apps: () => get<App[]>('/apps'),
-	vms: () => get<VM[]>('/vms')
+	vms: () => get<VM[]>('/vms'),
+	network: () => get<NetInterface[]>('/network'),
+	notifications: () => get<Notification[]>('/notifications'),
+	startApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/start`),
+	stopApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/stop`)
 };

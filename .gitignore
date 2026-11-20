@@ -12,3 +12,6 @@ Thumbs.db
 # Local overrides
 *.local.yaml
 .env
+
+# Windows download metadata
+*:Zone.Identifier

@@ -1,0 +1,440 @@
+<script lang="ts">
+	// Dashboard — DESIGN_GUIDE.md §2 card grid with the §4 cards.
+	import {
+		netHistory,
+		useApps,
+		useArray,
+		useDisks,
+		useNetwork,
+		useNotifications,
+		useSystem,
+		useVMs
+	} from '#lib/live.svelte.ts';
+	import { api } from '#lib/api.ts';
+	import { ago, bytes, duration, percent, rate } from '#lib/format.ts';
+	import { TEMP_DANGER, statusOf, tempStatus } from '#lib/status.ts';
+	import Card from '#lib/ui/Card.svelte';
+	import UsageBar from '#lib/ui/UsageBar.svelte';
+	import StatusBadge from '#lib/ui/StatusBadge.svelte';
+	import DataTable from '#lib/ui/DataTable.svelte';
+	import Sparkline from '#lib/ui/Sparkline.svelte';
+	import Play from '@lucide/svelte/icons/play';
+	import Square from '@lucide/svelte/icons/square';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import type { Disk } from '#lib/api.ts';
+
+	const system = useSystem();
+	const array = useArray();
+	const disks = useDisks();
+	const apps = useApps();
+	const vms = useVMs();
+	const network = useNetwork();
+	const notifications = useNotifications();
+
+	let memPct = $derived(
+		system.data ? percent(system.data.memUsedBytes, system.data.memTotalBytes) : 0
+	);
+	let cpuTemp = $derived(system.data?.cpuTempC ?? null);
+	let arrayPct = $derived(array.data ? percent(array.data.usedBytes, array.data.sizeBytes) : 0);
+	let parityHealthy = $derived(!!array.data?.protected && !array.data.parityCheck?.errors);
+
+	// Badge word for a disk: problems first, then spin state.
+	function diskState(d: Disk): string {
+		if (d.state === 'failed' || d.state === 'missing') return 'Error';
+		if (!d.smartOk || (d.tempC ?? 0) >= TEMP_DANGER) return 'Warning';
+		if (d.state === 'standby') return 'Standby';
+		return 'Healthy';
+	}
+
+	let busy = $state<Record<string, boolean>>({});
+	let actionError = $state('');
+
+	async function setApp(name: string, running: boolean) {
+		busy[name] = true;
+		actionError = '';
+		try {
+			await (running ? api.startApp(name) : api.stopApp(name));
+			await useApps.refresh();
+		} catch (e) {
+			actionError = `${name}: ${e instanceof Error ? e.message : e}`;
+		} finally {
+			busy[name] = false;
+		}
+	}
+
+	const vmLabel = { running: 'Running', paused: 'Paused', stopped: 'Stopped' } as const;
+</script>
+
+{#if array.error}
+	<p class="banner" role="alert">
+		<StatusBadge status="danger" label="Error" /> freeraidd에 연결할 수 없습니다 ({array.error})
+	</p>
+{/if}
+
+<div class="grid">
+	<Card title="System" storageKey="system">
+		{#if system.data}
+			<div class="stack">
+				<UsageBar label="CPU" value={system.data.cpuPercent} />
+				<UsageBar label="RAM" value={memPct} detail="{bytes(system.data.memUsedBytes)} / {bytes(system.data.memTotalBytes)}" />
+			</div>
+			<dl class="metrics">
+				<div>
+					<dt>CPU 온도</dt>
+					<dd class="metric temp {tempStatus(cpuTemp)}">{cpuTemp == null ? '—' : `${cpuTemp}°C`}</dd>
+				</div>
+				<div>
+					<dt>가동 시간</dt>
+					<dd class="metric">{duration(system.data.uptimeSeconds)}</dd>
+				</div>
+			</dl>
+		{:else}
+			<p class="muted">불러오는 중…</p>
+		{/if}
+	</Card>
+
+	<Card title="Array" storageKey="array">
+		{#snippet actions()}
+			{#if array.data}
+				<span class="caption muted">패리티</span>
+				<StatusBadge status={parityHealthy ? 'ok' : 'danger'} label={parityHealthy ? 'Healthy' : 'Error'} />
+			{/if}
+		{/snippet}
+		{#if array.data}
+			<div class="capacity">
+				<span class="metric">{bytes(array.data.usedBytes)}</span>
+				<span class="muted">/ {bytes(array.data.sizeBytes)} · {arrayPct}%</span>
+			</div>
+			<UsageBar value={arrayPct} />
+		{/if}
+		<div class="table">
+			<DataTable
+				caption="어레이 디스크"
+				columns={[
+					{ label: '상태' },
+					{ label: '이름' },
+					{ label: '온도', numeric: true },
+					{ label: '용량', numeric: true },
+					{ label: '사용량' }
+				]}
+				rows={disks.data ?? []}
+				key={(d) => d.id}
+			>
+				{#snippet row(d)}
+					{@const used = percent(d.usedBytes, d.sizeBytes)}
+					{@const word = diskState(d)}
+					<td><span title={(d.warnings ?? []).join('\n')}><StatusBadge status={statusOf(word)} label={word} /></span></td>
+					<td>{d.name}</td>
+					<td class="num temp {tempStatus(d.tempC)}">{d.tempC == null ? '—' : `${d.tempC}°C`}</td>
+					<td class="num">{bytes(d.sizeBytes)}</td>
+					<td class="usage-cell">
+						{#if d.role === 'parity'}
+							<span class="muted">패리티</span>
+						{:else}
+							<div class="usage-inline"><UsageBar value={used} /><span class="num">{used}%</span></div>
+						{/if}
+					</td>
+				{/snippet}
+			</DataTable>
+		</div>
+	</Card>
+
+	<Card title="Docker" storageKey="docker">
+		{#snippet actions()}
+			{#if apps.data}
+				<span class="caption muted">{apps.data.filter((a) => a.state === 'running').length}/{apps.data.length} 실행</span>
+			{/if}
+		{/snippet}
+		{#if actionError}<p class="caption error" role="alert">{actionError}</p>{/if}
+		<ul class="list">
+			{#each apps.data ?? [] as app (app.name)}
+				{@const running = app.state === 'running'}
+				<li>
+					<span class="grow">
+						<span class="name">{app.name}</span>
+						<span class="caption muted">{running ? bytes(app.memBytes) : app.image}</span>
+					</span>
+					<StatusBadge status={statusOf(app.state)} label={running ? 'Running' : 'Stopped'} />
+					<button
+						type="button"
+						class="icon-btn"
+						aria-label={running ? `${app.name} 정지` : `${app.name} 시작`}
+						disabled={busy[app.name]}
+						onclick={() => setApp(app.name, !running)}
+					>
+						{#if running}<Square />{:else}<Play />{/if}
+					</button>
+				</li>
+			{/each}
+		</ul>
+	</Card>
+
+	<Card title="VMs" storageKey="vms">
+		<ul class="list">
+			{#each vms.data ?? [] as vm (vm.name)}
+				<li>
+					<span class="grow">
+						<span class="name">{vm.name}</span>
+						<span class="caption muted">{vm.os} · {vm.vcpus} vCPU · {bytes(vm.memBytes)} RAM</span>
+					</span>
+					<StatusBadge status={statusOf(vm.state)} label={vmLabel[vm.state]} />
+				</li>
+			{:else}
+				<li class="muted">VM이 없습니다</li>
+			{/each}
+		</ul>
+	</Card>
+
+	<Card title="Network" storageKey="network">
+		{#each network.data ?? [] as nic (nic.name)}
+			<div class="nic">
+				<div class="nic__head">
+					<span class="name">{nic.name}</span>
+					<span class="caption muted">{nic.up ? `${nic.speedMbps / 1000} Gbps` : '연결 끊김'}</span>
+				</div>
+				<div class="nic__rates">
+					<div>
+						<span class="caption muted rate-label"><ArrowDown /> 수신</span>
+						<span class="metric">{rate(nic.rxBytesPerSec)}</span>
+					</div>
+					<div>
+						<span class="caption muted rate-label"><ArrowUp /> 송신</span>
+						<span class="metric">{rate(nic.txBytesPerSec)}</span>
+					</div>
+				</div>
+				<Sparkline values={netHistory.rx} label="최근 3분 수신 추이" />
+			</div>
+		{/each}
+	</Card>
+
+	<Card title="Notifications" storageKey="notifications">
+		<ul class="list">
+			{#each notifications.data ?? [] as n (n.id)}
+				<li class="notice">
+					<!-- §4: status dot + message + relative time. The level is also spelled out for screen readers (R4). -->
+					<span class="dot {n.level}" aria-hidden="true"></span>
+					<span class="visually-hidden">{{ ok: '정상', warn: '주의', danger: '위험' }[n.level]}:</span>
+					<span class="grow message">{n.message}</span>
+					<time class="caption muted" datetime={n.time}>{ago(n.time)}</time>
+				</li>
+			{/each}
+		</ul>
+	</Card>
+</div>
+
+<style>
+	/* §2 card grid: 3 / 2 / 1 columns. */
+	.grid {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: var(--sp-4);
+		align-items: start;
+	}
+
+	@media (max-width: 1024px) {
+		.grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
+	@media (max-width: 640px) {
+		.grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	.banner {
+		display: flex;
+		align-items: center;
+		gap: var(--sp-2);
+		margin-bottom: var(--sp-4);
+	}
+
+	.stack {
+		display: flex;
+		flex-direction: column;
+		gap: var(--sp-3);
+	}
+
+	/* Label small and dim, value large and bright (§1 hierarchy). */
+	.metrics {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: var(--sp-3);
+		margin: var(--sp-4) 0 0;
+	}
+
+	dt {
+		font-size: var(--fs-caption);
+		color: var(--text-muted);
+	}
+
+	dd {
+		margin: 0;
+	}
+
+	.metric {
+		font-size: var(--fs-metric);
+		font-weight: var(--fw-semibold);
+		font-variant-numeric: tabular-nums;
+		line-height: 1.2;
+		color: var(--text);
+	}
+
+	.temp.warn {
+		color: var(--warn);
+	}
+
+	.temp.danger {
+		color: var(--danger);
+	}
+
+	.capacity {
+		display: flex;
+		align-items: baseline;
+		gap: var(--sp-2);
+		margin-bottom: var(--sp-2);
+	}
+
+	.table {
+		margin-top: var(--sp-3);
+	}
+
+	.usage-cell {
+		min-width: calc(var(--sidebar-min) / 2.5);
+	}
+
+	.usage-inline {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		align-items: center;
+		gap: var(--sp-2);
+	}
+
+	.list {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.list li {
+		display: flex;
+		align-items: center;
+		gap: var(--sp-2);
+		min-height: var(--row-h);
+		padding: var(--sp-1) 0;
+		border-top: 1px solid var(--border);
+	}
+
+	.list li:first-child {
+		border-top: 0;
+	}
+
+	.grow {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-width: 0;
+	}
+
+	.name {
+		font-weight: var(--fw-semibold);
+	}
+
+	.caption {
+		font-size: var(--fs-caption);
+	}
+
+	.grow .caption,
+	.message {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.error {
+		color: var(--danger);
+		margin-bottom: var(--sp-2);
+	}
+
+	.icon-btn {
+		display: grid;
+		place-items: center;
+		width: var(--icon-btn);
+		height: var(--icon-btn);
+		padding: 0;
+		border: 0;
+		border-radius: var(--r-control);
+		background-color: transparent;
+		color: var(--text-muted);
+		cursor: pointer;
+		flex: none;
+		transition:
+			background-color var(--duration) ease-out,
+			color var(--duration) ease-out;
+	}
+
+	.icon-btn:hover:not(:disabled) {
+		background-color: var(--surface-2);
+		color: var(--text);
+	}
+
+	.icon-btn:disabled {
+		cursor: progress;
+		opacity: var(--disabled-opacity);
+	}
+
+	.nic {
+		display: flex;
+		flex-direction: column;
+		gap: var(--sp-2);
+	}
+
+	.nic__head {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+	}
+
+	.nic__rates {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: var(--sp-3);
+	}
+
+	.nic__rates > div {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.rate-label {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--sp-1);
+	}
+
+	.notice .message {
+		white-space: normal;
+	}
+
+	.dot {
+		width: var(--dot);
+		height: var(--dot);
+		border-radius: var(--r-pill);
+		background: var(--text-muted);
+		flex: none;
+	}
+
+	.dot.ok {
+		background: var(--ok);
+	}
+
+	.dot.warn {
+		background: var(--warn);
+	}
+
+	.dot.danger {
+		background: var(--danger);
+	}
+</style>

@@ -17,6 +17,12 @@ const DefaultPath = "/boot/config/freeraid.yaml"
 type Config struct {
 	Server  ServerConfig  `yaml:"server"`
 	Storage StorageConfig `yaml:"storage"`
+	System  SystemConfig  `yaml:"system"`
+}
+
+// SystemConfig controls host metrics.
+type SystemConfig struct {
+	Metrics string `yaml:"metrics"` // host (read /proc) | mock (fixed sample values)
 }
 
 // ServerConfig controls the HTTP daemon.
@@ -35,6 +41,7 @@ func Default() Config {
 	return Config{
 		Server:  ServerConfig{Listen: ":8080", WebDir: "web/build"},
 		Storage: StorageConfig{Backend: "mock"},
+		System:  SystemConfig{Metrics: "host"},
 	}
 }
 
@@ -64,6 +71,9 @@ func (c Config) Validate() error {
 	case "mock", "snapraid", "nonraid":
 	default:
 		return fmt.Errorf("storage.backend %q is not one of mock, snapraid, nonraid", c.Storage.Backend)
+	}
+	if c.System.Metrics != "host" && c.System.Metrics != "mock" {
+		return fmt.Errorf("system.metrics %q is not one of host, mock", c.System.Metrics)
 	}
 	return nil
 }

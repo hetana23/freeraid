@@ -70,6 +70,17 @@ type ArrayStatus struct {
 	UsedBytes   uint64     `json:"usedBytes"`
 	ParityDisks int        `json:"parityDisks"`
 	DataDisks   int        `json:"dataDisks"`
+	// ParityCheck is the last or current parity check; nil if none has run.
+	ParityCheck *ParityCheck `json:"parityCheck"`
+}
+
+// ParityCheck reports a parity check (scrub) run.
+type ParityCheck struct {
+	Running          bool    `json:"running"`
+	ProgressPct      float64 `json:"progressPct"`
+	SpeedBytesPerSec uint64  `json:"speedBytesPerSec"`
+	ETASeconds       int64   `json:"etaSeconds"`
+	Errors           int     `json:"errors"`
 }
 
 // Backend is implemented by every storage technology.

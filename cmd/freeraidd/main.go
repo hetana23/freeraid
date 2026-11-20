@@ -71,14 +71,18 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	sys := sysinfo.NewSampler()
-	go sys.Run(ctx, 2*time.Second)
+	var sys sysinfo.Provider = sysinfo.Mock{}
+	if cfg.System.Metrics == "host" {
+		sampler := sysinfo.NewSampler()
+		go sampler.Run(ctx, 2*time.Second)
+		sys = sampler
+	}
 
 	srv := &http.Server{
 		Addr: cfg.Server.Listen,
 		Handler: api.New(api.Deps{
 			Storage:   store,
-			Inventory: inventory.Mock{}, // TODO: real Samba/Docker/libvirt providers
+			Inventory: inventory.NewMock(), // TODO: real Samba/Docker/libvirt providers
 			Sys:       sys,
 			WebDir:    cfg.Server.WebDir,
 		}),

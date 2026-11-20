@@ -1,7 +1,14 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-theme="dark">
 	<head>
 		<meta charset="utf-8" />
+		<script>
+			// Apply the saved theme before first paint (see src/lib/theme.svelte.ts).
+			try {
+				if (localStorage.getItem('freeraid.theme') === 'light')
+					document.documentElement.dataset.theme = 'light';
+			} catch {}
+		</script>
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
 		%sveltekit.head%

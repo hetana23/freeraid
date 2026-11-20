@@ -37,11 +37,11 @@ func TestArraySummarizesDataDisks(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&a); err != nil {
 		t.Fatal(err)
 	}
-	// mock: data disks are 8 + 4 + 6 TB; parity and cache are excluded.
-	if want := uint64(18_000_000_000_000); a.SizeBytes != want {
+	// mock: data disks are 8 + 4 + 6 + 4 TB; parity and cache are excluded.
+	if want := uint64(22_000_000_000_000); a.SizeBytes != want {
 		t.Errorf("size = %d, want %d", a.SizeBytes, want)
 	}
-	if a.DataDisks != 3 || a.ParityDisks != 1 || !a.Protected {
+	if a.DataDisks != 4 || a.ParityDisks != 1 || !a.Protected || a.ParityCheck == nil {
 		t.Errorf("unexpected summary: %+v", a)
 	}
 }
@@ -52,8 +52,8 @@ func TestDisks(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&d); err != nil {
 		t.Fatal(err)
 	}
-	if len(d) != 5 {
-		t.Fatalf("got %d disks, want 5", len(d))
+	if len(d) != 6 {
+		t.Fatalf("got %d disks, want 6", len(d))
 	}
 }
 
@@ -87,12 +87,12 @@ func TestSPAFallback(t *testing.T) {
 }
 
 func newTest(webDir string) *Server {
-	return New(Deps{Storage: mock.New(), Inventory: inventory.Mock{}, WebDir: webDir})
+	return New(Deps{Storage: mock.New(), Inventory: inventory.NewMock(), WebDir: webDir})
 }
 
 func TestInventoryEndpoints(t *testing.T) {
 	h := newTest("")
-	for _, p := range []string{"/api/v1/shares", "/api/v1/apps", "/api/v1/vms"} {
+	for _, p := range []string{"/api/v1/shares", "/api/v1/apps", "/api/v1/vms", "/api/v1/network", "/api/v1/notifications"} {
 		rec := get(t, h, p)
 		var items []map[string]any
 		if err := json.NewDecoder(rec.Body).Decode(&items); err != nil || rec.Code != 200 || len(items) == 0 {
@@ -109,6 +109,31 @@ func TestSystemIncludesMetricsWithoutSampler(t *testing.T) {
 	}
 	if _, ok := m["cpuPercent"]; !ok {
 		t.Errorf("cpuPercent missing from %v", m)
+	}
+}
+
+func TestAppStartStop(t *testing.T) {
+	h := newTest("")
+	post := func(path string) int {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, nil))
+		return rec.Code
+	}
+	if code := post("/api/v1/apps/Jellyfin/stop"); code != http.StatusNoContent {
+		t.Fatalf("stop: %d", code)
+	}
+	var apps []inventory.App
+	if err := json.NewDecoder(get(t, h, "/api/v1/apps").Body).Decode(&apps); err != nil {
+		t.Fatal(err)
+	}
+	if apps[0].Name != "Jellyfin" || apps[0].State != inventory.AppStopped {
+		t.Errorf("Jellyfin not stopped: %+v", apps[0])
+	}
+	if code := post("/api/v1/apps/Nope/start"); code != http.StatusNotFound {
+		t.Errorf("unknown app: %d, want 404", code)
+	}
+	if code := get(t, h, "/api/v1/apps/Jellyfin/start").Code; code == http.StatusNoContent {
+		t.Error("GET must not change state")
 	}
 }
 

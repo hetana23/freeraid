@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -25,7 +26,7 @@ import (
 type Deps struct {
 	Storage   storage.Backend
 	Inventory inventory.Provider
-	Sys       *sysinfo.Sampler // may be nil (metrics reported as zero)
+	Sys       sysinfo.Provider // may be nil (metrics reported as zero)
 	WebDir    string           // built web UI; empty disables static serving
 }
 
@@ -33,7 +34,7 @@ type Deps struct {
 type Server struct {
 	store   storage.Backend
 	inv     inventory.Provider
-	sys     *sysinfo.Sampler
+	sys     sysinfo.Provider
 	started time.Time
 	webDir  string
 	mux     *http.ServeMux
@@ -53,6 +54,10 @@ func New(d Deps) *Server {
 	s.mux.HandleFunc("GET /api/v1/shares", list(s.inv.Shares))
 	s.mux.HandleFunc("GET /api/v1/apps", list(s.inv.Apps))
 	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
+	s.mux.HandleFunc("GET /api/v1/network", list(s.inv.Interfaces))
+	s.mux.HandleFunc("GET /api/v1/notifications", list(s.inv.Notifications))
+	s.mux.HandleFunc("POST /api/v1/apps/{name}/start", s.setApp(true))
+	s.mux.HandleFunc("POST /api/v1/apps/{name}/stop", s.setApp(false))
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API endpoint")
 	})
@@ -120,6 +125,21 @@ func (s *Server) array(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a)
+}
+
+func (s *Server) setApp(running bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		err := s.inv.SetAppRunning(r.Context(), r.PathValue("name"), running)
+		switch {
+		case errors.Is(err, inventory.ErrNotFound):
+			writeError(w, http.StatusNotFound, "no such app")
+		case err != nil:
+			slog.Error("set app state", "app", r.PathValue("name"), "err", err)
+			writeError(w, http.StatusInternalServerError, "failed to change app state")
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}
 }
 
 // list adapts a context-taking lister into a JSON handler.

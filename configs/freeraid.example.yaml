@@ -13,3 +13,7 @@ storage:
   # Array implementation: mock | snapraid | nonraid
   # (snapraid and nonraid are not implemented yet)
   backend: snapraid
+
+system:
+  # host: read CPU/memory/temperature from the running system
+  metrics: host

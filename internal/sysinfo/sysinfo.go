@@ -22,12 +22,33 @@ type Snapshot struct {
 	MemUsedBytes  uint64  `json:"memUsedBytes"`
 	UptimeSeconds int64   `json:"uptimeSeconds"` // host uptime
 	Load1         float64 `json:"load1"`
+	CPUTempC      *int    `json:"cpuTempC"` // nil when no sensor is readable
+}
+
+// Provider returns the latest host metrics.
+type Provider interface {
+	Get() Snapshot
+}
+
+// Mock returns fixed metrics matching DESIGN_GUIDE.md §4
+// (CPU 32%, RAM 19.5 / 32 GB, CPU 48°C, up 12 days 4 hours).
+type Mock struct{}
+
+// Get implements Provider.
+func (Mock) Get() Snapshot {
+	t := 48
+	return Snapshot{
+		CPUPercent: 32, CPUCores: 8,
+		MemTotalBytes: 32_000_000_000, MemUsedBytes: 19_500_000_000,
+		UptimeSeconds: 12*86400 + 4*3600, Load1: 2.56, CPUTempC: &t,
+	}
 }
 
 // Sampler keeps the latest Snapshot. CPU usage needs two readings, so it is
 // refreshed in the background by Run.
 type Sampler struct {
 	procDir string
+	sysDir  string
 
 	mu        sync.RWMutex
 	last      Snapshot
@@ -36,7 +57,7 @@ type Sampler struct {
 }
 
 // NewSampler reads from /proc.
-func NewSampler() *Sampler { return &Sampler{procDir: "/proc"} }
+func NewSampler() *Sampler { return &Sampler{procDir: "/proc", sysDir: "/sys"} }
 
 // Run samples every interval until ctx is cancelled.
 func (s *Sampler) Run(ctx context.Context, interval time.Duration) {
@@ -78,6 +99,7 @@ func (s *Sampler) sample() {
 	snap.MemTotalBytes, snap.MemUsedBytes, _ = s.readMem()
 	snap.UptimeSeconds, _ = s.readUptime()
 	snap.Load1, _ = s.readLoad()
+	snap.CPUTempC = s.readTemp()
 	s.last = snap
 }
 
@@ -151,6 +173,21 @@ func (s *Sampler) readUptime() (int64, error) {
 	}
 	v, err := strconv.ParseFloat(f[0], 64)
 	return int64(v), err
+}
+
+// readTemp returns the first thermal zone's temperature, if the kernel
+// exposes one (often missing in VMs and WSL).
+func (s *Sampler) readTemp() *int {
+	b, err := os.ReadFile(s.sysDir + "/class/thermal/thermal_zone0/temp")
+	if err != nil {
+		return nil
+	}
+	milli, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || milli <= 0 {
+		return nil
+	}
+	c := milli / 1000
+	return &c
 }
 
 func (s *Sampler) readLoad() (float64, error) {

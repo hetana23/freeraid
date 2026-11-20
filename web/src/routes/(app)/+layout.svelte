@@ -1,0 +1,361 @@
+<script lang="ts">
+	// App shell — DESIGN_GUIDE.md §2: accent line, header, tabs, content, footer.
+	import { page } from '$app/state';
+	import { useArray, useDisks, useSystem } from '#lib/live.svelte.ts';
+	import { health } from '#lib/health.ts';
+	import StatusBadge from '#lib/ui/StatusBadge.svelte';
+	import UsageBar from '#lib/ui/UsageBar.svelte';
+	import Search from '@lucide/svelte/icons/search';
+	import Bell from '@lucide/svelte/icons/bell';
+	import User from '@lucide/svelte/icons/user';
+	import Menu from '@lucide/svelte/icons/menu';
+	import Sun from '@lucide/svelte/icons/sun';
+	import Moon from '@lucide/svelte/icons/moon';
+	import { theme, toggleTheme } from '#lib/theme.svelte.ts';
+	import type { LayoutProps } from './$types';
+
+	let { children }: LayoutProps = $props();
+
+	const system = useSystem();
+	const array = useArray();
+	const disks = useDisks();
+
+	const tabs = [
+		{ href: '/', label: '대시보드' },
+		{ href: '/storage', label: '디스크' },
+		{ href: '/shares', label: '공유폴더' },
+		{ href: '/apps', label: 'Docker' },
+		{ href: '/vms', label: 'VM' },
+		{ href: '/system', label: '설정' }
+	];
+
+	const isActive = (href: string) =>
+		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
+
+	let h = $derived(health(array.data, disks.data));
+	let menuOpen = $state(false);
+	let themeLabel = $derived(theme.value === 'dark' ? '라이트 테마로 전환' : '다크 테마로 전환');
+
+	let arrayText = $derived.by(() => {
+		if (array.error) return '서버에 연결할 수 없음';
+		if (!array.data) return '불러오는 중…';
+		const state = { started: '어레이 시작됨', stopped: '어레이 중지됨', degraded: '어레이 성능 저하', syncing: '어레이 동기화 중' }[array.data.state];
+		const pc = array.data.parityCheck;
+		return pc?.running ? `${state} · 패리티 검사 ${Math.round(pc.progressPct)}% 진행 중` : state;
+	});
+</script>
+
+<svelte:head>
+	<title>{system.data?.hostname ?? 'freeRaid'} · freeRaid</title>
+</svelte:head>
+
+<div class="shell">
+	<header class="header">
+		<div class="header__inner">
+			<a href="/" class="brand" aria-label="freeRaid 대시보드">
+				<span class="logo" aria-hidden="true">fR</span>
+			</a>
+			<div class="server">
+				<span class="server__name">{system.data?.hostname ?? '…'}</span>
+				<span class="muted server__state">· 가동 중</span>
+				<span title={h.issues.join('\n')}><StatusBadge status={h.status} label={h.label} /></span>
+			</div>
+
+			<div class="header__actions icon-md">
+				<button type="button" class="icon-btn" aria-label="검색"><Search /></button>
+				<button type="button" class="icon-btn" aria-label={themeLabel} title={themeLabel} onclick={toggleTheme}>
+					{#if theme.value === 'dark'}<Sun />{:else}<Moon />{/if}
+				</button>
+				<button type="button" class="icon-btn" aria-label="알림"><Bell /></button>
+				<button type="button" class="icon-btn" aria-label="사용자 메뉴"><User /></button>
+			</div>
+			<div class="header__menu icon-md">
+				<button
+					type="button"
+					class="icon-btn"
+					aria-label="메뉴"
+					aria-expanded={menuOpen}
+					aria-controls="header-menu"
+					onclick={() => (menuOpen = !menuOpen)}
+				>
+					<Menu />
+				</button>
+				{#if menuOpen}
+					<ul class="menu" id="header-menu">
+						<li><button type="button"><Search /> 검색</button></li>
+						<li>
+							<button type="button" onclick={toggleTheme}>
+								{#if theme.value === 'dark'}<Sun />{:else}<Moon />{/if}
+								{themeLabel}
+							</button>
+						</li>
+						<li><button type="button"><Bell /> 알림</button></li>
+						<li><button type="button"><User /> 사용자</button></li>
+					</ul>
+				{/if}
+			</div>
+		</div>
+
+		<nav class="tabs" aria-label="주 메뉴">
+			<div class="tabs__inner">
+				{#each tabs as t (t.href)}
+					<a href={t.href} class="tab" aria-current={isActive(t.href) ? 'page' : undefined}>{t.label}</a>
+				{/each}
+			</div>
+		</nav>
+	</header>
+
+	<main class="content">
+		{@render children()}
+	</main>
+
+	<footer class="footer">
+		<div class="footer__inner">
+			<span class="footer__text">{arrayText}</span>
+			{#if array.data?.parityCheck?.running}
+				<div class="footer__bar">
+					<!-- progress, not usage: thresholds above 100 keep it in the neutral ok color -->
+					<UsageBar value={array.data.parityCheck.progressPct} thin warnAt={101} dangerAt={101} />
+				</div>
+			{/if}
+		</div>
+	</footer>
+</div>
+
+<style>
+	.shell {
+		min-height: 100vh;
+		display: flex;
+		flex-direction: column;
+	}
+
+	/* Decision: header and tabs stick together so navigation stays reachable. */
+	.header {
+		position: sticky;
+		top: 0;
+		z-index: 10;
+		background: var(--surface);
+		border-bottom: 1px solid var(--border);
+	}
+
+	/* §2: 3px accent line on top of the header. */
+	.header::before {
+		content: '';
+		display: block;
+		height: var(--accent-line-h);
+		background: var(--accent-gradient);
+	}
+
+	.header__inner,
+	.tabs__inner,
+	.footer__inner {
+		max-width: var(--content-max);
+		margin: 0 auto;
+		padding: 0 var(--sp-6);
+	}
+
+	.header__inner {
+		display: flex;
+		align-items: center;
+		gap: var(--sp-3);
+		height: var(--header-h);
+	}
+
+	.logo {
+		display: grid;
+		place-items: center;
+		width: var(--icon-btn);
+		height: var(--icon-btn);
+		border-radius: var(--r-control);
+		background: var(--accent-gradient);
+		color: var(--on-accent);
+		font-weight: var(--fw-semibold);
+		font-size: var(--fs-caption);
+	}
+
+	.brand {
+		display: flex;
+		border-radius: var(--r-control);
+	}
+
+	.server {
+		display: flex;
+		align-items: center;
+		gap: var(--sp-2);
+		min-width: 0;
+	}
+
+	.server__name {
+		font-size: var(--fs-card-title);
+		font-weight: var(--fw-semibold);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.server__state {
+		white-space: nowrap;
+	}
+
+	.header__actions {
+		display: flex;
+		gap: var(--sp-1);
+		margin-left: auto;
+	}
+
+	.header__menu {
+		display: none;
+		position: relative;
+		margin-left: auto;
+	}
+
+	.icon-btn {
+		display: grid;
+		place-items: center;
+		width: var(--icon-btn);
+		height: var(--icon-btn);
+		padding: 0;
+		border: 0;
+		border-radius: var(--r-control);
+		background-color: transparent;
+		color: var(--text-muted);
+		cursor: pointer;
+		transition:
+			background-color var(--duration) ease-out,
+			color var(--duration) ease-out;
+	}
+
+	.icon-btn:hover {
+		background-color: var(--surface-2);
+		color: var(--text);
+	}
+
+	.menu {
+		position: absolute;
+		right: 0;
+		top: calc(100% + var(--sp-1));
+		margin: 0;
+		padding: var(--sp-1);
+		list-style: none;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: var(--r-control);
+	}
+
+	.menu button {
+		display: flex;
+		align-items: center;
+		gap: var(--sp-2);
+		width: 100%;
+		height: var(--control-h);
+		padding: 0 var(--sp-3);
+		border: 0;
+		border-radius: var(--r-control);
+		background-color: transparent;
+		white-space: nowrap;
+		cursor: pointer;
+		transition: background-color var(--duration) ease-out;
+	}
+
+	.menu button:hover {
+		background-color: var(--surface-2);
+	}
+
+	.tabs {
+		border-top: 1px solid var(--border);
+	}
+
+	.tabs__inner {
+		display: flex;
+		gap: var(--sp-1);
+		height: var(--tabs-h);
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+
+	.tabs__inner::-webkit-scrollbar {
+		display: none;
+	}
+
+	.tab {
+		display: flex;
+		align-items: center;
+		padding: 0 var(--sp-3);
+		border-bottom: var(--tab-underline-h) solid transparent;
+		color: var(--text-muted);
+		font-weight: var(--fw-semibold);
+		white-space: nowrap;
+		transition:
+			color var(--duration) ease-out,
+			border-color var(--duration) ease-out;
+	}
+
+	.tab:hover {
+		color: var(--text);
+	}
+
+	.tab[aria-current='page'] {
+		color: var(--text);
+		border-bottom-color: var(--accent);
+	}
+
+	.content {
+		flex: 1;
+		width: 100%;
+		max-width: var(--content-max);
+		margin: 0 auto;
+		padding: var(--sp-6);
+	}
+
+	.footer {
+		position: sticky;
+		bottom: 0;
+		z-index: 10;
+		background: var(--surface);
+		border-top: 1px solid var(--border);
+	}
+
+	.footer__inner {
+		display: flex;
+		align-items: center;
+		gap: var(--sp-4);
+		height: var(--footer-h);
+		font-size: var(--fs-caption);
+		color: var(--text-muted);
+	}
+
+	.footer__text {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.footer__bar {
+		flex: 1;
+		min-width: var(--sp-8);
+		max-width: calc(var(--sidebar-min) * 2);
+	}
+
+	/* Breakpoints from §2 (media queries cannot use CSS variables). */
+	@media (max-width: 640px) {
+		.header__inner,
+		.tabs__inner,
+		.footer__inner,
+		.content {
+			padding-left: var(--sp-3);
+			padding-right: var(--sp-3);
+		}
+
+		.server__state {
+			display: none;
+		}
+
+		.header__actions {
+			display: none;
+		}
+
+		.header__menu {
+			display: block;
+		}
+	}
+</style>
