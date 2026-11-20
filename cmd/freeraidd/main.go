@@ -33,6 +33,7 @@ func main() {
 
 func run() error {
 	cfgPath := flag.String("config", config.DefaultPath, "path to freeraid.yaml")
+	fallbackPath := flag.String("fallback-config", "", "config to use when -config (and its .bak) is missing or invalid, e.g. the one built into the OS image")
 	listen := flag.String("listen", "", "override server.listen (e.g. :8080)")
 	webDir := flag.String("web", "", "override server.web_dir")
 	debug := flag.Bool("debug", false, "enable debug logging")
@@ -51,9 +52,7 @@ func run() error {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 
 	// A missing config is fine only when the user did not ask for a specific file.
-	explicit := false
-	flag.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "config" })
-	cfg, err := config.Load(*cfgPath, !explicit)
+	cfg, source, err := loadConfig(*cfgPath, *fallbackPath)
 	if err != nil {
 		return err
 	}
@@ -82,10 +81,11 @@ func run() error {
 	srv := &http.Server{
 		Addr: cfg.Server.Listen,
 		Handler: api.New(api.Deps{
-			Storage:   store,
-			Inventory: inventory.NewMock(), // TODO: real Samba/Docker/libvirt providers
-			Sys:       sys,
-			WebDir:    cfg.Server.WebDir,
+			Storage:      store,
+			Inventory:    inventory.NewMock(), // TODO: real Samba/Docker/libvirt providers
+			Sys:          sys,
+			WebDir:       cfg.Server.WebDir,
+			ConfigSource: source,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -109,6 +109,33 @@ func run() error {
 		return srv.Shutdown(shutdownCtx)
 	}
 	return nil
+}
+
+// loadConfig picks the config file. With a fallback (installed systems) a
+// broken or missing boot-USB config never stops the daemon: it runs on the
+// backup or built-in config and reports why through the API.
+func loadConfig(path, fallback string) (config.Config, config.Source, error) {
+	if fallback != "" {
+		cfg, src, err := config.LoadWithFallback(path, fallback)
+		if src == "" {
+			return cfg, src, err
+		}
+		if err != nil {
+			slog.Warn("not using primary config", "path", path, "using", src, "reason", err)
+		}
+		return cfg, src, nil
+	}
+	// Development: a missing file is fine unless -config was given explicitly.
+	explicit := false
+	flag.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "config" })
+	cfg, err := config.Load(path, !explicit)
+	if err != nil {
+		return cfg, "", err
+	}
+	if _, statErr := os.Stat(path); statErr != nil {
+		return cfg, config.SourceDefaults, nil
+	}
+	return cfg, config.SourceFile, nil
 }
 
 func newBackend(name string) (storage.Backend, error) {

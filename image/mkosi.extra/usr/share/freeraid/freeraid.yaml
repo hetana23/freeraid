@@ -1,4 +1,5 @@
-# Built-in config for early images (design-os-image.md §11 step 1).
+# Built-in defaults. Copied to /boot/config/freeraid.yaml on first boot and
+# used directly only when the boot USB's settings are missing or broken.
 # Real disks are listed read-only; nothing is assigned or formatted.
 server:
   listen: ":80"

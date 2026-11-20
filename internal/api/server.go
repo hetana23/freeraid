@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/sysinfo"
@@ -28,6 +29,9 @@ type Deps struct {
 	Inventory inventory.Provider
 	Sys       sysinfo.Provider // may be nil (metrics reported as zero)
 	WebDir    string           // built web UI; empty disables static serving
+	// ConfigSource says which config file the daemon is running on, so the
+	// UI can warn when the boot USB's settings could not be used.
+	ConfigSource config.Source
 }
 
 // Server serves /api/v1 and, optionally, the built web UI.
@@ -36,6 +40,7 @@ type Server struct {
 	inv     inventory.Provider
 	sys     sysinfo.Provider
 	started time.Time
+	cfgSrc  config.Source
 	webDir  string
 	mux     *http.ServeMux
 }
@@ -45,7 +50,7 @@ type Server struct {
 func New(d Deps) *Server {
 	s := &Server{
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
-		started: time.Now(), webDir: d.WebDir, mux: http.NewServeMux(),
+		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
 	}
 	s.mux.HandleFunc("GET /api/v1/health", s.health)
 	s.mux.HandleFunc("GET /api/v1/system", s.system)
@@ -84,6 +89,7 @@ type SystemInfo struct {
 	OS           string `json:"os"`
 	Arch         string `json:"arch"`
 	DaemonUptime int64  `json:"daemonUptimeSeconds"`
+	ConfigSource string `json:"configSource"` // file | backup | builtin | defaults
 	Backend      string `json:"backend"`
 	sysinfo.Snapshot
 }
@@ -102,6 +108,7 @@ func (s *Server) system(w http.ResponseWriter, _ *http.Request) {
 		OS:           runtime.GOOS,
 		Arch:         runtime.GOARCH,
 		DaemonUptime: int64(time.Since(s.started).Seconds()),
+		ConfigSource: string(s.cfgSrc),
 		Backend:      s.store.Name(),
 		Snapshot:     snap,
 	})

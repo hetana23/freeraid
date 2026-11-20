@@ -25,3 +25,7 @@ EOF
 # Rebuild the initrd now that live-boot is installed (it adds the
 # boot=live / toram logic).
 update-initramfs -u -k all || update-initramfs -c -k all
+
+# Never ship SSH host keys inside the image: every install would share them.
+# freeraid-persist generates per-machine keys on first boot.
+rm -f /etc/ssh/ssh_host_*

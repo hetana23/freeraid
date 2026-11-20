@@ -4,3 +4,11 @@ Name=en* eth*
 
 [Network]
 DHCP=yes
+
+[DHCPv4]
+# Identify by MAC, not by machine-id: the machine-id is regenerated on each
+# RAM boot, which would otherwise give the NAS a new IP address every time.
+ClientIdentifier=mac
+
+[DHCPv6]
+DUIDType=link-layer

@@ -1,0 +1,17 @@
+# The boot USB's FAT32 partition, mounted for settings (config/) and future
+# image updates. The OS itself already runs from RAM (live-boot toram).
+# docs/ko/design-os-image.md §3–§4.
+[Unit]
+Description=freeRaid boot USB
+
+[Mount]
+What=/dev/disk/by-label/FREERAID
+Where=/boot
+Type=vfat
+# flush: write out promptly (USB may be pulled); masks: root-only files,
+# which also keeps SSH host keys private on the Linux side.
+Options=rw,noatime,flush,fmask=0177,dmask=0077,errors=remount-ro,x-systemd.device-timeout=15s
+
+[Install]
+# Wanted, not required: a missing USB must not stop the boot.
+WantedBy=local-fs.target

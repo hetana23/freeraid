@@ -62,6 +62,39 @@ func Load(path string, allowMissing bool) (Config, error) {
 	return cfg, cfg.Validate()
 }
 
+// Source tells where the running configuration came from.
+type Source string
+
+const (
+	SourceFile     Source = "file"     // the requested file
+	SourceBackup   Source = "backup"   // <file>.bak, because the file was unreadable or invalid
+	SourceBuiltin  Source = "builtin"  // the fallback file, because neither was usable
+	SourceDefaults Source = "defaults" // no file at all (development)
+)
+
+// LoadWithFallback loads path; if it is invalid it tries path+".bak"
+// (written by safe saves, docs/ko/design-os-image.md §4); if neither is
+// usable — e.g. the boot USB is missing — it loads fallback, the config
+// built into the OS image. The returned error, if any, explains why the
+// primary file was not used even when a fallback succeeded.
+func LoadWithFallback(path, fallback string) (Config, Source, error) {
+	cfg, err := Load(path, false)
+	if err == nil {
+		return cfg, SourceFile, nil
+	}
+	primaryErr := err
+	if !errors.Is(err, os.ErrNotExist) {
+		if cfg, bakErr := Load(path+".bak", false); bakErr == nil {
+			return cfg, SourceBackup, primaryErr
+		}
+	}
+	cfg, err = Load(fallback, false)
+	if err != nil {
+		return cfg, "", fmt.Errorf("%v; fallback: %w", primaryErr, err)
+	}
+	return cfg, SourceBuiltin, primaryErr
+}
+
 // Validate checks for values the daemon cannot run with.
 func (c Config) Validate() error {
 	if c.Server.Listen == "" {

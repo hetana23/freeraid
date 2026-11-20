@@ -96,7 +96,8 @@ OS 는 RAM에서 돌기 때문에 USB를 빼도 시스템은 계속 동작한다
 | OS 파일 (`/usr`, 기본 `/etc`) | RAM (squashfs) | 이미지 그대로 | 실행 중 변경은 사라짐 |
 | 생성된 설정 (`/etc/snapraid.conf`, mount 유닛, samba 설정) | RAM | 매 부팅 재생성 | 원본은 `freeraid.yaml` |
 | 시스템 설정 원본 | USB `config/` | 유지 | 변경할 때만 씀 |
-| SSH 호스트 키, machine-id, TLS 인증서 | USB `config/` | 유지 | 없으면 첫 부팅에 생성해 저장 |
+| SSH 호스트 키, TLS 인증서 | USB `config/` | 유지 | 없으면 첫 부팅에 생성해 저장 (`freeraid-persist.service`) |
+| machine-id | RAM | **매 부팅 새로 생성** | 저장하지 않기로 결정. 대신 DHCP 를 MAC 기준(`ClientIdentifier=mac`)으로 요청해 IP 가 바뀌지 않게 함 |
 | `/var/log`, `/tmp` | RAM | 사라짐 | 중요 로그는 아래로 복사 |
 | 작업 기록, 영구 로그, 설정 자동 백업 | 어레이 디스크 `/mnt/user/system/` | 유지 | 어레이가 시작된 뒤부터 |
 | Docker 이미지·컨테이너 (`/var/lib/docker`) | 캐시 풀, 없으면 어레이 | 유지 | Docker 는 어레이 이후 시작 |
@@ -314,7 +315,7 @@ VM 에서 통과한 것은 **"VM 에서 확인됨"** 이지 실제 하드웨어�
 
 1. **이미지 빌드:** mkosi 로 kernel + initrd + squashfs 생성, QEMU 에서 `toram` 부팅 확인
 2. **USB 레이아웃:** systemd-boot + A 슬롯, `create-usb.sh`, `run-vm.sh`
-3. **영구 설정:** `/boot` 마운트, ssh 키·machine-id 복원, 안전한 설정 저장(§4)
+3. **영구 설정:** `/boot` 마운트, ssh 키 복원, 설정 fallback(파일 → `.bak` → 내장) — 구현됨, VM 에서 재부팅·손상 시나리오 확인. 안전한 설정 *저장*(§4 쓰기 순서)은 설정 변경 UI 가 생길 때 구현
 4. **부팅 순서:** 어레이 → Docker → VM 의존 관계 (systemd 유닛)
 5. **A/B 업데이트:** 슬롯 기록, 부팅 시도 횟수, bless, 수동 롤백 UI
 6. **보안 업데이트 파이프라인:** CI 매일 재빌드·패키지 비교·패치 릴리스, freeraidd 업데이트 확인·스테이징·알림, 방화벽 기본 정책

@@ -52,6 +52,7 @@ export interface SystemInfo {
 	os: string;
 	arch: string;
 	daemonUptimeSeconds: number;
+	configSource: 'file' | 'backup' | 'builtin' | 'defaults';
 	backend: string;
 	cpuPercent: number;
 	cpuCores: number;

@@ -1,0 +1,12 @@
+[Unit]
+Description=Restore freeRaid settings from the boot USB
+After=boot.mount
+Before=freeraidd.service ssh.service sshd-keygen.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/freeraid/persist.sh
+
+[Install]
+WantedBy=multi-user.target

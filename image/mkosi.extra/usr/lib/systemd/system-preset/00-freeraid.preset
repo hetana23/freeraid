@@ -1,6 +1,8 @@
 # freeRaid service defaults. mkosi runs `systemctl preset-all` after
 # mkosi.postinst, so on/off decisions must live here to stick.
 enable freeraidd.service
+enable freeraid-persist.service
+enable boot.mount
 enable systemd-networkd.service
 enable systemd-resolved.service
 # SSH is off until the user enables it (docs/ko/design-os-image.md §6.1).
