@@ -15,3 +15,6 @@ Thumbs.db
 
 # Windows download metadata
 *:Zone.Identifier
+
+# Local design notes (kept out of the repo)
+DESIGN_GUIDE.md
