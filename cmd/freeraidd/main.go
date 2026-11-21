@@ -28,8 +28,18 @@ import (
 	"github.com/freeraid/freeraid/internal/version"
 )
 
+// errRestart asks systemd to start the daemon again (Restart=on-failure).
+var errRestart = errors.New("restart requested")
+
+// exitRestart is the exit status used for a requested restart (EX_TEMPFAIL).
+const exitRestart = 75
+
 func main() {
-	if err := run(); err != nil {
+	err := run()
+	if errors.Is(err, errRestart) {
+		os.Exit(exitRestart)
+	}
+	if err != nil {
 		slog.Error("fatal", "err", err)
 		os.Exit(1)
 	}
@@ -73,6 +83,22 @@ func run() error {
 	store, err := newBackend(ctx, cfg.Storage)
 	if err != nil {
 		return err
+	}
+	// The import plan saves a new storage section and restarts the daemon
+	// (systemd brings it back up on the new backend).
+	restart := make(chan struct{}, 1)
+	if h, ok := store.(*host.Backend); ok {
+		h.EnableImport(host.ImportOptions{
+			ConfigPath: *cfgPath,
+			Writable:   source == config.SourceFile || source == config.SourceBackup || source == config.SourceDefaults,
+			Base:       cfg,
+			Restart: func() {
+				select {
+				case restart <- struct{}{}:
+				default:
+				}
+			},
+		})
 	}
 
 	// Long operations run as jobs; history goes to the array once it is up.
@@ -121,6 +147,12 @@ func run() error {
 		if !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
+	case <-restart:
+		slog.Info("restarting to switch the storage backend")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+		return errRestart
 	case <-ctx.Done():
 		slog.Info("shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

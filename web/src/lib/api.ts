@@ -23,6 +23,16 @@ export interface Disk {
 	rotational: boolean;
 	transport: string;
 	system: boolean; // holds the running OS — never assign to the array
+	partitions: Partition[] | null;
+}
+
+export interface Partition {
+	name: string;
+	path: string;
+	sizeBytes: number;
+	fstype: string;
+	label: string;
+	mountpoints: string[] | null;
 }
 
 export interface ArrayStatus {

@@ -24,7 +24,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] Planned stop/start of the array (VM); stopping Docker/VMs first comes with those features
 - [x] Plan → preview → confirm → apply (serial confirmation, state fingerprint, expiry), forced sync only via a plan (VM)
 - [ ] Warn when a disk holding a SnapRAID content file is nearly full (a full one makes sync fail — seen in the VM)
-- [ ] Import existing disks without formatting
+- [x] Import existing disks without formatting: checks, safe config save, restart into the snapraid backend (VM)
 - [ ] Create a new array (partition/format; adds sgdisk/mkfs to the sysexec allow list)
 - [ ] Disk replacement wizard (`fix -d`, `check`, sync)
 - [ ] Add data/parity disk
@@ -38,7 +38,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [ ] Boot ordering: array → Docker → VMs
 - [ ] A/B updates with boot counting and rollback UI
 - [ ] Security update pipeline (daily CI rebuild, signing, update check) — decide Q7/Q8
-- [ ] Safe config writes (temp → .bak → replace) once settings can be edited
+- [x] Safe config writes (temp → fsync → .bak → replace), used by the import
 - [ ] Detect a removed boot USB at runtime
 - [ ] Reproducible builds (pinned snapshot, SOURCE_DATE_EPOCH, CI double build)
 - [ ] `create-usb.sh` for real USB sticks

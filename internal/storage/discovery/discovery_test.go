@@ -42,7 +42,7 @@ func fakeDevs(t *testing.T, links map[string]string) (string, func(string) strin
 const lsblkTemplate = `{"blockdevices": [
   {"name":"loop0","path":"/dev/loop0","type":"loop","size":1000,"model":null,"serial":null,"rota":false,"tran":null,"mountpoints":["/snap/x"]},
   {"name":"sda","path":"%[1]s","type":"disk","size":8001563222016,"model":"WDC WD80EFZZ-68BTXN0 ","serial":"VK1000AA","rota":true,"tran":"sata","mountpoints":[null],
-   "children":[{"name":"sda1","path":"%[1]s1","type":"part","size":8001562173440,"model":null,"serial":null,"rota":true,"tran":null,"mountpoints":["/mnt/disk1"]}]},
+   "children":[{"name":"sda1","path":"%[1]s1","type":"part","size":8001562173440,"model":null,"serial":null,"rota":true,"tran":null,"fstype":"xfs","label":"FR-DISK1","mountpoints":["/mnt/disk1"]}]},
   {"name":"sdb","path":"%[2]s","type":"disk","size":4000787030016,"model":"ST4000VN008","serial":"ZDH3000C","rota":true,"tran":"sata","mountpoints":[null]},
   {"name":"nvme0n1","path":"%[3]s","type":"disk","size":1000204886016,"model":"Samsung SSD 980 1TB","serial":"S6000F","rota":false,"tran":"nvme","mountpoints":[null],
    "children":[
@@ -127,6 +127,10 @@ func TestList(t *testing.T) {
 	}
 	if sda.Role != storage.RoleUnassigned || sda.System {
 		t.Errorf("sda role/system: %+v", sda)
+	}
+	if len(sda.Partitions) != 1 || sda.Partitions[0].FSType != "xfs" || sda.Partitions[0].Label != "FR-DISK1" ||
+		len(sda.Partitions[0].Mountpoints) != 1 {
+		t.Errorf("sda partitions: %+v", sda.Partitions)
 	}
 	if !sda.SMARTKnown || sda.SMARTOK || sda.TempC == nil || *sda.TempC != 41 {
 		t.Errorf("sda SMART: known=%v ok=%v temp=%v", sda.SMARTKnown, sda.SMARTOK, sda.TempC)

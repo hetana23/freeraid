@@ -138,7 +138,10 @@
 			{/if}
 		{/snippet}
 		{#if array.data && !configured}
-			<p class="muted">어레이가 아직 구성되지 않았습니다. 감지된 디스크 {disks.data?.length ?? 0}개</p>
+			<p class="muted">
+				어레이가 아직 구성되지 않았습니다. 감지된 디스크 {disks.data?.length ?? 0}개 —
+				<a class="link" href="/storage">디스크 화면에서 기존 디스크를 가져올 수 있습니다</a>
+			</p>
 		{:else if array.data}
 			<div class="capacity">
 				<span class="metric">{bytes(array.data.usedBytes)}</span>
@@ -411,6 +414,10 @@
 
 	.snapshot dd {
 		font-weight: var(--fw-semibold);
+	}
+
+	.link {
+		text-decoration: underline;
 	}
 
 	.warn-text {

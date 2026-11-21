@@ -6,6 +6,7 @@ package storage
 
 import (
 	"context"
+	"slices"
 	"time"
 )
 
@@ -51,6 +52,18 @@ type Disk struct {
 	// System marks the disk holding the running OS; it must never be
 	// assigned to the array.
 	System bool `json:"system"`
+	// Partitions on the disk (only filled by discovery).
+	Partitions []Partition `json:"partitions"`
+}
+
+// Partition is a partition (or a whole-disk filesystem) found on a disk.
+type Partition struct {
+	Name        string   `json:"name"`
+	Path        string   `json:"path"`
+	SizeBytes   uint64   `json:"sizeBytes"`
+	FSType      string   `json:"fstype"` // xfs, ext4, btrfs, ntfs, ... ("" if none)
+	Label       string   `json:"label"`
+	Mountpoints []string `json:"mountpoints"`
 }
 
 // ArrayState is the overall state of the protected array.
@@ -135,4 +148,23 @@ func Summarize(disks []Disk, state ArrayState, mode ParityMode) ArrayStatus {
 	s.Protected = s.ParityDisks > 0 && mode != ParityNone &&
 		(state == ArrayStarted || state == ArraySyncing)
 	return s
+}
+
+// Clone returns a deep copy, so callers cannot change a backend's cached
+// state through pointers or slices.
+func (d Disk) Clone() Disk {
+	if d.TempC != nil {
+		t := *d.TempC
+		d.TempC = &t
+	}
+	d.Warnings = slices.Clone(d.Warnings)
+	if d.Partitions != nil {
+		parts := make([]Partition, len(d.Partitions))
+		for i, p := range d.Partitions {
+			p.Mountpoints = slices.Clone(p.Mountpoints)
+			parts[i] = p
+		}
+		d.Partitions = parts
+	}
+	return d
 }

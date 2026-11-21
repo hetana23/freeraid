@@ -58,12 +58,13 @@ type lsblkDevice struct {
 	Serial      *string       `json:"serial"`
 	Rota        bool          `json:"rota"`
 	Tran        *string       `json:"tran"`
-	Label       *string       `json:"label"` // filesystem label
+	Label       *string       `json:"label"`  // filesystem label
+	FSType      *string       `json:"fstype"` // filesystem type
 	Mountpoints []*string     `json:"mountpoints"`
 	Children    []lsblkDevice `json:"children"`
 }
 
-var lsblkArgs = []string{"--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,ROTA,TRAN,LABEL,MOUNTPOINTS"}
+var lsblkArgs = []string{"--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,ROTA,TRAN,LABEL,FSTYPE,MOUNTPOINTS"}
 
 // systemMounts are mount points that mark the disk holding the OS.
 var systemMounts = []string{"/", "/boot", "/boot/efi", "/usr"}
@@ -104,6 +105,7 @@ func (d *Discoverer) List(ctx context.Context) ([]storage.Disk, error) {
 			Rotational: dev.Rota,
 			Transport:  deref(dev.Tran),
 			System:     holdsSystem(dev),
+			Partitions: partitions(dev),
 		}
 		if disk.ID == "" {
 			disk.ID = dev.Path
@@ -114,6 +116,30 @@ func (d *Discoverer) List(ctx context.Context) ([]storage.Disk, error) {
 		disks = append(disks, disk)
 	}
 	return disks, nil
+}
+
+// partitions lists the device's partitions (and a filesystem made on the
+// whole disk, if any) — what an import needs to know.
+func partitions(dev lsblkDevice) []storage.Partition {
+	var out []storage.Partition
+	add := func(d lsblkDevice) {
+		p := storage.Partition{Name: d.Name, Path: d.Path, SizeBytes: d.Size, FSType: deref(d.FSType), Label: deref(d.Label)}
+		for _, m := range d.Mountpoints {
+			if m != nil && *m != "" {
+				p.Mountpoints = append(p.Mountpoints, *m)
+			}
+		}
+		out = append(out, p)
+	}
+	if deref(dev.FSType) != "" {
+		add(dev) // filesystem directly on the disk, no partition table
+	}
+	for _, c := range dev.Children {
+		if c.Type == "part" {
+			add(c)
+		}
+	}
+	return out
 }
 
 func deref(s *string) string {

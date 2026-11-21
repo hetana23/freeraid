@@ -9,9 +9,11 @@
 
 	let {
 		op = $bindable(null),
+		params = undefined,
 		onapplied
 	}: {
 		op: string | null; // set to open the dialog for this operation
+		params?: unknown; // the operation's parameters (e.g. selected disks)
 		onapplied?: (job: Job) => void;
 	} = $props();
 
@@ -35,7 +37,7 @@
 		stale = false;
 		busy = true;
 		try {
-			plan = await api.createPlan(o);
+			plan = await api.createPlan(o, params);
 			serials = (plan.destroys ?? []).map(() => '');
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);

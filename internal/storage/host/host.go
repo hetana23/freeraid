@@ -6,7 +6,6 @@ package host
 
 import (
 	"context"
-	"slices"
 	"sync"
 	"time"
 
@@ -29,6 +28,9 @@ type Backend struct {
 	mu      sync.Mutex
 	cached  []storage.Disk
 	fetched time.Time
+
+	byIDDir    string
+	importOpts *ImportOptions // nil: import disabled
 }
 
 // New returns a backend that refreshes disk data at most every ttl.
@@ -38,7 +40,7 @@ func New(ttl time.Duration) *Backend {
 
 // NewWithLister is New with an injectable lister (for tests).
 func NewWithLister(l Lister, ttl time.Duration) *Backend {
-	return &Backend{lister: l, ttl: ttl, now: time.Now}
+	return &Backend{lister: l, ttl: ttl, now: time.Now, byIDDir: "/dev/disk/by-id"}
 }
 
 // Name implements storage.Backend.
@@ -57,12 +59,7 @@ func (b *Backend) Disks(ctx context.Context) ([]storage.Disk, error) {
 	}
 	out := make([]storage.Disk, len(b.cached))
 	for i, d := range b.cached {
-		if d.TempC != nil {
-			t := *d.TempC
-			d.TempC = &t
-		}
-		d.Warnings = slices.Clone(d.Warnings)
-		out[i] = d
+		out[i] = d.Clone()
 	}
 	return out, nil
 }

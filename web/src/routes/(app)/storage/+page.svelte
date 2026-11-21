@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { useDisks } from '#lib/live.svelte.ts';
+	import { useArray, useDisks, useSystem } from '#lib/live.svelte.ts';
+	import ImportCard from '#lib/components/ImportCard.svelte';
 	import { bytes, percent, roleLabel } from '#lib/format.ts';
 	import { diskWord, statusOf, tempStatus } from '#lib/status.ts';
 	import Card from '#lib/ui/Card.svelte';
@@ -8,6 +9,10 @@
 	import UsageBar from '#lib/ui/UsageBar.svelte';
 
 	const disks = useDisks();
+	const array = useArray();
+	const system = useSystem();
+	// No array yet (read-only "host" backend): offer the import.
+	let canImport = $derived(!!array.data && array.data.dataDisks === 0 && system.data?.backend === 'host');
 
 	const kind = (d: { transport: string; rotational: boolean }) =>
 		d.transport === 'nvme' ? 'NVMe' : d.rotational ? 'HDD' : 'SSD';
@@ -17,6 +22,10 @@
 
 {#if disks.error}
 	<p class="error" role="alert">디스크 목록을 불러올 수 없습니다: {disks.error}</p>
+{/if}
+
+{#if canImport && disks.data}
+	<div class="import"><ImportCard disks={disks.data} writable={!!system.data?.writable} /></div>
 {/if}
 
 <Card title="All disks">
@@ -74,6 +83,10 @@
 	.page-title {
 		font-size: var(--fs-page-title);
 		font-weight: var(--fw-semibold);
+		margin-bottom: var(--sp-4);
+	}
+
+	.import {
 		margin-bottom: var(--sp-4);
 	}
 

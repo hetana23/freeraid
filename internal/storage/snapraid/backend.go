@@ -347,14 +347,7 @@ func (b *Backend) Disks(ctx context.Context) ([]storage.Disk, error) {
 	return out, nil
 }
 
-func cloneDisk(d storage.Disk) storage.Disk {
-	if d.TempC != nil {
-		t := *d.TempC
-		d.TempC = &t
-	}
-	d.Warnings = slices.Clone(d.Warnings)
-	return d
-}
+func cloneDisk(d storage.Disk) storage.Disk { return d.Clone() }
 
 // Array implements storage.Backend.
 func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {

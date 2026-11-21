@@ -236,6 +236,8 @@ type Job struct {
 ## 7. 주요 흐름
 
 ### 7.1 기존 디스크 가져오기 (`import_array`)
+
+> **구현됨 (VM 에서 확인):** op 이름은 `import`, 어레이가 없는 `host` 백엔드가 제공한다. 검사(시스템 디스크·파티션 1·xfs/ext4/btrfs·다른 마운트·패리티 ≥ 가장 큰 데이터·USB 쓰기 가능) → `config.Save`(새 파일 → fsync → `.bak` → 교체) → 종료 코드 75 로 재시작 → systemd 가 SnapRAID 백엔드로 다시 띄움. VM 에서 예전 SnapRAID 디스크를 포맷 없이 가져와, 재시작 후 기존 content 파일로 바로 증분 sync 가 되는 것을 확인했다.
 이미 SnapRAID나 다른 NAS(예: Unraid의 XFS 디스크)를 쓰던 사람이 **포맷 없이** 넘어오는 경로. 커뮤니티 확산에 가장 중요하다.
 
 1. 디스크 탐색 → 파일시스템이 있는 디스크를 후보로 표시
