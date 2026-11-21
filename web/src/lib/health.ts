@@ -27,7 +27,10 @@ export function health(
 	if (configSource === 'backup') warn.push('설정 파일이 손상되어 백업(.bak)으로 동작 중');
 	const configured = array.dataDisks > 0;
 
-	if (configured && array.state === 'stopped') danger.push('어레이 중지됨');
+	if (configured && array.state === 'stopped') {
+		if (array.stoppedByUser) warn.push('어레이가 정지되어 있음 (수동)');
+		else danger.push('어레이 중지됨');
+	}
 	if (array.state === 'degraded') danger.push('어레이 성능 저하');
 	if (configured && !array.protected && array.state !== 'stopped') warn.push('패리티 보호 없음');
 

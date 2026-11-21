@@ -84,6 +84,8 @@ type ArrayStatus struct {
 	// Snapshot describes snapshot parity (SnapRAID): what is protected as of
 	// the last sync. Nil for realtime parity or when unknown.
 	Snapshot *SnapshotInfo `json:"snapshot"`
+	// StoppedByUser: the array is stopped on purpose, not by a failure.
+	StoppedByUser bool `json:"stoppedByUser"`
 	// Problems are human-readable reasons the array is not fully healthy
 	// (missing disks, refusal to start, SnapRAID warnings).
 	Problems []string `json:"problems"`

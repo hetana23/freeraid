@@ -21,8 +21,9 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] SnapRAID step 1: config, generated snapraid.conf + systemd mount units, autostart, degraded start, status/diff parsing (VM)
 - [x] SnapRAID step 2: sync/scrub jobs with progress and cancel (SIGINT), cron schedules, sync guard, local-only write API (VM)
 - [x] Missing data disk: keep `status` (still works), skip `diff`, report what a rebuild would restore (VM)
-- [ ] Stop-array API (stops Docker/VMs first)
-- [ ] Plan → preview → confirm → apply API (serial confirmation, state fingerprint, expiry)
+- [x] Planned stop/start of the array (VM); stopping Docker/VMs first comes with those features
+- [x] Plan → preview → confirm → apply (serial confirmation, state fingerprint, expiry), forced sync only via a plan (VM)
+- [ ] Warn when a disk holding a SnapRAID content file is nearly full (a full one makes sync fail — seen in the VM)
 - [ ] Import existing disks without formatting
 - [ ] Create a new array (partition/format; adds sgdisk/mkfs to the sysexec allow list)
 - [ ] Disk replacement wizard (`fix -d`, `check`, sync)

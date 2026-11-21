@@ -7,6 +7,7 @@ package mock
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sync"
@@ -23,6 +24,7 @@ type Backend struct {
 	disks    []storage.Disk
 	lastSync time.Time
 	pending  int
+	stopped  bool
 }
 
 func pct(size uint64, p float64) uint64 { return uint64(float64(size) * p / 100) }
@@ -106,10 +108,15 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 	if err != nil {
 		return storage.ArrayStatus{}, err
 	}
-	s := storage.Summarize(disks, storage.ArrayStarted, storage.ParitySnapshot)
 	b.mu.RLock()
-	last, pending := b.lastSync, b.pending
+	last, pending, stopped := b.lastSync, b.pending, b.stopped
 	b.mu.RUnlock()
+	state := storage.ArrayStarted
+	if stopped {
+		state = storage.ArrayStopped
+	}
+	s := storage.Summarize(disks, state, storage.ParitySnapshot)
+	s.StoppedByUser = stopped
 	now := time.Now()
 	s.Snapshot = &storage.SnapshotInfo{LastSync: &last, CheckedAt: &now, PendingChanges: pending, Added: pending, NeverScrubbedPct: 35, OldestScrubDays: 40}
 	return s, nil
@@ -146,4 +153,56 @@ func simulate(ctx context.Context, what string, total time.Duration, report func
 		}
 	}
 	return nil
+}
+
+// Fingerprint implements storage.Planner.
+func (b *Backend) Fingerprint(context.Context) (string, error) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return fmt.Sprintf("mock-stopped=%v", b.stopped), nil
+}
+
+// PlanOp implements storage.Planner with the same operations as the
+// SnapRAID backend, so the UI's preview/confirm flow can be developed here.
+func (b *Backend) PlanOp(ctx context.Context, op string, _ json.RawMessage) (storage.Plan, error) {
+	fp, _ := b.Fingerprint(ctx)
+	b.mu.RLock()
+	stopped := b.stopped
+	b.mu.RUnlock()
+	p := storage.Plan{Op: op, Fingerprint: fp}
+	switch {
+	case op == "stop" && stopped, op == "start" && !stopped:
+		return p, &storage.RefusedError{Reason: "어레이가 이미 그 상태입니다"}
+	case op == "stop":
+		p.Title = "어레이 정지"
+		p.Steps = []storage.Step{{Title: "풀 /mnt/user 마운트 해제 (mergerfs)"}, {Title: "디스크 6개 마운트 해제"}}
+		p.Warnings = []string{"/mnt/user 를 쓰는 공유 폴더·앱은 다시 시작할 때까지 파일에 접근할 수 없습니다"}
+	case op == "start":
+		p.Title = "어레이 시작"
+		p.Steps = []storage.Step{{Title: "디스크 마운트"}, {Title: "풀 /mnt/user 마운트 (mergerfs)"}}
+	case op == "force-sync":
+		p.Title = "강제 패리티 동기화"
+		p.Steps = []storage.Step{{Title: "안전장치를 무시하고 현재 디스크 상태를 패리티에 기록", Destructive: true}}
+		p.Warnings = []string{"(mock) 마지막 동기화 이후 파일 120개가 삭제됨 (한도 50개)"}
+	default:
+		return p, fmt.Errorf("%w: %s", storage.ErrUnknownOp, op)
+	}
+	return p, nil
+}
+
+// ApplyOp implements storage.Planner.
+func (b *Backend) ApplyOp(ctx context.Context, p storage.Plan, report func(storage.Progress)) error {
+	switch p.Op {
+	case "stop", "start":
+		if err := simulate(ctx, p.Op, 2*time.Second, report); err != nil {
+			return err
+		}
+		b.mu.Lock()
+		b.stopped = p.Op == "stop"
+		b.mu.Unlock()
+		return nil
+	case "force-sync":
+		return b.Sync(ctx, storage.SyncOptions{Force: true}, report)
+	}
+	return fmt.Errorf("%w: %s", storage.ErrUnknownOp, p.Op)
 }

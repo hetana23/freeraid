@@ -34,6 +34,7 @@ export interface ArrayStatus {
 	parityDisks: number;
 	dataDisks: number;
 	snapshot: SnapshotInfo | null; // snapshot parity (SnapRAID)
+	stoppedByUser: boolean;
 	problems: string[] | null;
 }
 
@@ -145,6 +146,32 @@ export interface Progress {
 	indefinite: boolean;
 }
 
+export interface PlanStep {
+	title: string;
+	destructive: boolean;
+}
+
+export interface DiskRef {
+	slot: string;
+	id: string;
+	device: string;
+	model: string;
+	serial: string;
+}
+
+// A previewed operation (design §6.1): nothing changes until applied.
+export interface Plan {
+	id: string;
+	op: string;
+	title: string;
+	steps: PlanStep[] | null;
+	warnings: string[] | null;
+	destroys: DiskRef[] | null;
+	fingerprint: string;
+	createdAt: string;
+	expiresAt: string;
+}
+
 export type JobState = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'refused';
 
 export interface Job {
@@ -170,7 +197,10 @@ export const api = {
 	network: () => get<NetInterface[]>('/network'),
 	notifications: () => get<Notification[]>('/notifications'),
 	jobs: () => get<Job[]>('/jobs'),
-	startSync: (force = false) => post<Job>('/storage/sync', { force }),
+	createPlan: (op: string, params?: unknown) => post<Plan>('/storage/plans', { op, params }),
+	applyPlan: (id: string, serials: string[]) =>
+		post<Job>(`/storage/plans/${encodeURIComponent(id)}/apply`, { serials }),
+	startSync: () => post<Job>('/storage/sync', {}),
 	startScrub: () => post<Job>('/storage/scrub', {}),
 	cancelJob: (id: string) => post(`/jobs/${encodeURIComponent(id)}/cancel`),
 	startApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/start`),

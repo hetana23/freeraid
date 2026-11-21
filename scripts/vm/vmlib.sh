@@ -66,3 +66,22 @@ vm_update_boot() {
 	cp "$FR_REPO/dist/freeraid-usb.vhdx" "$FR_WSL_DIR"/ && vm_sync_scripts &&
 		vps "& '$FR_WIN_DIR\\Update-FreeraidBoot.ps1' -Name $FR_VM -BootVhdx '$FR_WIN_DIR\\freeraid-usb.vhdx' -Start; Start-Sleep 50"
 }
+
+# apijson <path> <json>: POST and print the response body; on HTTP errors
+# print "HTTP <code> <body>" instead of failing.
+apijson() {
+	vps "\$c=New-Object Net.WebClient; \$c.Encoding=[Text.Encoding]::UTF8; \$c.Headers.Add('Content-Type','application/json'); try { \$c.UploadString('http://$(vmip)$1','${2:-{\}}') } catch { \$r=\$_.Exception.InnerException.Response; 'HTTP ' + [int]\$r.StatusCode + ' ' + (New-Object IO.StreamReader(\$r.GetResponseStream())).ReadToEnd() }"
+}
+
+# vm_wait_job: wait until no job is running; print the latest job.
+vm_wait_job() {
+	local i out
+	for i in $(seq 1 90); do
+		out=$(api /api/v1/jobs | python3 -c "import sys,json; l=json.load(sys.stdin); j=l[0] if l else {}; print(j.get('state','none'), j.get('kind',''), j.get('error') or '', ' | '.join(j.get('reasons') or []))")
+		case $out in running*) sleep 2 ;; *) echo "  job: $out"; return ;; esac
+	done
+	echo "  job: timeout"
+}
+
+# json_get <field>: read one top-level field of JSON on stdin.
+json_get() { python3 -c "import sys,json; print(json.load(sys.stdin).get('$1',''))"; }

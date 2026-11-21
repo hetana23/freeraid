@@ -52,6 +52,7 @@ type Backend struct {
 	disks     []storage.Disk // last discovery result
 	discAt    time.Time
 	startErr  error
+	stopped   bool // stopped on purpose (not a failure to report)
 	status    *Status
 	changes   *Changes
 	changesNA string // why changes is nil although status was read
@@ -104,6 +105,9 @@ func (b *Backend) Start(ctx context.Context) error {
 	err := b.start(ctx)
 	b.mu.Lock()
 	b.startErr = err
+	if err == nil {
+		b.stopped = false
+	}
 	b.mu.Unlock()
 	if err != nil {
 		return err
@@ -384,7 +388,7 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 	}
 
 	b.mu.Lock()
-	startErr, st, ch, na, checked := b.startErr, b.status, b.changes, b.changesNA, b.checkedAt
+	startErr, st, ch, na, checked, stopped := b.startErr, b.status, b.changes, b.changesNA, b.checkedAt, b.stopped
 	b.mu.Unlock()
 	if startErr != nil {
 		problems = append(problems, "어레이 시작 실패: "+startErr.Error())
@@ -420,6 +424,7 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 	s.Protected = s.Protected && state == storage.ArrayStarted && snap.LastSync != nil &&
 		snap.Errors == 0 && !snap.SyncInProgress && len(snap.Warnings) == 0
 	s.Problems = problems
+	s.StoppedByUser = stopped && state == storage.ArrayStopped
 	return s, nil
 }
 

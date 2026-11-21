@@ -23,7 +23,13 @@ export function eta(ns: number): string {
 	return `${h > 0 ? `${h}:` : ''}${mm}:${String(sec).padStart(2, '0')}`;
 }
 
-export const jobKindLabel: Record<string, string> = { sync: '패리티 동기화', scrub: '패리티 검사' };
+export const jobKindLabel: Record<string, string> = {
+	sync: '패리티 동기화',
+	'force-sync': '강제 패리티 동기화',
+	scrub: '패리티 검사',
+	stop: '어레이 정지',
+	start: '어레이 시작'
+};
 
 export function percent(used: number, total: number): number {
 	return total > 0 ? Math.round((used / total) * 100) : 0;

@@ -14,6 +14,7 @@
 	import { api } from '#lib/api.ts';
 	import { ago, bytes, duration, jobKindLabel, percent, rate } from '#lib/format.ts';
 	import Button from '#lib/ui/Button.svelte';
+	import PlanDialog from '#lib/ui/PlanDialog.svelte';
 	import { diskWord, statusOf, tempStatus } from '#lib/status.ts';
 	import Card from '#lib/ui/Card.svelte';
 	import UsageBar from '#lib/ui/UsageBar.svelte';
@@ -51,29 +52,26 @@
 		succeeded: '완료', failed: '실패', cancelled: '취소됨', refused: '거부됨'
 	};
 
-	async function startJob(kind: 'sync' | 'scrub', force = false) {
+	async function startJob(kind: 'sync' | 'scrub') {
 		jobError = '';
 		try {
-			await (kind === 'sync' ? api.startSync(force) : api.startScrub());
+			await (kind === 'sync' ? api.startSync() : api.startScrub());
 			await useJobs.refresh();
 		} catch (e) {
 			jobError = e instanceof Error ? e.message : String(e);
 		}
 	}
 
-	function forceSync() {
-		// Placeholder for the plan/confirm flow (roadmap): make the risk explicit.
-		const ok = confirm(
-			'안전장치가 동기화를 막았습니다.\n\n' +
-				(lastJob?.reasons ?? []).join('\n') +
-				'\n\n그래도 동기화하면 현재 상태가 패리티에 기록되어, 사라진 파일을 패리티로 복구할 수 없게 될 수 있습니다. 계속할까요?'
-		);
-		if (ok) startJob('sync', true);
+	// Operations that need a preview first (stop/start, forced sync).
+	let planOp = $state<string | null>(null);
+	async function afterPlan() {
+		await Promise.all([useJobs.refresh(), useArray.refresh()]);
 	}
 	let snap = $derived(array.data?.snapshot ?? null);
 	// Badge for snapshot parity: never synced and stale/unprotected are different stories.
 	let parityBadge = $derived.by((): { status: 'ok' | 'warn' | 'danger'; label: string } => {
 		if (parityHealthy) return { status: 'ok', label: 'Healthy' };
+		if (array.data?.stoppedByUser) return { status: 'warn', label: 'Stopped' };
 		if (snap && (snap.errors > 0 || array.data?.state === 'stopped')) return { status: 'danger', label: 'Error' };
 		if (snap && !snap.lastSync) return { status: 'warn', label: 'Not synced' };
 		return array.data?.parityMode === 'snapshot' ? { status: 'warn', label: 'Warning' } : { status: 'danger', label: 'Error' };
@@ -105,6 +103,8 @@
 		<StatusBadge status="danger" label="Error" /> freeraidd에 연결할 수 없습니다 ({array.error})
 	</p>
 {/if}
+
+<PlanDialog bind:op={planOp} onapplied={afterPlan} />
 
 <div class="grid">
 	<Card title="System" storageKey="system">
@@ -174,8 +174,11 @@
 			{#if maintainable}
 				<div class="maint">
 					<div class="maint__buttons">
-						<Button disabled={!canWrite || !!running} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => startJob('sync')}>동기화</Button>
-						<Button disabled={!canWrite || !!running} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => startJob('scrub')}>검사</Button>
+						<Button disabled={!canWrite || !!running || array.data?.state === 'stopped'} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => startJob('sync')}>동기화</Button>
+						<Button disabled={!canWrite || !!running || array.data?.state === 'stopped'} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => startJob('scrub')}>검사</Button>
+						<Button disabled={!canWrite || !!running} onclick={() => (planOp = array.data?.state === 'stopped' ? 'start' : 'stop')}>
+							{array.data?.state === 'stopped' ? '어레이 시작…' : '어레이 정지…'}
+						</Button>
 					</div>
 					{#if running}
 						<span class="caption muted">{jobKindLabel[running.kind] ?? running.kind} 진행 중 — 하단 상태 바 참고</span>
@@ -194,7 +197,7 @@
 							{#each lastJob.reasons ?? [] as r (r)}<li class="caption">{r}</li>{/each}
 						</ul>
 						{#if canWrite && lastJob.kind === 'sync'}
-							<Button variant="danger" onclick={forceSync}>그래도 동기화</Button>
+							<Button variant="danger" onclick={() => (planOp = 'force-sync')}>그래도 동기화…</Button>
 						{/if}
 					</div>
 				{/if}

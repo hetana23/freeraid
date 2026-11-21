@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -21,6 +22,7 @@ import (
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
+	"github.com/freeraid/freeraid/internal/plan"
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/sysinfo"
 	"github.com/freeraid/freeraid/internal/version"
@@ -37,6 +39,8 @@ type Deps struct {
 	ConfigSource config.Source
 	// Jobs runs long storage operations; nil disables /api/v1/jobs.
 	Jobs *jobs.Manager
+	// Plans holds previewed operations; created automatically when nil.
+	Plans *plan.Store
 	// ScrubDefaults are used when a scrub request leaves fields empty.
 	ScrubDefaults storage.ScrubOptions
 	// RemoteChanges allows state-changing requests from other machines.
@@ -53,6 +57,7 @@ type Server struct {
 	started time.Time
 	cfgSrc  config.Source
 	jobs    *jobs.Manager
+	plans   *plan.Store
 	scrub   storage.ScrubOptions
 	remote  bool
 	webDir  string
@@ -65,7 +70,10 @@ func New(d Deps) *Server {
 	s := &Server{
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
-		jobs: d.Jobs, scrub: d.ScrubDefaults, remote: d.RemoteChanges,
+		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges,
+	}
+	if s.plans == nil {
+		s.plans = plan.NewStore()
 	}
 	if s.scrub.Percent == 0 {
 		s.scrub = storage.ScrubOptions{Percent: 8, OlderThanDays: 10}
@@ -82,6 +90,9 @@ func New(d Deps) *Server {
 	s.mux.HandleFunc("POST /api/v1/storage/refresh", s.refreshStorage)
 	s.mux.HandleFunc("POST /api/v1/storage/sync", s.startSync)
 	s.mux.HandleFunc("POST /api/v1/storage/scrub", s.startScrub)
+	s.mux.HandleFunc("POST /api/v1/storage/plans", s.createPlan)
+	s.mux.HandleFunc("GET /api/v1/storage/plans/{id}", s.getPlan)
+	s.mux.HandleFunc("POST /api/v1/storage/plans/{id}/apply", s.applyPlan)
 	s.mux.HandleFunc("GET /api/v1/jobs", s.listJobs)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}", s.getJob)
 	s.mux.HandleFunc("POST /api/v1/jobs/{id}/cancel", s.cancelJob)
@@ -226,8 +237,13 @@ func (s *Server) startSync(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if body.Force {
+		// Forcing past the guard needs a preview and an explicit confirmation.
+		writeError(w, http.StatusBadRequest, `a forced sync must go through a plan: POST /api/v1/storage/plans {"op":"force-sync"}`)
+		return
+	}
 	s.runJob(w, "sync", func(ctx context.Context, report func(storage.Progress)) error {
-		return m.Sync(ctx, storage.SyncOptions{Force: body.Force}, report)
+		return m.Sync(ctx, storage.SyncOptions{}, report)
 	})
 }
 
@@ -259,6 +275,111 @@ func (s *Server) startScrub(w http.ResponseWriter, r *http.Request) {
 	}
 	s.runJob(w, "scrub", func(ctx context.Context, report func(storage.Progress)) error {
 		return m.Scrub(ctx, opts, report)
+	})
+}
+
+func (s *Server) planner(w http.ResponseWriter) (storage.Planner, bool) {
+	p, ok := s.store.(storage.Planner)
+	if !ok || s.jobs == nil {
+		writeError(w, http.StatusNotImplemented, "this storage backend has no planned operations")
+		return nil, false
+	}
+	return p, true
+}
+
+// createPlan previews an operation. Nothing changes.
+func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
+	pl, ok := s.planner(w)
+	if !ok {
+		return
+	}
+	var body struct {
+		Op     string          `json:"op"`
+		Params json.RawMessage `json:"params"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&body); err != nil || body.Op == "" {
+		writeError(w, http.StatusBadRequest, `body must be {"op": "...", "params": {...}}`)
+		return
+	}
+	if j, running := s.jobs.Current(); running {
+		writeError(w, http.StatusConflict, fmt.Sprintf("%s 작업이 실행 중입니다 — 끝난 뒤 다시 시도하세요", j.Kind))
+		return
+	}
+	p, err := pl.PlanOp(r.Context(), body.Op, body.Params)
+	var refused *storage.RefusedError
+	switch {
+	case errors.Is(err, storage.ErrUnknownOp):
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	case errors.As(err, &refused):
+		writeError(w, http.StatusConflict, refused.Reason)
+		return
+	case err != nil:
+		slog.Error("plan", "op", body.Op, "err", err)
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	p.Params = body.Params
+	writeJSON(w, http.StatusCreated, s.plans.Put(p))
+}
+
+func (s *Server) getPlan(w http.ResponseWriter, r *http.Request) {
+	p, err := s.plans.Get(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+// applyPlan runs a previewed plan after checking expiry, the serial
+// confirmation and that the disks have not changed since the preview.
+func (s *Server) applyPlan(w http.ResponseWriter, r *http.Request) {
+	pl, ok := s.planner(w)
+	if !ok {
+		return
+	}
+	var body struct {
+		Serials []string `json:"serials"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+	}
+	id := r.PathValue("id")
+	p, err := s.plans.Get(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	var ce *plan.ConfirmError
+	if err := plan.CheckSerials(p, body.Serials); errors.As(err, &ce) {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	fp, err := pl.Fingerprint(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if fp != p.Fingerprint {
+		_, _ = s.plans.Take(id, body.Serials) // a stale plan is never valid again
+		writeError(w, http.StatusConflict, storage.ErrStale.Error()+" — 미리보기를 다시 만드세요")
+		return
+	}
+	if _, running := s.jobs.Current(); running {
+		writeError(w, http.StatusConflict, "다른 작업이 실행 중입니다")
+		return
+	}
+	p, err = s.plans.Take(id, body.Serials)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	s.runJob(w, p.Op, func(ctx context.Context, report func(storage.Progress)) error {
+		return pl.ApplyOp(ctx, p, report)
 	})
 }
 

@@ -1,0 +1,65 @@
+package storage
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+// Plan is a preview of a storage operation — docs/ko/design-snapraid-backend.md §6.1.
+// Nothing changes until the plan is applied; applying re-checks the disk
+// state (Fingerprint) and, for every disk in Destroys, the confirmation of
+// its serial number.
+type Plan struct {
+	ID          string    `json:"id"`
+	Op          string    `json:"op"`
+	Title       string    `json:"title"`
+	Steps       []Step    `json:"steps"`
+	Warnings    []string  `json:"warnings"`
+	Destroys    []DiskRef `json:"destroys"` // disks whose data will be erased
+	Fingerprint string    `json:"fingerprint"`
+	CreatedAt   time.Time `json:"createdAt"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+	// Params are the op's parameters, kept so Apply runs exactly what was previewed.
+	Params json.RawMessage `json:"params,omitempty"`
+}
+
+// Step is one line of the preview.
+type Step struct {
+	Title       string `json:"title"`
+	Destructive bool   `json:"destructive"`
+}
+
+// DiskRef identifies a disk in a plan.
+type DiskRef struct {
+	Slot   string `json:"slot"` // disk2, parity1, or "" for an unassigned disk
+	ID     string `json:"id"`
+	Device string `json:"device"`
+	Model  string `json:"model"`
+	Serial string `json:"serial"`
+}
+
+// Planner is implemented by backends that support planned operations.
+type Planner interface {
+	// PlanOp builds a plan without changing anything. ID, timestamps and
+	// expiry are filled in by the caller.
+	PlanOp(ctx context.Context, op string, params json.RawMessage) (Plan, error)
+	// Fingerprint summarizes the disk state a plan depends on.
+	Fingerprint(ctx context.Context) (string, error)
+	// ApplyOp performs a previously previewed plan.
+	ApplyOp(ctx context.Context, p Plan, report func(Progress)) error
+}
+
+var (
+	// ErrUnknownOp: the backend does not offer this operation.
+	ErrUnknownOp = errors.New("unknown operation")
+	// ErrStale: the disks changed since the plan was made; plan again.
+	ErrStale = errors.New("disk state changed since the plan was made")
+)
+
+// RefusedError means an operation cannot be planned in the current state
+// (e.g. stopping the array while a sync runs). Nothing was changed.
+type RefusedError struct{ Reason string }
+
+func (e *RefusedError) Error() string { return e.Reason }

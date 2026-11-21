@@ -63,18 +63,7 @@ func (b *Backend) sync(ctx context.Context, opts storage.SyncOptions, report fun
 	}
 	changes := ParseDiff(string(df.Output))
 
-	var reasons []string
-	reasons = append(reasons, changes.Warnings...)
-	// Status warnings from the last refresh (e.g. a content file that may be
-	// broken after a power loss) also deserve a human decision.
-	b.mu.Lock()
-	if b.status != nil {
-		reasons = append(reasons, b.status.Warnings...)
-	}
-	b.mu.Unlock()
-	if limit := b.cfg.Safety.MaxDeletedBeforeSync; changes.Removed > limit {
-		reasons = append(reasons, fmt.Sprintf("마지막 동기화 이후 파일 %d개가 삭제됨 (한도 %d개)", changes.Removed, limit))
-	}
+	reasons := b.reasonsFor(changes)
 	if len(reasons) > 0 && !opts.Force {
 		return &storage.GuardError{Reasons: reasons}
 	}

@@ -159,6 +159,8 @@ type Changes struct {
 
 ### 6.1 계획 → 미리보기 → 확인 → 실행
 
+> **구현됨 (VM 에서 확인):** `internal/plan`(저장소·만료·1회 실행·시리얼 확인), `storage.Planner`, API `POST /storage/plans`, `GET /storage/plans/{id}`, `POST /storage/plans/{id}/apply`, UI 미리보기 대화상자. 첫 작업은 `stop`, `start`, `force-sync`(바로 실행하는 sync API 의 `force` 는 거부). VM 에서 정지·시작, 지문 불일치 거부(미리보기 뒤 디스크 마운트 해제), 삭제 60개 후 강제 동기화, 작업 중 계획 거부를 확인했다.
+
 모든 변경은 두 번의 API 호출로 나뉜다.
 
 ```
@@ -340,6 +342,7 @@ type Planner interface {
      - sync 직후 전원이 끊기면 content 파일 두 개의 크기가 달라지는 경고가 나올 수 있다 → 보호장치가 sync 를 막고 사용자 확인을 받는다
      - mergerfs(FUSE) 위 파일은 디렉터리 fsync 가 실제 디스크까지 가지 않는다 → 작업 기록 저장 뒤 전역 `sync()`
      - 빠른 가상 디스크에서는 SnapRAID 가 속도·ETA 를 출력하지 않아, 그 형식은 아직 실물 디스크로 확인하지 못했다
+     - content 파일이 있는 데이터 디스크가 가득 차면 sync 가 실패한다 ("Error writing the content file … No space left on device"). mergerfs `minfreespace` 는 풀을 통한 쓰기만 막으므로 디스크에 직접 쓰면 그대로 찬다 → content 파일 디스크의 여유 공간 경고와, 생성 시 여유 공간 기준 배치가 필요 (로드맵)
 3. **가져오기:** `import_array` 계획 (포맷 없음 → 위험이 가장 낮은 첫 변경 작업)
 4. **생성:** `create_array` (포맷 포함), 시리얼 확인 UI
 5. **교체:** `replace_disk` + 마법사 UI
