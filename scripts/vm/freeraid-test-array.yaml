@@ -1,0 +1,26 @@
+# freeraid.yaml for the Hyper-V test VM (array from prepare-test-array.sh).
+# The disk ids are those of the VM's data disks; after recreating the VM,
+# run prepare-test-array.sh again and copy the ids it prints.
+server:
+  listen: ":80"
+  web_dir: "/usr/share/freeraid/web"
+  # TEST VM ONLY: lets the Windows host call write APIs (no login yet).
+  allow_remote_changes: true
+
+storage:
+  backend: snapraid
+  snapraid:
+    parity:
+      - scsi-3600224804970dc5c79b7673c6eca18a5
+    data:
+      - { slot: disk1, id: scsi-36002248051ef877a1a0fe8534c3ce1b4 }
+      - { slot: disk2, id: scsi-360022480773a33622b14776fb2d20436 }
+      - { slot: disk3, id: scsi-3600224801fdfd4fc48f2c5dcd1c47c92 }
+    pool:
+      min_free: 1G
+    schedule:
+      sync: "off"
+      scrub: "off"
+
+system:
+  metrics: host

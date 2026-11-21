@@ -1,0 +1,18 @@
+Self test...
+Loading state from /mnt/disk1/.snapraid.content...
+Using 0 MiB of memory for the file-system.
+SnapRAID status report:
+   Files Fragmented Excess  Wasted  Used    Free  Use Name
+            Files  Fragments  GB      GB      GB
+       6       0       0    -0.2       4       4  50% disk1
+       4       0       0    -2.3       6       0  99% disk2
+       1       0       0    -4.4       0       3   3% disk3
+ --------------------------------------------------------------------------
+      11       0       0     0.0      10       8  56%
+     0                    days ago of the last scrub/sync                 0
+The oldest block was scrubbed 0 days ago, the median 0, the newest 0.
+No sync is in progress.
+92% of the array is not scrubbed.
+No file has a zero sub-second timestamp.
+No rehash is in progress or needed.
+No error detected.

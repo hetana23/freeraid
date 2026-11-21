@@ -1,0 +1,68 @@
+# Helpers to drive the Hyper-V test VM from WSL — source this file.
+#
+#   source scripts/vm/vmlib.sh
+#   con 'uname -a' 'findmnt /'       # log in on the serial console, run commands
+#   api /api/v1/array                # GET from the VM's freeraidd (via Windows)
+#   apipost /api/v1/storage/sync '{}'
+#   push_file local.yaml /boot/config/freeraid.yaml
+#
+# The VM is only reachable from Windows (Hyper-V "Default Switch"), so
+# everything goes through powershell.exe. The PowerShell scripts in
+# scripts/hyperv/ must be copied to $FR_WIN_DIR first (vm_sync_scripts).
+# Development images only: the console login is root/freeraid.
+
+FR_VM=${FR_VM:-freeraid-dev}
+FR_WIN_DIR=${FR_WIN_DIR:-C:\\freeraid-dev}
+FR_WSL_DIR=${FR_WSL_DIR:-/mnt/c/freeraid-dev}
+FR_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+
+# vps <powershell>: run PowerShell, strip CRs and terminal escapes.
+vps() {
+	(cd "$FR_WSL_DIR" && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \
+		"[Console]::OutputEncoding=[Text.Encoding]::UTF8; $1" 2>&1) |
+		tr -d '\r' | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g; s/\x1b\][^\a]*\a//g' | { grep -av '^\s*$' || true; }
+}
+
+vm_sync_scripts() { mkdir -p "$FR_WSL_DIR" && cp "$FR_REPO"/scripts/hyperv/*.ps1 "$FR_WSL_DIR"/; }
+
+# con <cmd>...: run commands on the serial console, one marker-terminated block each.
+con() {
+	local args="" c
+	for c in "$@"; do args+="'${c//\'/\'\'}',"; done
+	vps "& '$FR_WIN_DIR\\Invoke-FreeraidConsole.ps1' -Name $FR_VM -MaxSeconds 280 -WaitSeconds 60 -Commands ${args%,}" | grep -v '^#$'
+}
+
+vmip() { vps "(Get-VMNetworkAdapter $FR_VM).IPAddresses[0]"; }
+
+# api <path>: GET JSON. Uses .NET's UTF-8 decoding (Invoke-WebRequest in
+# Windows PowerShell 5.1 mis-decodes non-ASCII as Latin-1).
+api() {
+	vps "\$c=New-Object Net.WebClient; \$c.Encoding=[Text.Encoding]::UTF8; \$c.DownloadString('http://$(vmip)$1')"
+}
+
+# apipost <path> [json]: POST, prints the status code.
+apipost() {
+	vps "\$r=Invoke-WebRequest -Method Post -Uri 'http://$(vmip)$1' -Body '${2:-{\}}' -ContentType 'application/json' -UseBasicParsing; \$r.StatusCode"
+}
+
+# push_file <local> <remote>: copy a small file over the console in base64
+# chunks (the VM has no shared folder) and compare checksums.
+push_file() {
+	local b64 cmds=() i=0 op
+	b64=$(base64 -w0 "$1")
+	while [ $i -lt ${#b64} ]; do
+		op='>>'; [ $i -eq 0 ] && op='>'
+		cmds+=("printf %s '${b64:$i:1500}' $op /root/.push.b64")
+		i=$((i + 1500))
+	done
+	cmds+=("base64 -d /root/.push.b64 > $2 && rm /root/.push.b64 && sha256sum $2 | cut -d' ' -f1")
+	local remote
+	remote=$(con "${cmds[@]}" | tail -1)
+	if [ "$remote" = "$(sha256sum "$1" | cut -d' ' -f1)" ]; then echo "pushed $2"; else echo "PUSH FAILED: $2" >&2; return 1; fi
+}
+
+# vm_update_boot: replace only the boot disk with dist/freeraid-usb.vhdx and boot.
+vm_update_boot() {
+	cp "$FR_REPO/dist/freeraid-usb.vhdx" "$FR_WSL_DIR"/ && vm_sync_scripts &&
+		vps "& '$FR_WIN_DIR\\Update-FreeraidBoot.ps1' -Name $FR_VM -BootVhdx '$FR_WIN_DIR\\freeraid-usb.vhdx' -Start; Start-Sleep 50"
+}

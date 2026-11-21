@@ -41,6 +41,7 @@ export interface SnapshotInfo {
 	lastSync: string | null; // RFC 3339
 	checkedAt: string | null;
 	pendingChanges: number;
+	changesUnavailable?: string; // why pendingChanges is unknown (e.g. a disk is missing)
 	added: number;
 	removed: number;
 	updated: number;

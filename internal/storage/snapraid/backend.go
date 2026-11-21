@@ -54,6 +54,7 @@ type Backend struct {
 	startErr  error
 	status    *Status
 	changes   *Changes
+	changesNA string // why changes is nil although status was read
 	checkedAt time.Time
 	refreshMu sync.Mutex // one snapraid status/diff run at a time
 }
@@ -210,6 +211,9 @@ func (b *Backend) Refresh(ctx context.Context) error {
 	b.refreshMu.Lock()
 	defer b.refreshMu.Unlock()
 
+	// status only reads the content files, so it works even while a data
+	// disk is missing (verified in the VM) — and then tells how many files
+	// that disk held.
 	st, err := b.run(ctx, "snapraid", "-c", b.confPath, "status")
 	if err != nil {
 		return err
@@ -217,18 +221,47 @@ func (b *Backend) Refresh(ctx context.Context) error {
 	if st.ExitCode != 0 {
 		return fmt.Errorf("snapraid status: exit %d: %s", st.ExitCode, lastLine(st.Output))
 	}
-	df, err := b.run(ctx, "snapraid", "-c", b.confPath, "diff")
-	if err != nil {
-		return err
+	s := ParseStatus(string(st.Output))
+
+	// diff walks every data disk and fails (exit 1, "Error accessing
+	// 'disk' ...") when one is missing; don't run it then.
+	var c *Changes
+	var na string
+	var diffErr error
+	if missing := b.unmountedData(); len(missing) > 0 {
+		na = strings.Join(missing, ", ") + " 디스크가 없어 변경 사항을 확인할 수 없음"
+	} else {
+		df, err := b.run(ctx, "snapraid", "-c", b.confPath, "diff")
+		switch {
+		case err != nil:
+			diffErr = err
+		case df.ExitCode != 0 && df.ExitCode != 2: // 2 = there are differences
+			diffErr = fmt.Errorf("snapraid diff: exit %d: %s", df.ExitCode, lastLine(df.Output))
+		default:
+			parsed := ParseDiff(string(df.Output))
+			c = &parsed
+		}
+		if diffErr != nil {
+			na = "변경 사항 확인 실패: " + diffErr.Error()
+		}
 	}
-	if df.ExitCode != 0 && df.ExitCode != 2 { // 2 = there are differences
-		return fmt.Errorf("snapraid diff: exit %d: %s", df.ExitCode, lastLine(df.Output))
-	}
-	s, c := ParseStatus(string(st.Output)), ParseDiff(string(df.Output))
+
 	b.mu.Lock()
-	b.status, b.changes, b.checkedAt = &s, &c, b.now()
+	b.status, b.changes, b.changesNA, b.checkedAt = &s, c, na, b.now()
 	b.mu.Unlock()
-	return nil
+	return diffErr
+}
+
+// unmountedData lists configured data disks that are not mounted.
+func (b *Backend) unmountedData() []string {
+	mounts, _ := b.mounts()
+	var out []string
+	for _, d := range b.layout.Data {
+		if _, ok := mounts[d.Dir]; !ok {
+			out = append(out, d.Name)
+		}
+	}
+	return out
 }
 
 // RefreshLoop refreshes once per statusTTL until ctx ends.
@@ -332,7 +365,7 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 	for _, d := range disks {
 		if d.State == storage.DiskMissing {
 			missing++
-			problems = append(problems, fmt.Sprintf("%s 디스크를 찾을 수 없음 (%s)", d.Name, d.ID))
+			problems = append(problems, b.missingProblem(d))
 		}
 	}
 	for _, d := range b.layout.Data {
@@ -351,7 +384,7 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 	}
 
 	b.mu.Lock()
-	startErr, st, ch, checked := b.startErr, b.status, b.changes, b.checkedAt
+	startErr, st, ch, na, checked := b.startErr, b.status, b.changes, b.changesNA, b.checkedAt
 	b.mu.Unlock()
 	if startErr != nil {
 		problems = append(problems, "어레이 시작 실패: "+startErr.Error())
@@ -359,19 +392,24 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 
 	s := storage.Summarize(disks, state, storage.ParitySnapshot)
 	snap := &storage.SnapshotInfo{LastSync: b.lastSync()}
-	if st != nil && ch != nil {
+	if st != nil {
 		t := checked
 		snap.CheckedAt = &t
-		snap.PendingChanges = ch.Pending()
-		snap.Added, snap.Removed, snap.Updated, snap.Moved = ch.Added, ch.Removed, ch.Updated, ch.Moved
 		snap.NeverScrubbedPct, snap.OldestScrubDays = st.NeverScrubbedPct, st.OldestScrubDays
 		snap.Errors, snap.SyncInProgress = st.Errors, st.SyncInProgress
-		snap.Warnings = append(slices.Clone(st.Warnings), ch.Warnings...)
-		problems = append(problems, snap.Warnings...)
+		snap.Warnings = slices.Clone(st.Warnings)
 		if st.SyncInProgress {
 			problems = append(problems, fmt.Sprintf("패리티 동기화가 %d%%에서 중단됨 — 동기화를 다시 실행해야 보호됩니다", st.SyncProgressPct))
 		}
 	}
+	if ch != nil {
+		snap.PendingChanges = ch.Pending()
+		snap.Added, snap.Removed, snap.Updated, snap.Moved = ch.Added, ch.Removed, ch.Updated, ch.Moved
+		snap.Warnings = append(snap.Warnings, ch.Warnings...)
+	} else if st != nil {
+		snap.ChangesUnavailable = na
+	}
+	problems = append(problems, snap.Warnings...)
 	s.Snapshot = snap
 	// Snapshot parity protects only what the last sync captured, so
 	// "protected" needs a successful sync, no errors, no half-done sync and
@@ -383,6 +421,25 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 		snap.Errors == 0 && !snap.SyncInProgress && len(snap.Warnings) == 0
 	s.Problems = problems
 	return s, nil
+}
+
+// missingProblem describes a missing disk, adding what SnapRAID knows
+// about its contents when status has been read.
+func (b *Backend) missingProblem(d storage.Disk) string {
+	msg := fmt.Sprintf("%s 디스크를 찾을 수 없음 (%s)", d.Name, d.ID)
+	b.mu.Lock()
+	st := b.status
+	b.mu.Unlock()
+	if st == nil || d.Role != storage.RoleData {
+		return msg
+	}
+	if n, ok := st.DiskFiles[d.Name]; ok {
+		msg += fmt.Sprintf(" — SnapRAID 기록상 파일 %d개", n)
+		if st.Errors == 0 && !st.SyncInProgress {
+			msg += ", 디스크를 교체하면 패리티로 복구할 수 있음"
+		}
+	}
+	return msg
 }
 
 // lastSync is the newest content-file modification time: SnapRAID rewrites

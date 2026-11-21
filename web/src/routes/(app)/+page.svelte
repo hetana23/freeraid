@@ -153,8 +153,8 @@
 					</div>
 					<div>
 						<dt>동기화 후 변경</dt>
-						<dd class:warn-text={snap.pendingChanges > 0}>
-							{snap.checkedAt ? `${snap.pendingChanges}개` : '확인 전'}
+						<dd class:warn-text={snap.pendingChanges > 0 || !!snap.changesUnavailable} title={snap.changesUnavailable}>
+							{#if !snap.checkedAt}확인 전{:else if snap.changesUnavailable}확인 불가{:else}{snap.pendingChanges}개{/if}
 						</dd>
 					</div>
 					<div>
@@ -162,7 +162,9 @@
 						<dd>{snap.checkedAt ? `${snap.neverScrubbedPct}%` : '—'}</dd>
 					</div>
 				</dl>
-				{#if snap.pendingChanges > 0}
+				{#if snap.changesUnavailable}
+					<p class="caption muted">{snap.changesUnavailable}</p>
+				{:else if snap.pendingChanges > 0}
 					<p class="caption muted">변경된 파일은 다음 동기화 전까지 패리티로 보호되지 않습니다.</p>
 				{/if}
 				{#each array.data.problems ?? [] as p (p)}

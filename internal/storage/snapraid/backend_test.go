@@ -323,3 +323,54 @@ func TestInterruptedSyncIsNotProtected(t *testing.T) {
 		t.Errorf("problems = %q", a.Problems)
 	}
 }
+
+// With a data disk missing, status still runs (and knows the disk's files);
+// diff would fail, so it is skipped and the reason reported.
+func TestRefreshWithMissingDisk(t *testing.T) {
+	missing := testConfig().Data[2].ID // disk3
+	e := newEnv(t, missing)
+	e.run.out["status"] = sysexec.Result{Output: []byte(sample(t, "status-missing-disk.txt"))}
+	e.mountAll()
+	delete(e.mounts, "/mnt/disk3")
+
+	if err := e.b.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range e.run.calls {
+		if strings.HasSuffix(c, " diff") {
+			t.Errorf("diff must not run with a missing disk: %v", e.run.calls)
+		}
+	}
+	a, _ := e.b.Array(context.Background())
+	s := a.Snapshot
+	if s.CheckedAt == nil || s.NeverScrubbedPct != 92 || !strings.Contains(s.ChangesUnavailable, "disk3") {
+		t.Errorf("snapshot = %+v", s)
+	}
+	if a.State != storage.ArrayDegraded || a.Protected {
+		t.Errorf("state=%s protected=%v", a.State, a.Protected)
+	}
+	found := false
+	for _, p := range a.Problems {
+		if strings.Contains(p, "disk3") && strings.Contains(p, "파일 1개") && strings.Contains(p, "복구") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("missing-disk problem should say what can be rebuilt: %q", a.Problems)
+	}
+}
+
+// If diff fails for another reason, the status part is still kept.
+func TestRefreshKeepsStatusWhenDiffFails(t *testing.T) {
+	e := newEnv(t)
+	e.run.out["diff"] = sysexec.Result{Output: []byte(sample(t, "diff-missing-disk.txt")), ExitCode: 1}
+	e.mountAll()
+	err := e.b.Refresh(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "Error accessing") {
+		t.Fatalf("err = %v", err)
+	}
+	a, _ := e.b.Array(context.Background())
+	if a.Snapshot.CheckedAt == nil || !strings.Contains(a.Snapshot.ChangesUnavailable, "Error accessing") {
+		t.Errorf("snapshot = %+v", a.Snapshot)
+	}
+}

@@ -91,18 +91,21 @@ type ArrayStatus struct {
 
 // SnapshotInfo is the state of snapshot parity — design-snapraid-backend.md §5.
 type SnapshotInfo struct {
-	LastSync         *time.Time `json:"lastSync"`       // last successful sync or scrub that saved state
-	CheckedAt        *time.Time `json:"checkedAt"`      // when status/diff below were read
-	PendingChanges   int        `json:"pendingChanges"` // files changed since the last sync
-	Added            int        `json:"added"`
-	Removed          int        `json:"removed"`
-	Updated          int        `json:"updated"`
-	Moved            int        `json:"moved"`
-	NeverScrubbedPct int        `json:"neverScrubbedPct"` // share of the array never scrubbed
-	OldestScrubDays  int        `json:"oldestScrubDays"`
-	Errors           int        `json:"errors"`         // blocks needing `fix`
-	SyncInProgress   bool       `json:"syncInProgress"` // interrupted sync to resume
-	Warnings         []string   `json:"warnings"`       // SnapRAID's own alarms
+	LastSync       *time.Time `json:"lastSync"`       // last successful sync or scrub that saved state
+	CheckedAt      *time.Time `json:"checkedAt"`      // when status/diff below were read
+	PendingChanges int        `json:"pendingChanges"` // files changed since the last sync
+	// ChangesUnavailable explains why PendingChanges could not be determined
+	// (e.g. a data disk is missing, so `snapraid diff` cannot run).
+	ChangesUnavailable string   `json:"changesUnavailable,omitempty"`
+	Added              int      `json:"added"`
+	Removed            int      `json:"removed"`
+	Updated            int      `json:"updated"`
+	Moved              int      `json:"moved"`
+	NeverScrubbedPct   int      `json:"neverScrubbedPct"` // share of the array never scrubbed
+	OldestScrubDays    int      `json:"oldestScrubDays"`
+	Errors             int      `json:"errors"`         // blocks needing `fix`
+	SyncInProgress     bool     `json:"syncInProgress"` // interrupted sync to resume
+	Warnings           []string `json:"warnings"`       // SnapRAID's own alarms
 }
 
 // Backend is implemented by every storage technology.

@@ -20,7 +20,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] Read-only `host` backend
 - [x] SnapRAID step 1: config, generated snapraid.conf + systemd mount units, autostart, degraded start, status/diff parsing (VM)
 - [x] SnapRAID step 2: sync/scrub jobs with progress and cancel (SIGINT), cron schedules, sync guard, local-only write API (VM)
-- [ ] Handle `snapraid status` failing while a disk is missing
+- [x] Missing data disk: keep `status` (still works), skip `diff`, report what a rebuild would restore (VM)
 - [ ] Stop-array API (stops Docker/VMs first)
 - [ ] Plan → preview → confirm → apply API (serial confirmation, state fingerprint, expiry)
 - [ ] Import existing disks without formatting
@@ -61,7 +61,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 
 ### Release readiness
 - [ ] Real-hardware checklist (design-os-image.md §9.2)
-- [ ] VM test scripts in the repo + `make test-vm`
+- [ ] VM test scripts in the repo (helpers done: `scripts/vm/vmlib.sh`) + `make test-vm`
 - [ ] Frontend unit tests; generated Go ↔ TypeScript API types
 - [ ] GitHub repository, CONTRIBUTING.md, issue templates, project website
 - [ ] English versions of the design documents; drop references to the local design guide

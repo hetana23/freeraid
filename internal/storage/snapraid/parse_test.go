@@ -24,18 +24,29 @@ func eqStatus(t *testing.T, got, want Status) {
 	}
 }
 
+var syncedFiles = map[string]int{"disk1": 3, "disk2": 2, "disk3": 1}
+
 func TestParseStatusAfterFirstSync(t *testing.T) {
-	eqStatus(t, ParseStatus(sample(t, "status-synced.txt")), Status{Files: 6, NeverScrubbedPct: 100})
+	eqStatus(t, ParseStatus(sample(t, "status-synced.txt")), Status{Files: 6, NeverScrubbedPct: 100, DiskFiles: syncedFiles})
 }
 
 func TestParseStatusAfterScrub(t *testing.T) {
-	eqStatus(t, ParseStatus(sample(t, "status-scrubbed.txt")), Status{Files: 6, NeverScrubbedPct: 0})
+	eqStatus(t, ParseStatus(sample(t, "status-scrubbed.txt")), Status{Files: 6, NeverScrubbedPct: 0, DiskFiles: syncedFiles})
+}
+
+// Real output with disk3 removed: status still works and still knows disk3.
+func TestParseStatusMissingDisk(t *testing.T) {
+	s := ParseStatus(sample(t, "status-missing-disk.txt"))
+	if s.Files != 11 || s.DiskFiles["disk3"] != 1 || s.DiskFiles["disk1"] != 6 {
+		t.Errorf("got %+v", s)
+	}
 }
 
 // Real output after cancelling a sync with SIGINT.
 func TestParseStatusInterruptedSync(t *testing.T) {
 	eqStatus(t, ParseStatus(sample(t, "status-interrupted.txt")),
-		Status{Files: 11, SyncInProgress: true, SyncProgressPct: 79, NeverScrubbedPct: 72})
+		Status{Files: 11, SyncInProgress: true, SyncProgressPct: 79, NeverScrubbedPct: 72,
+			DiskFiles: map[string]int{"disk1": 6, "disk2": 4, "disk3": 1}})
 }
 
 // Real warning after a hard reset right after a sync.
@@ -61,7 +72,7 @@ func TestParseStatusTrouble(t *testing.T) {
 	out = strings.Replace(out, "100% of the array is not scrubbed.", "37% of the array is not scrubbed.", 1)
 	s := ParseStatus(out)
 	eqStatus(t, s, Status{Files: 6, SyncInProgress: true, SyncProgressPct: 41, NeverScrubbedPct: 37,
-		OldestScrubDays: 41, NewestScrubDays: 2, Errors: 3, RehashNeeded: true})
+		OldestScrubDays: 41, NewestScrubDays: 2, Errors: 3, RehashNeeded: true, DiskFiles: syncedFiles})
 }
 
 func TestParseDiffClean(t *testing.T) {

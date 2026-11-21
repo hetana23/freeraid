@@ -19,6 +19,10 @@ type Status struct {
 	// Warnings are SnapRAID's "WARNING!" messages other than the
 	// not-fully-synced one (e.g. content files of different size).
 	Warnings []string
+	// DiskFiles is the file count per data disk from SnapRAID's own records.
+	// It stays available while a disk is missing: it is what a rebuild of
+	// that disk would bring back.
+	DiskFiles map[string]int
 }
 
 var (
@@ -26,6 +30,8 @@ var (
 	reNotScrubbed = regexp.MustCompile(`(\d+)% of the array is not scrubbed`)
 	reErrors      = regexp.MustCompile(`(?i)there (?:are|is) (\d+) errors?`)
 	reTotalRow    = regexp.MustCompile(`^\s*(\d+)\s+\d+\s+\d+\s+[-\d.]+\s+\d+\s+\d+\s+\d+%\s*$`)
+	// Per-disk row of the status table: "       1       0       0    -4.4       0       3   3% disk3"
+	reDiskRow = regexp.MustCompile(`^\s*(\d+)\s+\d+\s+\d+\s+[-\d.]+\s+\d+\s+\d+\s+\d+%\s+(\S+)\s*$`)
 	// "You have a sync in progress at 79%." (captured after cancelling a sync)
 	reSyncAt = regexp.MustCompile(`sync in progress at (\d+)%`)
 )
@@ -61,6 +67,12 @@ func ParseStatus(out string) Status {
 		case afterSeparator && reTotalRow.MatchString(line):
 			s.Files, _ = strconv.Atoi(reTotalRow.FindStringSubmatch(line)[1])
 			afterSeparator = false
+		case !afterSeparator && reDiskRow.MatchString(line):
+			m := reDiskRow.FindStringSubmatch(line)
+			if s.DiskFiles == nil {
+				s.DiskFiles = map[string]int{}
+			}
+			s.DiskFiles[m[2]], _ = strconv.Atoi(m[1])
 		case reScrubAge.MatchString(t):
 			m := reScrubAge.FindStringSubmatch(t)
 			s.OldestScrubDays, _ = strconv.Atoi(m[1])

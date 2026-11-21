@@ -331,7 +331,7 @@ type Planner interface {
    - **VM 에서 배운 것:**
      - mergerfs 를 셸에서 띄우면 그 세션이 끝날 때 함께 종료된다 → 풀은 반드시 systemd mount 유닛
      - SnapRAID 자체도 위험한 sync 를 막는다: 디스크의 기존 파일이 전부 사라졌으면 `diff` 가 경고하고 `sync` 는 `--force-empty` 없이는 거부한다. freeRaid 는 이 경고를 문제 목록에 올리고 "보호 중" 표시를 끈다
-     - 데이터 디스크가 빠진 상태에서는 `snapraid status`/`diff` 가 실패해 "확인 전"으로 남는다 → 2단계에서 빠진 디스크를 알려 주는 별도 처리 필요
+     - 데이터 디스크가 빠져도 `snapraid status` 는 동작하고(content 파일만 읽음) 빠진 디스크의 파일 수까지 알려 준다. `diff` 만 실패한다(exit 1, "Error accessing 'disk' ...") → status 는 항상 저장, 디스크가 빠졌으면 diff 를 건너뛰고 "확인 불가" 사유 표시, 빠진 디스크 안내에 "파일 N개, 교체하면 복구 가능" 추가 (구현됨, VM 확인)
 2. **Job:** sync / scrub 실행·진행률·취소, 하단 상태 바 연동, 자동 sync 보호 장치
    - **구현됨 (VM 에서 확인):** `internal/jobs`(한 번에 하나, 기록 50개를 `/mnt/user/system/jobs.json` 에), `sysexec.Stream`(줄 단위 출력, 취소 시 SIGINT), cron 스케줄(기본 매일 03:00 sync, 일요일 05:00 scrub 8%), sync 보호장치(SnapRAID 경고·status 경고·삭제 50개 초과 시 거부, 확인 후 `--force-empty`), 변경 API 는 로그인 전까지 localhost 전용(`server.allow_remote_changes` 로 해제)
    - **VM 에서 배운 것:**
