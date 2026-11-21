@@ -81,8 +81,6 @@ type ArrayStatus struct {
 	UsedBytes   uint64     `json:"usedBytes"`
 	ParityDisks int        `json:"parityDisks"`
 	DataDisks   int        `json:"dataDisks"`
-	// ParityCheck is the last or current parity check; nil if none has run.
-	ParityCheck *ParityCheck `json:"parityCheck"`
 	// Snapshot describes snapshot parity (SnapRAID): what is protected as of
 	// the last sync. Nil for realtime parity or when unknown.
 	Snapshot *SnapshotInfo `json:"snapshot"`
@@ -105,15 +103,6 @@ type SnapshotInfo struct {
 	Errors           int        `json:"errors"`         // blocks needing `fix`
 	SyncInProgress   bool       `json:"syncInProgress"` // interrupted sync to resume
 	Warnings         []string   `json:"warnings"`       // SnapRAID's own alarms
-}
-
-// ParityCheck reports a parity check (scrub) run.
-type ParityCheck struct {
-	Running          bool    `json:"running"`
-	ProgressPct      float64 `json:"progressPct"`
-	SpeedBytesPerSec uint64  `json:"speedBytesPerSec"`
-	ETASeconds       int64   `json:"etaSeconds"`
-	Errors           int     `json:"errors"`
 }
 
 // Backend is implemented by every storage technology.

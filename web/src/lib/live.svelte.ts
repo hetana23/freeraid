@@ -59,6 +59,7 @@ export const useShares = shared(api.shares, 30000);
 export const useApps = shared(api.apps);
 export const useVMs = shared(api.vms);
 export const useNotifications = shared(api.notifications, 30000);
+export const useJobs = shared(api.jobs, 2000);
 export const useNetwork = shared(api.network, 3000, (ifs) => {
 	const rx = ifs.reduce((n, i) => n + i.rxBytesPerSec, 0);
 	const tx = ifs.reduce((n, i) => n + i.txBytesPerSec, 0);

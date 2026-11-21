@@ -33,7 +33,6 @@ export interface ArrayStatus {
 	usedBytes: number;
 	parityDisks: number;
 	dataDisks: number;
-	parityCheck: ParityCheck | null;
 	snapshot: SnapshotInfo | null; // snapshot parity (SnapRAID)
 	problems: string[] | null;
 }
@@ -53,14 +52,6 @@ export interface SnapshotInfo {
 	warnings: string[] | null;
 }
 
-export interface ParityCheck {
-	running: boolean;
-	progressPct: number;
-	speedBytesPerSec: number;
-	etaSeconds: number;
-	errors: number;
-}
-
 export interface SystemInfo {
 	name: string;
 	version: string;
@@ -70,6 +61,7 @@ export interface SystemInfo {
 	arch: string;
 	daemonUptimeSeconds: number;
 	configSource: 'file' | 'backup' | 'builtin' | 'defaults';
+	writable: boolean; // this client may change things (local-only until login exists)
 	backend: string;
 	cpuPercent: number;
 	cpuCores: number;
@@ -128,9 +120,43 @@ async function get<T>(path: string): Promise<T> {
 	return res.json() as Promise<T>;
 }
 
-async function post(path: string): Promise<void> {
-	const res = await fetch(`/api/v1${path}`, { method: 'POST' });
-	if (!res.ok) throw new Error(`${path}: ${res.status} ${res.statusText}`);
+async function post<T = void>(path: string, body?: unknown): Promise<T> {
+	const res = await fetch(`/api/v1${path}`, {
+		method: 'POST',
+		headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+		body: body === undefined ? undefined : JSON.stringify(body)
+	});
+	if (!res.ok) {
+		// The API answers errors as {"error": "..."}; show that rather than the status.
+		const msg = await res.json().then((j) => j?.error, () => null);
+		throw new Error(msg ?? `${path}: ${res.status} ${res.statusText}`);
+	}
+	const text = await res.text();
+	return (text ? JSON.parse(text) : undefined) as T;
+}
+
+export interface Progress {
+	percent: number;
+	bytesPerSec: number;
+	etaNs: number;
+	bytesDone: number;
+	message: string;
+	indefinite: boolean;
+}
+
+export type JobState = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'refused';
+
+export interface Job {
+	id: string;
+	kind: 'sync' | 'scrub' | string;
+	trigger: 'manual' | 'schedule';
+	state: JobState;
+	progress: Progress;
+	log: string[] | null;
+	startedAt: string;
+	endedAt: string | null;
+	error?: string;
+	reasons?: string[];
 }
 
 export const api = {
@@ -142,6 +168,10 @@ export const api = {
 	vms: () => get<VM[]>('/vms'),
 	network: () => get<NetInterface[]>('/network'),
 	notifications: () => get<Notification[]>('/notifications'),
+	jobs: () => get<Job[]>('/jobs'),
+	startSync: (force = false) => post<Job>('/storage/sync', { force }),
+	startScrub: () => post<Job>('/storage/scrub', {}),
+	cancelJob: (id: string) => post(`/jobs/${encodeURIComponent(id)}/cancel`),
 	startApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/start`),
 	stopApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/stop`)
 };

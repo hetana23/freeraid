@@ -1,32 +1,76 @@
 # Roadmap
 
-## Phase 0 — foundations (current)
+Status as of 2026-11-21. "VM" means verified in the Hyper-V test VM only —
+real hardware is checked separately before the first public release
+(design-os-image.md §9.2).
+
+Design documents (Korean): [OS image](ko/design-os-image.md) ·
+[SnapRAID backend](ko/design-snapraid-backend.md)
+
+## Phase 0 — foundations ✅
 - [x] Repository skeleton, Go daemon + CLI, SvelteKit UI
 - [x] Storage backend interface and mock backend
-- [x] Dashboard and storage pages against the mock
 - [x] Design tokens, component library and /components gallery
-- [ ] Manually build a SnapRAID + mergerfs array in a VM to learn the moving parts
-- [ ] Decide the final project name
+- [x] Dashboard and disk pages
+- [x] SnapRAID + mergerfs array built by hand in a VM (`scripts/vm/prepare-test-array.sh`)
+- [ ] Decide the final project name (another project already uses "FreeRAID")
 
 ## Phase 1 — real storage (private)
-- [x] Disk discovery (lsblk, /dev/disk/by-id) and SMART (smartctl JSON, never wakes spun-down disks)
-- [x] Read-only `host` backend: real disks, all unassigned, OS disk flagged
-- [ ] SnapRAID + mergerfs backend: create array, status, sync, scrub — design: [docs/ko/design-snapraid-backend.md](ko/design-snapraid-backend.md)
-- [ ] Parity check scheduling and progress
+- [x] Disk discovery (lsblk, by-id, SMART via `smartctl -n standby`), boot disk detection by label
+- [x] Read-only `host` backend
+- [x] SnapRAID step 1: config, generated snapraid.conf + systemd mount units, autostart, degraded start, status/diff parsing (VM)
+- [x] SnapRAID step 2: sync/scrub jobs with progress and cancel (SIGINT), cron schedules, sync guard, local-only write API (VM)
+- [ ] Handle `snapraid status` failing while a disk is missing
+- [ ] Stop-array API (stops Docker/VMs first)
+- [ ] Plan → preview → confirm → apply API (serial confirmation, state fingerprint, expiry)
+- [ ] Import existing disks without formatting
+- [ ] Create a new array (partition/format; adds sgdisk/mkfs to the sysexec allow list)
+- [ ] Disk replacement wizard (`fix -d`, `check`, sync)
+- [ ] Add data/parity disk
 - [ ] Spin-down settings
-- [ ] Plan/preview/confirm flow for destructive operations
-- [ ] Disk replacement wizard
+- [ ] Disk detail page; mark virtual disks (their SMART data is meaningless)
 
 ## Phase 2 — first public release
-- [ ] SMB/NFS shares and users
-- [ ] Bootable USB image (mkosi), runs from RAM, persistent config on USB — design: [docs/ko/design-os-image.md](ko/design-os-image.md)
-- [ ] Notifications (email, Discord, Telegram, ntfy)
-- [ ] Authentication for the web UI
-- [ ] CONTRIBUTING.md, issue templates, project website
+### OS image
+- [x] mkosi image, live-boot `toram`, FAT32 "FREERAID" boot disk with systemd-boot (VM)
+- [x] Settings on the boot USB with `.bak`/built-in fallback, persistent SSH host keys, stable DHCP (VM)
+- [ ] Boot ordering: array → Docker → VMs
+- [ ] A/B updates with boot counting and rollback UI
+- [ ] Security update pipeline (daily CI rebuild, signing, update check) — decide Q7/Q8
+- [ ] Safe config writes (temp → .bak → replace) once settings can be edited
+- [ ] Detect a removed boot USB at runtime
+- [ ] Reproducible builds (pinned snapshot, SOURCE_DATE_EPOCH, CI double build)
+- [ ] `create-usb.sh` for real USB sticks
+- [ ] Time zone, NTP, hostname settings
+- [ ] Remove the dev root password; first-boot admin password
+- [ ] Firmware and CPU microcode for real hardware (decision pending); Secure Boot
+- [ ] Measure image size and RAM use; update minimum specs
+
+### Security
+- [ ] Web UI login (hashed password on the USB) — required before exposing write APIs on the LAN
+- [ ] HTTPS with a self-signed certificate
+- [ ] Firewall defaults (LAN only)
+- [ ] SSH toggle (keys only)
+- [ ] Least-privilege services
+
+### Features
+- [ ] SMB/NFS shares and users (currently mock)
+- [ ] Notifications: email, Discord, Telegram, ntfy (currently mock)
+- [ ] Real network information (currently mock)
+- [ ] Settings page
+
+### Release readiness
+- [ ] Real-hardware checklist (design-os-image.md §9.2)
+- [ ] VM test scripts in the repo + `make test-vm`
+- [ ] Frontend unit tests; generated Go ↔ TypeScript API types
+- [ ] GitHub repository, CONTRIBUTING.md, issue templates, project website
+- [ ] English versions of the design documents; drop references to the local design guide
 
 ## Phase 3 — community
-- [ ] Docker Compose app management and catalog
+- [ ] Docker app management, catalog and updates (currently mock)
+- [ ] VMs with libvirt, later GPU/USB passthrough (currently mock)
 - [ ] Cache pool + mover
 - [ ] NonRAID realtime parity backend
-- [ ] VMs (libvirt), later GPU/USB passthrough
-- [ ] A/B updates, i18n beyond Korean/English
+- [ ] Remove a data disk
+- [ ] WebSocket push instead of polling
+- [ ] i18n beyond Korean/English (backend messages as codes)

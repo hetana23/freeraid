@@ -29,6 +29,9 @@ type SystemConfig struct {
 type ServerConfig struct {
 	Listen string `yaml:"listen"`  // e.g. ":8080"
 	WebDir string `yaml:"web_dir"` // built web UI; empty disables static serving
+	// AllowRemoteChanges accepts state-changing API calls from other
+	// machines. Off by default until the web UI has a login.
+	AllowRemoteChanges bool `yaml:"allow_remote_changes"`
 }
 
 // StorageConfig selects the array implementation.

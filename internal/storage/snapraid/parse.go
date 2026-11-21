@@ -9,12 +9,16 @@ import (
 // Status is what freeRaid needs from `snapraid status`.
 type Status struct {
 	Files            int  // files known to SnapRAID
-	SyncInProgress   bool // an interrupted sync must be resumed
+	SyncInProgress   bool // parity is incomplete: an interrupted sync must be resumed
+	SyncProgressPct  int  // how far the interrupted sync got
 	NeverScrubbedPct int  // share of the array never scrubbed (0 when fully scrubbed once)
 	OldestScrubDays  int
 	NewestScrubDays  int
 	Errors           int // blocks with errors; > 0 means data needs `fix`
 	RehashNeeded     bool
+	// Warnings are SnapRAID's "WARNING!" messages other than the
+	// not-fully-synced one (e.g. content files of different size).
+	Warnings []string
 }
 
 var (
@@ -22,6 +26,8 @@ var (
 	reNotScrubbed = regexp.MustCompile(`(\d+)% of the array is not scrubbed`)
 	reErrors      = regexp.MustCompile(`(?i)there (?:are|is) (\d+) errors?`)
 	reTotalRow    = regexp.MustCompile(`^\s*(\d+)\s+\d+\s+\d+\s+[-\d.]+\s+\d+\s+\d+\s+\d+%\s*$`)
+	// "You have a sync in progress at 79%." (captured after cancelling a sync)
+	reSyncAt = regexp.MustCompile(`sync in progress at (\d+)%`)
 )
 
 // ParseStatus reads `snapraid status` output. Unknown lines are ignored so a
@@ -29,9 +35,26 @@ var (
 // trouble but isn't understood is treated conservatively by the caller.
 func ParseStatus(out string) Status {
 	var s Status
-	afterSeparator := false
+	afterSeparator, inWarning := false, false
 	for _, line := range strings.Split(out, "\n") {
 		t := strings.TrimSpace(line)
+		isWarning := strings.HasPrefix(t, "WARNING!")
+		switch {
+		case isWarning && strings.Contains(t, "NOT fully synced"):
+			// Real wording: "WARNING! The array is NOT fully synced."
+			s.SyncInProgress = true
+			inWarning = false
+			continue
+		case isWarning:
+			s.Warnings = append(s.Warnings, strings.TrimSpace(strings.TrimPrefix(t, "WARNING!")))
+			inWarning = true
+			continue
+		case inWarning && t != "" && !strings.HasPrefix(t, "Using ") && !strings.HasPrefix(t, "SnapRAID status"):
+			// Continuation line, e.g. "Likely one of the two is broken!"
+			s.Warnings[len(s.Warnings)-1] += " " + t
+			continue
+		}
+		inWarning = false
 		switch {
 		case strings.HasPrefix(t, "-----"):
 			afterSeparator = true
@@ -44,8 +67,9 @@ func ParseStatus(out string) Status {
 			s.NewestScrubDays, _ = strconv.Atoi(m[2])
 		case reNotScrubbed.MatchString(t):
 			s.NeverScrubbedPct, _ = strconv.Atoi(reNotScrubbed.FindStringSubmatch(t)[1])
-		case strings.Contains(t, "sync is in progress") && !strings.HasPrefix(t, "No sync"):
+		case reSyncAt.MatchString(t):
 			s.SyncInProgress = true
+			s.SyncProgressPct, _ = strconv.Atoi(reSyncAt.FindStringSubmatch(t)[1])
 		case strings.Contains(t, "rehash") && !strings.HasPrefix(t, "No rehash"):
 			s.RehashNeeded = true
 		case reErrors.MatchString(t):
@@ -108,4 +132,48 @@ func ParseDiff(out string) Changes {
 	}
 	c.Warnings = warn
 	return c
+}
+
+// Progress lines, e.g.
+//
+//	"37%, 1671 MB"                                  (captured in the VM)
+//	"37%, 1671 MB, 120 MB/s, 3 stripe/s, CPU 5%, 0:12 ETA" (with speed, after warm-up)
+//	"100% completed, 3545 MB accessed in 0:00"
+var (
+	reProgress = regexp.MustCompile(`^\s*(\d+)%, (\d+) MB(?:, (\d+) MB/s)?(?:, \d+ stripe/s)?(?:, CPU \d+%)?(?:, (\d+):(\d+) ETA)?\s*$`)
+	reDone     = regexp.MustCompile(`^\s*100% completed, (\d+) MB accessed`)
+)
+
+// ProgressLine is one parsed progress update.
+type ProgressLine struct {
+	Percent   float64
+	MB        uint64
+	MBPerSec  uint64
+	ETASecond int64
+	HasETA    bool
+}
+
+// ParseProgress recognizes a SnapRAID progress line.
+func ParseProgress(line string) (ProgressLine, bool) {
+	if m := reDone.FindStringSubmatch(line); m != nil {
+		mb, _ := strconv.ParseUint(m[1], 10, 64)
+		return ProgressLine{Percent: 100, MB: mb}, true
+	}
+	m := reProgress.FindStringSubmatch(line)
+	if m == nil {
+		return ProgressLine{}, false
+	}
+	p := ProgressLine{}
+	pct, _ := strconv.Atoi(m[1])
+	p.Percent = float64(pct)
+	p.MB, _ = strconv.ParseUint(m[2], 10, 64)
+	if m[3] != "" {
+		p.MBPerSec, _ = strconv.ParseUint(m[3], 10, 64)
+	}
+	if m[4] != "" {
+		h, _ := strconv.ParseInt(m[4], 10, 64)
+		mins, _ := strconv.ParseInt(m[5], 10, 64)
+		p.ETASecond, p.HasETA = h*3600+mins*60, true
+	}
+	return p, true
 }

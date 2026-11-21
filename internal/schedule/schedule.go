@@ -1,0 +1,57 @@
+// Package schedule runs maintenance on cron schedules (e.g. nightly parity
+// sync, weekly scrub) — design-snapraid-backend.md §4.
+package schedule
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/robfig/cron/v3"
+)
+
+// Off disables an entry.
+const Off = "off"
+
+// Entry is one scheduled task.
+type Entry struct {
+	Name string
+	Spec string // standard 5-field cron, or "off"
+	Run  func()
+}
+
+// Start schedules entries in local time until ctx ends. Invalid specs are
+// rejected up front (config validation should already have caught them).
+func Start(ctx context.Context, entries []Entry) error {
+	c := cron.New(cron.WithLocation(time.Local))
+	for _, e := range entries {
+		if e.Spec == Off || e.Spec == "" {
+			slog.Info("schedule disabled", "task", e.Name)
+			continue
+		}
+		e := e
+		if _, err := c.AddFunc(e.Spec, func() {
+			slog.Info("scheduled task starting", "task", e.Name)
+			e.Run()
+		}); err != nil {
+			return fmt.Errorf("schedule %s %q: %w", e.Name, e.Spec, err)
+		}
+		next := mustNext(e.Spec)
+		slog.Info("scheduled", "task", e.Name, "spec", e.Spec, "next", next.Format(time.RFC3339))
+	}
+	c.Start()
+	go func() {
+		<-ctx.Done()
+		<-c.Stop().Done()
+	}()
+	return nil
+}
+
+func mustNext(spec string) time.Time {
+	s, err := cron.ParseStandard(spec)
+	if err != nil {
+		return time.Time{}
+	}
+	return s.Next(time.Now())
+}

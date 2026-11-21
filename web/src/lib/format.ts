@@ -13,6 +13,18 @@ export function rate(bytesPerSec: number): string {
 	return `${bytes(bytesPerSec)}/s`;
 }
 
+// "1:05:30" / "4:12" style remaining time.
+export function eta(ns: number): string {
+	const s = Math.max(0, Math.round(ns / 1e9));
+	const h = Math.floor(s / 3600);
+	const m = Math.floor((s % 3600) / 60);
+	const sec = s % 60;
+	const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
+	return `${h > 0 ? `${h}:` : ''}${mm}:${String(sec).padStart(2, '0')}`;
+}
+
+export const jobKindLabel: Record<string, string> = { sync: '패리티 동기화', scrub: '패리티 검사' };
+
 export function percent(used: number, total: number): number {
 	return total > 0 ? Math.round((used / total) * 100) : 0;
 }

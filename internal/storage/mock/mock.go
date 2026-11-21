@@ -1,14 +1,16 @@
 // Package mock provides a fake storage backend with mixed-size disks, so the
 // API and web UI can be developed without real hardware (e.g. inside WSL).
 // The data matches DESIGN_GUIDE.md §4: six disks (1 parity, 4 data, 1 cache)
-// including one hot (56°C) and nearly full (92%) disk, and a parity check
-// in progress.
+// including one hot (56°C) and nearly full (92%) disk; Sync/Scrub simulate
+// progress so the UI can be developed without SnapRAID.
 package mock
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/freeraid/freeraid/internal/storage"
 )
@@ -17,9 +19,10 @@ const tb = uint64(1_000_000_000_000)
 
 // Backend is an in-memory storage backend.
 type Backend struct {
-	mu     sync.RWMutex
-	disks  []storage.Disk
-	parity storage.ParityCheck
+	mu       sync.RWMutex
+	disks    []storage.Disk
+	lastSync time.Time
+	pending  int
 }
 
 func pct(size uint64, p float64) uint64 { return uint64(float64(size) * p / 100) }
@@ -27,9 +30,8 @@ func pct(size uint64, p float64) uint64 { return uint64(float64(size) * p / 100)
 // New returns a mock backend pre-populated with a realistic array.
 func New() *Backend {
 	return &Backend{
-		parity: storage.ParityCheck{
-			Running: true, ProgressPct: 42, SpeedBytesPerSec: 182_000_000, ETASeconds: 4*3600 + 35*60,
-		},
+		lastSync: time.Now().Add(-9 * time.Hour),
+		pending:  12,
 		disks: []storage.Disk{
 			{
 				ID: "ata-WDC_WD80EFZZ_VK1000AA", Name: "parity", Device: "/dev/sdb",
@@ -104,10 +106,44 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 	if err != nil {
 		return storage.ArrayStatus{}, err
 	}
-	s := storage.Summarize(disks, storage.ArrayStarted, storage.ParityRealtime)
+	s := storage.Summarize(disks, storage.ArrayStarted, storage.ParitySnapshot)
 	b.mu.RLock()
-	pc := b.parity
+	last, pending := b.lastSync, b.pending
 	b.mu.RUnlock()
-	s.ParityCheck = &pc
+	now := time.Now()
+	s.Snapshot = &storage.SnapshotInfo{LastSync: &last, CheckedAt: &now, PendingChanges: pending, Added: pending, NeverScrubbedPct: 35, OldestScrubDays: 40}
 	return s, nil
+}
+
+// Sync simulates a parity sync of about 20 seconds so the UI can show
+// progress during development.
+func (b *Backend) Sync(ctx context.Context, _ storage.SyncOptions, report func(storage.Progress)) error {
+	if err := simulate(ctx, "sync", 20*time.Second, report); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	b.lastSync, b.pending = time.Now(), 0
+	b.mu.Unlock()
+	return nil
+}
+
+// Scrub simulates a scrub.
+func (b *Backend) Scrub(ctx context.Context, _ storage.ScrubOptions, report func(storage.Progress)) error {
+	return simulate(ctx, "scrub", 15*time.Second, report)
+}
+
+func simulate(ctx context.Context, what string, total time.Duration, report func(storage.Progress)) error {
+	const step = 500 * time.Millisecond
+	report(storage.Progress{Indefinite: true, Message: "mock " + what + " starting", LogLine: "mock " + what})
+	for el := time.Duration(0); el <= total; el += step {
+		pct := float64(el) / float64(total) * 100
+		report(storage.Progress{Percent: pct, BytesPerS: 180_000_000, ETA: total - el,
+			BytesDone: uint64(pct * 40_000_000), Message: fmt.Sprintf("%.0f%%", pct)})
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(step):
+		}
+	}
+	return nil
 }

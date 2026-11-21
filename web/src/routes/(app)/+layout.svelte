@@ -1,9 +1,11 @@
 <script lang="ts">
 	// App shell — DESIGN_GUIDE.md §2: accent line, header, tabs, content, footer.
 	import { page } from '$app/state';
-	import { useArray, useDisks, useSystem } from '#lib/live.svelte.ts';
+	import { useArray, useDisks, useJobs, useSystem } from '#lib/live.svelte.ts';
 	import { health } from '#lib/health.ts';
-	import { ago } from '#lib/format.ts';
+	import { ago, eta, jobKindLabel, rate } from '#lib/format.ts';
+	import { api } from '#lib/api.ts';
+	import X from '@lucide/svelte/icons/x';
 	import StatusBadge from '#lib/ui/StatusBadge.svelte';
 	import UsageBar from '#lib/ui/UsageBar.svelte';
 	import Search from '@lucide/svelte/icons/search';
@@ -20,6 +22,20 @@
 	const system = useSystem();
 	const array = useArray();
 	const disks = useDisks();
+	const jobs = useJobs();
+
+	let running = $derived((jobs.data ?? []).find((j) => j.state === 'running') ?? null);
+	let cancelling = $state(false);
+	async function cancelRunning() {
+		if (!running) return;
+		cancelling = true;
+		try {
+			await api.cancelJob(running.id);
+			await useJobs.refresh();
+		} finally {
+			cancelling = false;
+		}
+	}
 
 	const tabs = [
 		{ href: '/', label: '대시보드' },
@@ -37,13 +53,25 @@
 	let menuOpen = $state(false);
 	let themeLabel = $derived(theme.value === 'dark' ? '라이트 테마로 전환' : '다크 테마로 전환');
 
+	let jobText = $derived.by(() => {
+		if (!running) return '';
+		const p = running.progress;
+		const parts = [jobKindLabel[running.kind] ?? running.kind];
+		if (p.indefinite) parts.push(p.message || '준비 중');
+		else {
+			parts.push(`${Math.floor(p.percent)}%`);
+			if (p.bytesPerSec > 0) parts.push(rate(p.bytesPerSec));
+			if (p.etaNs > 0 && p.percent < 100) parts.push(`남은 시간 ${eta(p.etaNs)}`);
+		}
+		if (running.trigger === 'schedule') parts.push('예약 작업');
+		return parts.join(' · ');
+	});
+
 	let arrayText = $derived.by(() => {
 		if (array.error) return '서버에 연결할 수 없음';
 		if (!array.data) return '불러오는 중…';
 		const state = { started: '어레이 시작됨', stopped: '어레이 중지됨', degraded: '어레이 성능 저하', syncing: '어레이 동기화 중' }[array.data.state];
 		if (array.data.dataDisks === 0) return `어레이 미구성 · 디스크 ${disks.data?.length ?? 0}개 감지`;
-		const pc = array.data.parityCheck;
-		if (pc?.running) return `${state} · 패리티 검사 ${Math.round(pc.progressPct)}% 진행 중`;
 		const snap = array.data.snapshot;
 		if (snap) {
 			const sync = snap.lastSync ? `마지막 동기화 ${ago(snap.lastSync)}` : '동기화 기록 없음';
@@ -120,12 +148,19 @@
 
 	<footer class="footer">
 		<div class="footer__inner">
-			<span class="footer__text">{arrayText}</span>
-			{#if array.data?.parityCheck?.running}
+			{#if running}
+				<span class="footer__text" role="status">{jobText}</span>
 				<div class="footer__bar">
 					<!-- progress, not usage: thresholds above 100 keep it in the neutral ok color -->
-					<UsageBar value={array.data.parityCheck.progressPct} thin warnAt={101} dangerAt={101} />
+					<UsageBar value={running.progress.indefinite ? 0 : running.progress.percent} thin warnAt={101} dangerAt={101} />
 				</div>
+				{#if system.data?.writable}
+					<button type="button" class="icon-btn" aria-label="{jobKindLabel[running.kind] ?? running.kind} 취소" title="취소" disabled={cancelling} onclick={cancelRunning}>
+						<X />
+					</button>
+				{/if}
+			{:else}
+				<span class="footer__text">{arrayText}</span>
 			{/if}
 		</div>
 	</footer>

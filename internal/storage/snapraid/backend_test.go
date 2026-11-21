@@ -303,3 +303,23 @@ func TestParseMountinfo(t *testing.T) {
 		t.Errorf("escaped space not decoded: %v", m)
 	}
 }
+
+func TestInterruptedSyncIsNotProtected(t *testing.T) {
+	e := newEnv(t)
+	e.run.out["status"] = sysexec.Result{Output: []byte(sample(t, "status-interrupted.txt"))}
+	e.run.out["diff"] = sysexec.Result{Output: []byte(sample(t, "diff-clean.txt"))}
+	e.mountAll()
+	mustWrite(t, filepath.Join(e.root, "mnt/disk1/.snapraid.content"), "x")
+	if err := e.b.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := e.b.Array(context.Background())
+	// diff says "no changes" (SnapRAID saved the file list when interrupted),
+	// yet parity is incomplete: this must not read as protected.
+	if a.Protected || !a.Snapshot.SyncInProgress || a.Snapshot.PendingChanges != 0 {
+		t.Errorf("protected=%v snapshot=%+v", a.Protected, a.Snapshot)
+	}
+	if len(a.Problems) != 1 || !strings.Contains(a.Problems[0], "79%") {
+		t.Errorf("problems = %q", a.Problems)
+	}
+}

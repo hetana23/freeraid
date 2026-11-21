@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/inventory"
+	"github.com/freeraid/freeraid/internal/jobs"
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/sysinfo"
 	"github.com/freeraid/freeraid/internal/version"
@@ -32,6 +35,14 @@ type Deps struct {
 	// ConfigSource says which config file the daemon is running on, so the
 	// UI can warn when the boot USB's settings could not be used.
 	ConfigSource config.Source
+	// Jobs runs long storage operations; nil disables /api/v1/jobs.
+	Jobs *jobs.Manager
+	// ScrubDefaults are used when a scrub request leaves fields empty.
+	ScrubDefaults storage.ScrubOptions
+	// RemoteChanges allows state-changing requests from other machines.
+	// Until the web UI has a login (roadmap), only loopback clients may
+	// change anything (design-snapraid-backend.md §9, Q5).
+	RemoteChanges bool
 }
 
 // Server serves /api/v1 and, optionally, the built web UI.
@@ -41,6 +52,9 @@ type Server struct {
 	sys     sysinfo.Provider
 	started time.Time
 	cfgSrc  config.Source
+	jobs    *jobs.Manager
+	scrub   storage.ScrubOptions
+	remote  bool
 	webDir  string
 	mux     *http.ServeMux
 }
@@ -51,6 +65,10 @@ func New(d Deps) *Server {
 	s := &Server{
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
+		jobs: d.Jobs, scrub: d.ScrubDefaults, remote: d.RemoteChanges,
+	}
+	if s.scrub.Percent == 0 {
+		s.scrub = storage.ScrubOptions{Percent: 8, OlderThanDays: 10}
 	}
 	s.mux.HandleFunc("GET /api/v1/health", s.health)
 	s.mux.HandleFunc("GET /api/v1/system", s.system)
@@ -62,6 +80,11 @@ func New(d Deps) *Server {
 	s.mux.HandleFunc("GET /api/v1/network", list(s.inv.Interfaces))
 	s.mux.HandleFunc("GET /api/v1/notifications", list(s.inv.Notifications))
 	s.mux.HandleFunc("POST /api/v1/storage/refresh", s.refreshStorage)
+	s.mux.HandleFunc("POST /api/v1/storage/sync", s.startSync)
+	s.mux.HandleFunc("POST /api/v1/storage/scrub", s.startScrub)
+	s.mux.HandleFunc("GET /api/v1/jobs", s.listJobs)
+	s.mux.HandleFunc("GET /api/v1/jobs/{id}", s.getJob)
+	s.mux.HandleFunc("POST /api/v1/jobs/{id}/cancel", s.cancelJob)
 	s.mux.HandleFunc("POST /api/v1/apps/{name}/start", s.setApp(true))
 	s.mux.HandleFunc("POST /api/v1/apps/{name}/stop", s.setApp(false))
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
@@ -73,6 +96,11 @@ func New(d Deps) *Server {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
+	if isWrite(r) && !s.writable(r) {
+		writeError(w, http.StatusForbidden,
+			"changes are only accepted from this machine until web UI login exists (set server.allow_remote_changes to override)")
+		return
+	}
 	s.mux.ServeHTTP(w, r)
 	slog.Debug("request", "method", r.Method, "path", r.URL.Path, "dur", time.Since(start))
 }
@@ -91,11 +119,12 @@ type SystemInfo struct {
 	Arch         string `json:"arch"`
 	DaemonUptime int64  `json:"daemonUptimeSeconds"`
 	ConfigSource string `json:"configSource"` // file | backup | builtin | defaults
+	Writable     bool   `json:"writable"`     // whether this client may change anything
 	Backend      string `json:"backend"`
 	sysinfo.Snapshot
 }
 
-func (s *Server) system(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 	host, _ := os.Hostname()
 	var snap sysinfo.Snapshot
 	if s.sys != nil {
@@ -110,6 +139,7 @@ func (s *Server) system(w http.ResponseWriter, _ *http.Request) {
 		Arch:         runtime.GOARCH,
 		DaemonUptime: int64(time.Since(s.started).Seconds()),
 		ConfigSource: string(s.cfgSrc),
+		Writable:     s.writable(r),
 		Backend:      s.store.Name(),
 		Snapshot:     snap,
 	})
@@ -133,6 +163,141 @@ func (s *Server) array(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a)
+}
+
+func isWrite(r *http.Request) bool {
+	return strings.HasPrefix(r.URL.Path, "/api/") && r.Method != http.MethodGet && r.Method != http.MethodHead
+}
+
+func (s *Server) writable(r *http.Request) bool {
+	if s.remote {
+		return true
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func (s *Server) maintainer(w http.ResponseWriter) (storage.Maintainer, bool) {
+	m, ok := s.store.(storage.Maintainer)
+	if !ok || s.jobs == nil {
+		writeError(w, http.StatusNotImplemented, "this storage backend has no parity maintenance")
+		return nil, false
+	}
+	return m, true
+}
+
+// runJob wraps a maintenance call as a job: progress goes to the job,
+// status lines to its log.
+func (s *Server) runJob(w http.ResponseWriter, kind string, op func(ctx context.Context, report func(storage.Progress)) error) {
+	j, err := s.jobs.Start(kind, "manual", func(ctx context.Context, report func(storage.Progress), log func(string)) error {
+		return op(ctx, func(p storage.Progress) {
+			if p.LogLine != "" {
+				log(p.LogLine)
+			}
+			report(p)
+		})
+	})
+	if errors.Is(err, jobs.ErrBusy) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, j)
+}
+
+func (s *Server) startSync(w http.ResponseWriter, r *http.Request) {
+	m, ok := s.maintainer(w)
+	if !ok {
+		return
+	}
+	var body struct {
+		Force bool `json:"force"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+	}
+	s.runJob(w, "sync", func(ctx context.Context, report func(storage.Progress)) error {
+		return m.Sync(ctx, storage.SyncOptions{Force: body.Force}, report)
+	})
+}
+
+func (s *Server) startScrub(w http.ResponseWriter, r *http.Request) {
+	m, ok := s.maintainer(w)
+	if !ok {
+		return
+	}
+	opts := s.scrub
+	if r.ContentLength != 0 {
+		var body struct {
+			Percent       *int `json:"percent"`
+			OlderThanDays *int `json:"olderThanDays"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if body.Percent != nil {
+			opts.Percent = *body.Percent
+		}
+		if body.OlderThanDays != nil {
+			opts.OlderThanDays = *body.OlderThanDays
+		}
+	}
+	if opts.Percent < 1 || opts.Percent > 100 || opts.OlderThanDays < 0 {
+		writeError(w, http.StatusBadRequest, "percent must be 1–100 and olderThanDays ≥ 0")
+		return
+	}
+	s.runJob(w, "scrub", func(ctx context.Context, report func(storage.Progress)) error {
+		return m.Scrub(ctx, opts, report)
+	})
+}
+
+func (s *Server) listJobs(w http.ResponseWriter, _ *http.Request) {
+	if s.jobs == nil {
+		writeJSON(w, http.StatusOK, []jobs.Job{})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.jobs.List())
+}
+
+func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
+	if s.jobs == nil {
+		writeError(w, http.StatusNotFound, "no such job")
+		return
+	}
+	j, err := s.jobs.Get(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "no such job")
+		return
+	}
+	writeJSON(w, http.StatusOK, j)
+}
+
+func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request) {
+	if s.jobs == nil {
+		writeError(w, http.StatusNotFound, "no such job")
+		return
+	}
+	switch err := s.jobs.Cancel(r.PathValue("id")); {
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, "no such job")
+	case errors.Is(err, jobs.ErrNotRunning):
+		writeError(w, http.StatusConflict, "job is not running")
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	default:
+		w.WriteHeader(http.StatusAccepted)
+	}
 }
 
 // Refresher is implemented by backends whose status is expensive to read

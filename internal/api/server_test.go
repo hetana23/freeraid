@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/freeraid/freeraid/internal/inventory"
+	"github.com/freeraid/freeraid/internal/jobs"
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/storage/mock"
 )
@@ -41,7 +42,7 @@ func TestArraySummarizesDataDisks(t *testing.T) {
 	if want := uint64(22_000_000_000_000); a.SizeBytes != want {
 		t.Errorf("size = %d, want %d", a.SizeBytes, want)
 	}
-	if a.DataDisks != 4 || a.ParityDisks != 1 || !a.Protected || a.ParityCheck == nil {
+	if a.DataDisks != 4 || a.ParityDisks != 1 || !a.Protected || a.Snapshot == nil {
 		t.Errorf("unexpected summary: %+v", a)
 	}
 }
@@ -114,12 +115,8 @@ func TestSystemIncludesMetricsWithoutSampler(t *testing.T) {
 
 func TestAppStartStop(t *testing.T) {
 	h := newTest("")
-	post := func(path string) int {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, nil))
-		return rec.Code
-	}
-	if code := post("/api/v1/apps/Jellyfin/stop"); code != http.StatusNoContent {
+	postCode := func(path string) int { return post(t, h, path, "").Code }
+	if code := postCode("/api/v1/apps/Jellyfin/stop"); code != http.StatusNoContent {
 		t.Fatalf("stop: %d", code)
 	}
 	var apps []inventory.App
@@ -129,7 +126,7 @@ func TestAppStartStop(t *testing.T) {
 	if apps[0].Name != "Jellyfin" || apps[0].State != inventory.AppStopped {
 		t.Errorf("Jellyfin not stopped: %+v", apps[0])
 	}
-	if code := post("/api/v1/apps/Nope/start"); code != http.StatusNotFound {
+	if code := postCode("/api/v1/apps/Nope/start"); code != http.StatusNotFound {
 		t.Errorf("unknown app: %d, want 404", code)
 	}
 	if code := get(t, h, "/api/v1/apps/Jellyfin/start").Code; code == http.StatusNoContent {
@@ -137,11 +134,86 @@ func TestAppStartStop(t *testing.T) {
 	}
 }
 
-func TestRefreshNotImplementedForMock(t *testing.T) {
+// post sends a request from the local machine (writes are local-only).
+func post(t *testing.T, h http.Handler, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	req.RemoteAddr = "127.0.0.1:50000"
 	rec := httptest.NewRecorder()
-	newTest("").ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storage/refresh", nil))
-	if rec.Code != http.StatusNotImplemented {
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestRefreshNotImplementedForMock(t *testing.T) {
+	if rec := post(t, newTest(""), "/api/v1/storage/refresh", ""); rec.Code != http.StatusNotImplemented {
 		t.Errorf("status = %d, want 501", rec.Code)
+	}
+}
+
+func TestWritesFromOtherMachinesRejected(t *testing.T) {
+	h := newTest("")
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/storage/sync", nil)
+	req.RemoteAddr = "192.168.1.50:51234"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("remote write: status = %d, want 403", rec.Code)
+	}
+	// Reads stay open, and /system tells the UI it cannot write.
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/system", nil)
+	req.RemoteAddr = "192.168.1.50:51234"
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var sys map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&sys); err != nil || sys["writable"] != false {
+		t.Errorf("remote /system: code=%d writable=%v err=%v", rec.Code, sys["writable"], err)
+	}
+	// Explicitly allowed by config.
+	open := New(Deps{Storage: mock.New(), Inventory: inventory.NewMock(), Jobs: jobs.NewManager("", nil), RemoteChanges: true})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/storage/refresh", nil)
+	req.RemoteAddr = "192.168.1.50:51234"
+	rec = httptest.NewRecorder()
+	open.ServeHTTP(rec, req)
+	if rec.Code == http.StatusForbidden {
+		t.Error("allow_remote_changes must lift the restriction")
+	}
+}
+
+func TestSyncJobLifecycle(t *testing.T) {
+	jm := jobs.NewManager("", nil)
+	h := New(Deps{Storage: mock.New(), Inventory: inventory.NewMock(), Jobs: jm})
+
+	rec := post(t, h, "/api/v1/storage/sync", `{"force":false}`)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	var j jobs.Job
+	if err := json.NewDecoder(rec.Body).Decode(&j); err != nil || j.Kind != "sync" || j.State != jobs.Running {
+		t.Fatalf("job: %+v err=%v", j, err)
+	}
+	if rec := post(t, h, "/api/v1/storage/scrub", ""); rec.Code != http.StatusConflict {
+		t.Errorf("second job: %d, want 409", rec.Code)
+	}
+	if rec := get(t, h, "/api/v1/jobs/"+j.ID); rec.Code != http.StatusOK {
+		t.Errorf("get job: %d", rec.Code)
+	}
+	if rec := post(t, h, "/api/v1/jobs/"+j.ID+"/cancel", ""); rec.Code != http.StatusAccepted {
+		t.Fatalf("cancel: %d", rec.Code)
+	}
+	jm.Wait()
+	var list []jobs.Job
+	if err := json.NewDecoder(get(t, h, "/api/v1/jobs").Body).Decode(&list); err != nil || len(list) != 1 || list[0].State != jobs.Cancelled {
+		t.Fatalf("list after cancel: %+v err=%v", list, err)
+	}
+	if rec := post(t, h, "/api/v1/jobs/"+j.ID+"/cancel", ""); rec.Code != http.StatusConflict {
+		t.Errorf("cancel finished job: %d, want 409", rec.Code)
+	}
+}
+
+func TestScrubRejectsBadPercent(t *testing.T) {
+	h := New(Deps{Storage: mock.New(), Inventory: inventory.NewMock(), Jobs: jobs.NewManager("", nil)})
+	if rec := post(t, h, "/api/v1/storage/scrub", `{"percent":0}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", rec.Code)
 	}
 }
 

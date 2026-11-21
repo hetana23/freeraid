@@ -11,12 +11,15 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/freeraid/freeraid/internal/api"
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/inventory"
+	"github.com/freeraid/freeraid/internal/jobs"
+	"github.com/freeraid/freeraid/internal/schedule"
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/storage/host"
 	"github.com/freeraid/freeraid/internal/storage/mock"
@@ -72,6 +75,18 @@ func run() error {
 		return err
 	}
 
+	// Long operations run as jobs; history goes to the array once it is up.
+	jobManager := jobs.NewManager("", nil)
+	scrubDefaults := storage.ScrubOptions{Percent: 8, OlderThanDays: 10}
+	if b, ok := store.(*snapraid.Backend); ok {
+		jobManager = jobs.NewManager(filepath.Join(b.SystemDir(), "jobs.json"), nil)
+		var syncSpec, scrubSpec string
+		syncSpec, scrubSpec, scrubDefaults = b.Schedule()
+		if err := startSchedules(ctx, jobManager, b, syncSpec, scrubSpec, scrubDefaults); err != nil {
+			return err
+		}
+	}
+
 	var sys sysinfo.Provider = sysinfo.Mock{}
 	if cfg.System.Metrics == "host" {
 		sampler := sysinfo.NewSampler()
@@ -82,11 +97,14 @@ func run() error {
 	srv := &http.Server{
 		Addr: cfg.Server.Listen,
 		Handler: api.New(api.Deps{
-			Storage:      store,
-			Inventory:    inventory.NewMock(), // TODO: real Samba/Docker/libvirt providers
-			Sys:          sys,
-			WebDir:       cfg.Server.WebDir,
-			ConfigSource: source,
+			Storage:       store,
+			Inventory:     inventory.NewMock(), // TODO: real Samba/Docker/libvirt providers
+			Sys:           sys,
+			WebDir:        cfg.Server.WebDir,
+			ConfigSource:  source,
+			Jobs:          jobManager,
+			ScrubDefaults: scrubDefaults,
+			RemoteChanges: cfg.Server.AllowRemoteChanges,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -110,6 +128,35 @@ func run() error {
 		return srv.Shutdown(shutdownCtx)
 	}
 	return nil
+}
+
+// startSchedules runs automatic sync/scrub as jobs. A scheduled sync goes
+// through the same guard as a manual one and is recorded as "refused" when
+// the guard stops it — it never forces.
+func startSchedules(ctx context.Context, jm *jobs.Manager, m storage.Maintainer, syncSpec, scrubSpec string, scrubOpts storage.ScrubOptions) error {
+	run := func(kind string, op func(context.Context, func(storage.Progress)) error) func() {
+		return func() {
+			_, err := jm.Start(kind, "schedule", func(ctx context.Context, report func(storage.Progress), log func(string)) error {
+				return op(ctx, func(p storage.Progress) {
+					if p.LogLine != "" {
+						log(p.LogLine)
+					}
+					report(p)
+				})
+			})
+			if err != nil {
+				slog.Warn("scheduled task skipped", "task", kind, "err", err)
+			}
+		}
+	}
+	return schedule.Start(ctx, []schedule.Entry{
+		{Name: "sync", Spec: syncSpec, Run: run("sync", func(ctx context.Context, r func(storage.Progress)) error {
+			return m.Sync(ctx, storage.SyncOptions{}, r)
+		})},
+		{Name: "scrub", Spec: scrubSpec, Run: run("scrub", func(ctx context.Context, r func(storage.Progress)) error {
+			return m.Scrub(ctx, scrubOpts, r)
+		})},
+	})
 }
 
 // loadConfig picks the config file. With a fallback (installed systems) a

@@ -333,6 +333,13 @@ type Planner interface {
      - SnapRAID 자체도 위험한 sync 를 막는다: 디스크의 기존 파일이 전부 사라졌으면 `diff` 가 경고하고 `sync` 는 `--force-empty` 없이는 거부한다. freeRaid 는 이 경고를 문제 목록에 올리고 "보호 중" 표시를 끈다
      - 데이터 디스크가 빠진 상태에서는 `snapraid status`/`diff` 가 실패해 "확인 전"으로 남는다 → 2단계에서 빠진 디스크를 알려 주는 별도 처리 필요
 2. **Job:** sync / scrub 실행·진행률·취소, 하단 상태 바 연동, 자동 sync 보호 장치
+   - **구현됨 (VM 에서 확인):** `internal/jobs`(한 번에 하나, 기록 50개를 `/mnt/user/system/jobs.json` 에), `sysexec.Stream`(줄 단위 출력, 취소 시 SIGINT), cron 스케줄(기본 매일 03:00 sync, 일요일 05:00 scrub 8%), sync 보호장치(SnapRAID 경고·status 경고·삭제 50개 초과 시 거부, 확인 후 `--force-empty`), 변경 API 는 로그인 전까지 localhost 전용(`server.allow_remote_changes` 로 해제)
+   - **VM 에서 배운 것:**
+     - 중단된 sync 의 실제 문구는 "WARNING! The array is NOT fully synced." / "You have a sync in progress at 79%." 이고, 이때 `diff` 는 "변경 없음"이다(중단 시점 목록이 저장됨). status 를 읽지 않으면 "보호 중"으로 오판한다
+     - SIGINT 로 취소하면 SnapRAID 는 상태를 저장하고 끝나며, 다음 sync 가 이어서 완료한다
+     - sync 직후 전원이 끊기면 content 파일 두 개의 크기가 달라지는 경고가 나올 수 있다 → 보호장치가 sync 를 막고 사용자 확인을 받는다
+     - mergerfs(FUSE) 위 파일은 디렉터리 fsync 가 실제 디스크까지 가지 않는다 → 작업 기록 저장 뒤 전역 `sync()`
+     - 빠른 가상 디스크에서는 SnapRAID 가 속도·ETA 를 출력하지 않아, 그 형식은 아직 실물 디스크로 확인하지 못했다
 3. **가져오기:** `import_array` 계획 (포맷 없음 → 위험이 가장 낮은 첫 변경 작업)
 4. **생성:** `create_array` (포맷 포함), 시리얼 확인 UI
 5. **교체:** `replace_disk` + 마법사 UI

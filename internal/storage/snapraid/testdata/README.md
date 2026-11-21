@@ -7,3 +7,6 @@ blank lines dropped, ANSI codes stripped). Used by parse_test.go.
 | status-scrubbed.txt | after `snapraid -p 100 -o 0 scrub` |
 | diff-clean.txt | `snapraid diff` with no changes (exit 0) |
 | diff-changes.txt | add + remove + update + move, plus the "all files rewritten" warning (exit 2) |
+| progress-sync.txt | progress lines of `snapraid sync` ("\r" turned into newlines). The VM disks are fast, so SnapRAID never printed the speed/ETA suffix; that format is covered by synthetic lines in parse_test.go until captured on real disks |
+| status-interrupted.txt | after cancelling a sync at 19% (SIGINT): "WARNING! The array is NOT fully synced." / "You have a sync in progress at 79%." (histogram lines filtered out) |
+| status-content-mismatch.txt | status-synced.txt plus the two warning lines SnapRAID printed after the VM was hard-reset right after a sync (content files of different size) |

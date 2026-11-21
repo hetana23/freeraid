@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/robfig/cron/v3"
 )
 
 // SnapRAIDConfig is the storage.snapraid section — docs/ko/design-snapraid-backend.md §4.
@@ -18,7 +20,28 @@ type SnapRAIDConfig struct {
 	Pool       PoolConfig `yaml:"pool"`
 	Autostart  *bool      `yaml:"autostart"`  // start the array when the daemon starts (default true)
 	Filesystem string     `yaml:"filesystem"` // for newly formatted data disks: xfs | ext4 | btrfs
+	Schedule   Schedule   `yaml:"schedule"`
+	Safety     Safety     `yaml:"safety"`
 }
+
+// Schedule of automatic maintenance (cron syntax, "off" disables).
+type Schedule struct {
+	Sync               string `yaml:"sync"`  // default "0 3 * * *" (daily 03:00)
+	Scrub              string `yaml:"scrub"` // default "0 5 * * 0" (Sundays 05:00)
+	ScrubPercent       int    `yaml:"scrub_percent"`
+	ScrubOlderThanDays int    `yaml:"scrub_older_than_days"`
+}
+
+// Safety limits for automatic and manual syncs.
+type Safety struct {
+	// A sync is refused (until confirmed) when more files than this were
+	// deleted since the last sync: a missing disk or an accidental mass
+	// delete must not be written into parity (design §6.3).
+	MaxDeletedBeforeSync int `yaml:"max_deleted_before_sync"`
+}
+
+// ScheduleOff disables a scheduled task.
+const ScheduleOff = "off"
 
 // DataSlot binds a slot name to a disk.
 type DataSlot struct {
@@ -49,6 +72,21 @@ func (s SnapRAIDConfig) WithDefaults() SnapRAIDConfig {
 	}
 	if s.Filesystem == "" {
 		s.Filesystem = "xfs"
+	}
+	if s.Schedule.Sync == "" {
+		s.Schedule.Sync = "0 3 * * *"
+	}
+	if s.Schedule.Scrub == "" {
+		s.Schedule.Scrub = "0 5 * * 0"
+	}
+	if s.Schedule.ScrubPercent == 0 {
+		s.Schedule.ScrubPercent = 8
+	}
+	if s.Schedule.ScrubOlderThanDays == 0 {
+		s.Schedule.ScrubOlderThanDays = 10
+	}
+	if s.Safety.MaxDeletedBeforeSync == 0 {
+		s.Safety.MaxDeletedBeforeSync = 50
 	}
 	if s.Exclude == nil {
 		s.Exclude = []string{"*.tmp", "/lost+found/", ".Trash-*/"}
@@ -119,6 +157,24 @@ func (s SnapRAIDConfig) Validate() error {
 	}
 	if fs := s.WithDefaults().Filesystem; !slices.Contains(fsTypes, fs) {
 		add("filesystem %q is not one of %s", fs, strings.Join(fsTypes, ", "))
+	}
+	sch := s.WithDefaults().Schedule
+	for name, spec := range map[string]string{"schedule.sync": sch.Sync, "schedule.scrub": sch.Scrub} {
+		if spec == ScheduleOff {
+			continue
+		}
+		if _, err := cron.ParseStandard(spec); err != nil {
+			add("%s %q is not a cron expression (or \"off\"): %v", name, spec, err)
+		}
+	}
+	if sch.ScrubPercent < 1 || sch.ScrubPercent > 100 {
+		add("schedule.scrub_percent must be 1–100, got %d", sch.ScrubPercent)
+	}
+	if sch.ScrubOlderThanDays < 0 {
+		add("schedule.scrub_older_than_days must not be negative")
+	}
+	if s.Safety.MaxDeletedBeforeSync < 0 {
+		add("safety.max_deleted_before_sync must not be negative")
 	}
 	for _, e := range s.Exclude {
 		if e == "" || strings.ContainsAny(e, "\n\r") {

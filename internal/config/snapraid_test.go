@@ -26,6 +26,9 @@ func TestSnapRAIDSectionParsesWithDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := cfg.Storage.SnapRAID.WithDefaults()
+	if s.Schedule.Sync != "0 3 * * *" || s.Schedule.ScrubPercent != 8 || s.Safety.MaxDeletedBeforeSync != 50 {
+		t.Errorf("schedule/safety defaults: %+v %+v", s.Schedule, s.Safety)
+	}
 	if s.Pool.Mount != "/mnt/user" || s.Pool.CreatePolicy != "epmfs" || s.Filesystem != "xfs" || !s.AutostartEnabled() {
 		t.Errorf("defaults not applied: %+v", s)
 	}
@@ -51,6 +54,8 @@ func TestSnapRAIDValidation(t *testing.T) {
 		"bad min free":    {func(s *SnapRAIDConfig) { s.Pool.MinFree = "lots" }, "min_free"},
 		"bad fs":          {func(s *SnapRAIDConfig) { s.Filesystem = "ntfs" }, "filesystem"},
 		"newline exclude": {func(s *SnapRAIDConfig) { s.Exclude = []string{"a\nparity /x"} }, "exclude"},
+		"bad cron":        {func(s *SnapRAIDConfig) { s.Schedule.Sync = "every night" }, "cron expression"},
+		"scrub pct":       {func(s *SnapRAIDConfig) { s.Schedule.ScrubPercent = 120 }, "scrub_percent"},
 	}
 	if err := ok.Validate(); err != nil {
 		t.Fatalf("valid config rejected: %v", err)
@@ -65,6 +70,14 @@ func TestSnapRAIDValidation(t *testing.T) {
 				t.Errorf("err = %v, want it to mention %q", err, c.want)
 			}
 		})
+	}
+}
+
+func TestScheduleOff(t *testing.T) {
+	s := SnapRAIDConfig{Parity: []string{"ata-P"}, Data: []DataSlot{{"disk1", "ata-A"}},
+		Schedule: Schedule{Sync: ScheduleOff, Scrub: ScheduleOff}}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
 	}
 }
 

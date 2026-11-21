@@ -5,13 +5,15 @@
 		useApps,
 		useArray,
 		useDisks,
+		useJobs,
 		useNetwork,
 		useNotifications,
 		useSystem,
 		useVMs
 	} from '#lib/live.svelte.ts';
 	import { api } from '#lib/api.ts';
-	import { ago, bytes, duration, percent, rate } from '#lib/format.ts';
+	import { ago, bytes, duration, jobKindLabel, percent, rate } from '#lib/format.ts';
+	import Button from '#lib/ui/Button.svelte';
 	import { diskWord, statusOf, tempStatus } from '#lib/status.ts';
 	import Card from '#lib/ui/Card.svelte';
 	import UsageBar from '#lib/ui/UsageBar.svelte';
@@ -36,7 +38,38 @@
 	);
 	let cpuTemp = $derived(system.data?.cpuTempC ?? null);
 	let arrayPct = $derived(array.data ? percent(array.data.usedBytes, array.data.sizeBytes) : 0);
-	let parityHealthy = $derived(!!array.data?.protected && !array.data.parityCheck?.errors);
+	let parityHealthy = $derived(!!array.data?.protected && !array.data.snapshot?.errors);
+
+	// Parity maintenance (sync / scrub) runs as background jobs.
+	const jobs = useJobs();
+	let running = $derived((jobs.data ?? []).find((j) => j.state === 'running') ?? null);
+	let lastJob = $derived((jobs.data ?? []).find((j) => j.state !== 'running') ?? null);
+	let canWrite = $derived(!!system.data?.writable);
+	let maintainable = $derived(array.data?.parityMode === 'snapshot' && (array.data?.dataDisks ?? 0) > 0);
+	let jobError = $state('');
+	const jobStateLabel: Record<string, string> = {
+		succeeded: '완료', failed: '실패', cancelled: '취소됨', refused: '거부됨'
+	};
+
+	async function startJob(kind: 'sync' | 'scrub', force = false) {
+		jobError = '';
+		try {
+			await (kind === 'sync' ? api.startSync(force) : api.startScrub());
+			await useJobs.refresh();
+		} catch (e) {
+			jobError = e instanceof Error ? e.message : String(e);
+		}
+	}
+
+	function forceSync() {
+		// Placeholder for the plan/confirm flow (roadmap): make the risk explicit.
+		const ok = confirm(
+			'안전장치가 동기화를 막았습니다.\n\n' +
+				(lastJob?.reasons ?? []).join('\n') +
+				'\n\n그래도 동기화하면 현재 상태가 패리티에 기록되어, 사라진 파일을 패리티로 복구할 수 없게 될 수 있습니다. 계속할까요?'
+		);
+		if (ok) startJob('sync', true);
+	}
 	let snap = $derived(array.data?.snapshot ?? null);
 	// Badge for snapshot parity: never synced and stale/unprotected are different stories.
 	let parityBadge = $derived.by((): { status: 'ok' | 'warn' | 'danger'; label: string } => {
@@ -135,6 +168,38 @@
 				{#each array.data.problems ?? [] as p (p)}
 					<p class="caption problem" role="status">{p}</p>
 				{/each}
+			{/if}
+			{#if maintainable}
+				<div class="maint">
+					<div class="maint__buttons">
+						<Button disabled={!canWrite || !!running} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => startJob('sync')}>동기화</Button>
+						<Button disabled={!canWrite || !!running} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => startJob('scrub')}>검사</Button>
+					</div>
+					{#if running}
+						<span class="caption muted">{jobKindLabel[running.kind] ?? running.kind} 진행 중 — 하단 상태 바 참고</span>
+					{:else if lastJob}
+						<span class="caption muted">
+							마지막 작업: {jobKindLabel[lastJob.kind] ?? lastJob.kind}
+							<StatusBadge status={statusOf(lastJob.state === 'succeeded' ? 'healthy' : lastJob.state === 'refused' ? 'warning' : lastJob.state === 'cancelled' ? 'paused' : 'error')} label={jobStateLabel[lastJob.state] ?? lastJob.state} />
+							{lastJob.endedAt ? ago(lastJob.endedAt) : ''}{lastJob.trigger === 'schedule' ? ' · 예약' : ''}
+						</span>
+					{/if}
+				</div>
+				{#if lastJob && !running && lastJob.state === 'refused'}
+					<div class="refused" role="alert">
+						<p class="caption">안전장치가 {jobKindLabel[lastJob.kind] ?? lastJob.kind}을 막았습니다:</p>
+						<ul>
+							{#each lastJob.reasons ?? [] as r (r)}<li class="caption">{r}</li>{/each}
+						</ul>
+						{#if canWrite && lastJob.kind === 'sync'}
+							<Button variant="danger" onclick={forceSync}>그래도 동기화</Button>
+						{/if}
+					</div>
+				{/if}
+				{#if lastJob && !running && lastJob.state === 'failed' && lastJob.error}
+					<p class="caption problem" role="alert">{lastJob.error}</p>
+				{/if}
+				{#if jobError}<p class="caption problem" role="alert">{jobError}</p>{/if}
 			{/if}
 		{/if}
 		<div class="table">
@@ -350,6 +415,37 @@
 	.problem {
 		color: var(--warn);
 		margin-top: var(--sp-1);
+	}
+
+	.maint {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: var(--sp-2) var(--sp-3);
+		margin-top: var(--sp-3);
+	}
+
+	.maint__buttons {
+		display: flex;
+		gap: var(--sp-2);
+	}
+
+	.maint .caption {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--sp-1);
+	}
+
+	.refused {
+		margin-top: var(--sp-3);
+		padding: var(--sp-3);
+		border: 1px solid var(--warn);
+		border-radius: var(--r-control);
+	}
+
+	.refused ul {
+		margin: var(--sp-1) 0 var(--sp-2);
+		padding-left: var(--sp-4);
 	}
 
 	.usage-cell {

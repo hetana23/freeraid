@@ -32,10 +32,12 @@ type Lister interface {
 // It never partitions, formats or syncs.
 type Backend struct {
 	layout Layout
+	cfg    config.SnapRAIDConfig // with defaults applied
 
 	// Replaceable for tests.
 	lister    Lister
 	run       sysexec.Runner
+	lineRun   sysexec.LineRunner
 	byIDDir   string
 	confPath  string
 	unitDir   string
@@ -64,8 +66,10 @@ type mountInfo struct {
 func New(s config.SnapRAIDConfig) *Backend {
 	return &Backend{
 		layout:    NewLayout(s),
+		cfg:       s.WithDefaults(),
 		lister:    discovery.New(),
 		run:       sysexec.Run,
+		lineRun:   sysexec.Stream,
 		byIDDir:   "/dev/disk/by-id",
 		confPath:  ConfPath,
 		unitDir:   UnitDir,
@@ -176,9 +180,17 @@ func (b *Backend) start(ctx context.Context) error {
 	if err := b.systemctl(ctx, append([]string{"start"}, units...)...); err != nil {
 		return err
 	}
+	// System data (job history, logs) lives on the array, not the boot USB
+	// (design-os-image.md §4).
+	if err := os.MkdirAll(b.SystemDir(), 0o755); err != nil {
+		slog.Warn("create system directory", "dir", b.SystemDir(), "err", err)
+	}
 	slog.Info("array started", "disks", len(present), "of", len(b.members()), "pool", b.layout.Pool.Mount)
 	return nil
 }
+
+// SystemDir is where freeRaid keeps its own data on the array.
+func (b *Backend) SystemDir() string { return filepath.Join(b.root+b.layout.Pool.Mount, "system") }
 
 func (b *Backend) systemctl(ctx context.Context, args ...string) error {
 	r, err := b.run(ctx, "systemctl", args...)
@@ -354,8 +366,11 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 		snap.Added, snap.Removed, snap.Updated, snap.Moved = ch.Added, ch.Removed, ch.Updated, ch.Moved
 		snap.NeverScrubbedPct, snap.OldestScrubDays = st.NeverScrubbedPct, st.OldestScrubDays
 		snap.Errors, snap.SyncInProgress = st.Errors, st.SyncInProgress
-		snap.Warnings = ch.Warnings
-		problems = append(problems, ch.Warnings...)
+		snap.Warnings = append(slices.Clone(st.Warnings), ch.Warnings...)
+		problems = append(problems, snap.Warnings...)
+		if st.SyncInProgress {
+			problems = append(problems, fmt.Sprintf("패리티 동기화가 %d%%에서 중단됨 — 동기화를 다시 실행해야 보호됩니다", st.SyncProgressPct))
+		}
 	}
 	s.Snapshot = snap
 	// Snapshot parity protects only what the last sync captured, so
