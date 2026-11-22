@@ -47,7 +47,8 @@
 	let lastJob = $derived((jobs.data ?? []).find((j) => j.state !== 'running') ?? null);
 	let canWrite = $derived(!!system.data?.writable);
 	let configuredArray = $derived((array.data?.dataDisks ?? 0) > 0);
-	let maintainable = $derived(array.data?.parityMode === 'snapshot' && configuredArray);
+	let rebuildPending = $derived(array.data?.rebuildPending ?? []);
+	let maintainable = $derived(array.data?.parityMode === 'snapshot' && configuredArray && rebuildPending.length === 0);
 	let noParity = $derived(array.data?.parityMode === 'none' && configuredArray);
 	let jobError = $state('');
 	const jobStateLabel: Record<string, string> = {
@@ -186,6 +187,9 @@
 						{#if maintainable}
 						<Button disabled={!canWrite || !!running || array.data?.state === 'stopped'} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => startJob('sync')}>동기화</Button>
 						<Button disabled={!canWrite || !!running || array.data?.state === 'stopped'} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => startJob('scrub')}>검사</Button>
+						{/if}
+						{#if rebuildPending.length > 0 && !running}
+						<Button disabled={!canWrite} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => (planOp = 'rebuild')}>복구 다시 시작…</Button>
 						{/if}
 						<Button disabled={!canWrite || !!running} onclick={() => (planOp = array.data?.state === 'stopped' ? 'start' : 'stop')}>
 							{array.data?.state === 'stopped' ? '어레이 시작…' : '어레이 정지…'}

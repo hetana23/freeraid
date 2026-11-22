@@ -2,6 +2,7 @@
 	import { useArray, useDisks, useSystem } from '#lib/live.svelte.ts';
 	import ArraySetupCard from '#lib/components/ArraySetupCard.svelte';
 	import AddDiskCard from '#lib/components/AddDiskCard.svelte';
+	import ReplaceDiskCard from '#lib/components/ReplaceDiskCard.svelte';
 	import { bytes, percent, roleLabel } from '#lib/format.ts';
 	import { diskWord, statusOf, tempStatus } from '#lib/status.ts';
 	import Card from '#lib/ui/Card.svelte';
@@ -14,7 +15,8 @@
 	const system = useSystem();
 	// No array yet (read-only "host" backend): offer the import.
 	let canImport = $derived(!!array.data && array.data.dataDisks === 0 && system.data?.backend === 'host');
-	let canAdd = $derived(!!array.data && array.data.dataDisks > 0 && system.data?.backend === 'snapraid');
+	let canAdd = $derived(!!array.data && array.data.dataDisks > 0 && system.data?.backend === 'snapraid' && !(array.data.rebuildPending ?? []).length);
+	let needsReplace = $derived(system.data?.backend === 'snapraid' && (disks.data ?? []).some((d) => d.state === 'missing' && d.role !== 'unassigned'));
 
 	const kind = (d: { transport: string; rotational: boolean }) =>
 		d.transport === 'nvme' ? 'NVMe' : d.rotational ? 'HDD' : 'SSD';
@@ -28,6 +30,9 @@
 
 {#if canImport && disks.data}
 	<div class="import"><ArraySetupCard disks={disks.data} writable={!!system.data?.writable} /></div>
+{/if}
+{#if needsReplace && disks.data}
+	<div class="import"><ReplaceDiskCard disks={disks.data} writable={!!system.data?.writable} protected={(array.data?.parityDisks ?? 0) > 0} /></div>
 {/if}
 {#if canAdd && disks.data}
 	<div class="import"><AddDiskCard disks={disks.data} writable={!!system.data?.writable} protected={(array.data?.parityDisks ?? 0) > 0} /></div>

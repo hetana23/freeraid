@@ -46,6 +46,7 @@ export interface ArrayStatus {
 	snapshot: SnapshotInfo | null; // snapshot parity (SnapRAID)
 	stoppedByUser: boolean;
 	problems: string[] | null;
+	rebuildPending?: string[]; // replaced slots still to be rebuilt from parity
 }
 
 export interface SnapshotInfo {

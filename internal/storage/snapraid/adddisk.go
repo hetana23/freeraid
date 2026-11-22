@@ -55,6 +55,9 @@ func (b *Backend) checkAddDisk(ctx context.Context, ap AddDiskParams) (addition,
 	if !b.layoutOpt.Writable {
 		return addition{}, &storage.RefusedError{Reason: arrayconf.NotWritable}
 	}
+	if r := b.RebuildPending(); len(r) > 0 {
+		return refuse("%s 복구가 끝난 뒤에 추가하세요", strings.Join(r, ", "))
+	}
 	if ap.Role != "parity" && ap.Role != "data" {
 		return refuse("role must be parity or data")
 	}

@@ -102,6 +102,8 @@ type ArrayStatus struct {
 	// Problems are human-readable reasons the array is not fully healthy
 	// (missing disks, refusal to start, SnapRAID warnings).
 	Problems []string `json:"problems"`
+	// RebuildPending lists replaced slots still to be rebuilt from parity.
+	RebuildPending []string `json:"rebuildPending,omitempty"`
 }
 
 // SnapshotInfo is the state of snapshot parity — design-snapraid-backend.md §5.

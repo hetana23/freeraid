@@ -120,6 +120,17 @@ func run() error {
 		if err := startSchedules(ctx, jobManager, b, syncSpec, scrubSpec, scrubDefaults); err != nil {
 			return err
 		}
+		if cfg.Storage.SnapRAID.AutostartEnabled() {
+			// Mounting can take a while (device timeouts for missing disks);
+			// the API serves meanwhile and reports the array as stopped.
+			go func() {
+				if err := b.Start(ctx); err != nil {
+					slog.Error("array did not start", "err", err)
+					return
+				}
+				resumeRebuild(jobManager, b)
+			}()
+		}
 	}
 
 	var sys sysinfo.Provider = sysinfo.Mock{}
@@ -200,6 +211,32 @@ func startSchedules(ctx context.Context, jm *jobs.Manager, m storage.Maintainer,
 	})
 }
 
+// resumeRebuild continues a disk replacement: after the replace plan
+// restarted the daemon (or after any reboot during a rebuild) the slots
+// still marked for rebuild are restored from parity as a job.
+func resumeRebuild(jm *jobs.Manager, b *snapraid.Backend) {
+	pending := b.RebuildPending()
+	if len(pending) == 0 {
+		return
+	}
+	if err := b.RebuildReady(); err != nil {
+		slog.Warn("disk rebuild pending but not possible now", "slots", pending, "err", err)
+		return
+	}
+	slog.Info("resuming disk rebuild", "slots", pending)
+	_, err := jm.Start(snapraid.OpRebuild, "auto", func(ctx context.Context, report func(storage.Progress), log func(string)) error {
+		return b.Rebuild(ctx, func(p storage.Progress) {
+			if p.LogLine != "" {
+				log(p.LogLine)
+			}
+			report(p)
+		})
+	})
+	if err != nil {
+		slog.Warn("rebuild not started", "err", err)
+	}
+}
+
 // loadConfig picks the config file. With a fallback (installed systems) a
 // broken or missing boot-USB config never stops the daemon: it runs on the
 // backup or built-in config and reports why through the API.
@@ -235,16 +272,7 @@ func newBackend(ctx context.Context, sc config.StorageConfig) (storage.Backend, 
 		// Real disks, read-only, no array. SMART is cached for 30 s.
 		return host.New(30 * time.Second), nil
 	case "snapraid":
-		b := snapraid.New(*sc.SnapRAID)
-		if sc.SnapRAID.AutostartEnabled() {
-			// Mounting can take a while (device timeouts for missing disks);
-			// the API serves meanwhile and reports the array as stopped.
-			go func() {
-				if err := b.Start(ctx); err != nil {
-					slog.Error("array did not start", "err", err)
-				}
-			}()
-		}
+		b := snapraid.New(*sc.SnapRAID) // started in run(), after the job manager exists
 		go b.RefreshLoop(ctx)
 		return b, nil
 	case "nonraid":

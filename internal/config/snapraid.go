@@ -22,6 +22,10 @@ type SnapRAIDConfig struct {
 	Filesystem string     `yaml:"filesystem"` // for newly formatted data disks: xfs | ext4 | btrfs
 	Schedule   Schedule   `yaml:"schedule"`
 	Safety     Safety     `yaml:"safety"`
+	// Rebuild lists slots (disk2, parity1) whose disk was replaced and still
+	// has to be rebuilt from parity. Kept on the boot USB so an interrupted
+	// rebuild resumes after a restart or reboot; cleared once it succeeds.
+	Rebuild []string `yaml:"rebuild,omitempty"`
 }
 
 // Schedule of automatic maintenance (cron syntax, "off" disables).
@@ -148,6 +152,24 @@ func (s SnapRAIDConfig) Validate() error {
 		}
 		seenSlot[d.Slot] = true
 		checkID(d.ID, d.Slot)
+	}
+
+	seenRebuild := map[string]bool{}
+	for _, r := range s.Rebuild {
+		isParity := false
+		for i := range s.Parity {
+			isParity = isParity || r == fmt.Sprintf("parity%d", i+1)
+		}
+		switch {
+		case !seenSlot[r] && !isParity:
+			add("rebuild: %q is not a slot of this array", r)
+		case seenRebuild[r]:
+			add("rebuild: %s is listed twice", r)
+		}
+		seenRebuild[r] = true
+	}
+	if len(s.Rebuild) > 0 && len(s.Parity) == 0 {
+		add("rebuild needs a parity disk")
 	}
 
 	p := s.WithDefaults().Pool

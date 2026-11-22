@@ -24,14 +24,17 @@ func eqStatus(t *testing.T, got, want Status) {
 	}
 }
 
-var syncedFiles = map[string]int{"disk1": 3, "disk2": 2, "disk3": 1}
+var (
+	syncedFiles = map[string]int{"disk1": 3, "disk2": 2, "disk3": 1}
+	syncedUsed  = map[string]uint64{"disk1": 0, "disk2": 0, "disk3": 0}
+)
 
 func TestParseStatusAfterFirstSync(t *testing.T) {
-	eqStatus(t, ParseStatus(sample(t, "status-synced.txt")), Status{Files: 6, NeverScrubbedPct: 100, DiskFiles: syncedFiles})
+	eqStatus(t, ParseStatus(sample(t, "status-synced.txt")), Status{Files: 6, NeverScrubbedPct: 100, DiskFiles: syncedFiles, DiskUsedGB: syncedUsed})
 }
 
 func TestParseStatusAfterScrub(t *testing.T) {
-	eqStatus(t, ParseStatus(sample(t, "status-scrubbed.txt")), Status{Files: 6, NeverScrubbedPct: 0, DiskFiles: syncedFiles})
+	eqStatus(t, ParseStatus(sample(t, "status-scrubbed.txt")), Status{Files: 6, NeverScrubbedPct: 0, DiskFiles: syncedFiles, DiskUsedGB: syncedUsed})
 }
 
 // Real output with disk3 removed: status still works and still knows disk3.
@@ -46,7 +49,8 @@ func TestParseStatusMissingDisk(t *testing.T) {
 func TestParseStatusInterruptedSync(t *testing.T) {
 	eqStatus(t, ParseStatus(sample(t, "status-interrupted.txt")),
 		Status{Files: 11, SyncInProgress: true, SyncProgressPct: 79, NeverScrubbedPct: 72,
-			DiskFiles: map[string]int{"disk1": 6, "disk2": 4, "disk3": 1}})
+			DiskFiles:  map[string]int{"disk1": 6, "disk2": 4, "disk3": 1},
+			DiskUsedGB: map[string]uint64{"disk1": 4, "disk2": 6, "disk3": 0}})
 }
 
 // Real warning after a hard reset right after a sync.
@@ -72,7 +76,7 @@ func TestParseStatusTrouble(t *testing.T) {
 	out = strings.Replace(out, "100% of the array is not scrubbed.", "37% of the array is not scrubbed.", 1)
 	s := ParseStatus(out)
 	eqStatus(t, s, Status{Files: 6, SyncInProgress: true, SyncProgressPct: 41, NeverScrubbedPct: 37,
-		OldestScrubDays: 41, NewestScrubDays: 2, Errors: 3, RehashNeeded: true, DiskFiles: syncedFiles})
+		OldestScrubDays: 41, NewestScrubDays: 2, Errors: 3, RehashNeeded: true, DiskFiles: syncedFiles, DiskUsedGB: syncedUsed})
 }
 
 func TestParseDiffClean(t *testing.T) {
@@ -145,5 +149,14 @@ func TestMissingContentCopyStaysAWarning(t *testing.T) {
 	st := ParseStatus(out)
 	if st.Fresh || len(st.Warnings) != 1 || !strings.Contains(st.Warnings[0], "not found") {
 		t.Errorf("status = %+v", st)
+	}
+}
+
+// Real diff warning after replacing disk2 (VM): informational, must not
+// block the sync that follows a rebuild.
+func TestUUIDChangeIsNotAWarning(t *testing.T) {
+	out := "WARNING! UUID is changed for disks: 'disk2'. Inodes are not used to detect move operations.\n" + sample(t, "diff-clean.txt")
+	if c := ParseDiff(out); len(c.Warnings) != 0 {
+		t.Errorf("warnings = %q", c.Warnings)
 	}
 }

@@ -62,6 +62,7 @@ type Backend struct {
 	changesNA string // why changes is nil although status was read
 	checkedAt time.Time
 	refreshMu sync.Mutex // one snapraid status/diff run at a time
+	rebuild   []string   // slots still to be rebuilt from parity (config rebuild:)
 }
 
 type mountInfo struct {
@@ -84,6 +85,7 @@ func New(s config.SnapRAIDConfig) *Backend {
 		now:       time.Now,
 		discTTL:   30 * time.Second,
 		statusTTL: 24 * time.Hour,
+		rebuild:   slices.Clone(s.Rebuild),
 	}
 }
 
@@ -153,12 +155,14 @@ func (b *Backend) start(ctx context.Context) error {
 
 	var presentData []Disk
 	for _, d := range present {
-		if strings.HasPrefix(d.Name, "disk") {
+		// A data disk being rebuilt stays out of the pool: half-restored
+		// files must not be served, nor new files put next to them.
+		if strings.HasPrefix(d.Name, "disk") && !b.rebuilding(d.Name) {
 			presentData = append(presentData, d)
 		}
 	}
 	if len(presentData) == 0 {
-		return errors.New("no data disk is present")
+		return errors.New("no data disk is present (or every one is waiting for a rebuild)")
 	}
 
 	var files []File
@@ -440,13 +444,17 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 	if p := b.poolFullProblem(disks, mounts); p != "" {
 		problems = append(problems, p)
 	}
+	rebuild := b.RebuildPending()
+	for _, r := range rebuild {
+		problems = append(problems, fmt.Sprintf("%s 디스크를 교체함 — 패리티로 복구가 끝나야 다시 보호됩니다 (복구 작업이 멈췄다면 '복구 다시 시작')", r))
+	}
 	_, poolUp := mounts[b.layout.Pool.Mount]
 
 	state := storage.ArrayStarted
 	switch {
 	case !poolUp:
 		state = storage.ArrayStopped
-	case missing > 0 || unmountedData > 0:
+	case missing > 0 || unmountedData > 0 || len(rebuild) > 0:
 		state = storage.ArrayDegraded
 	}
 
@@ -491,6 +499,7 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 	// would overwrite the parity needed to recover them). Files changed since
 	// the last sync are reported separately (PendingChanges), not here, or
 	// the array would almost never count as protected between nightly syncs.
+	s.RebuildPending = rebuild
 	s.Protected = s.Protected && state == storage.ArrayStarted && snap.LastSync != nil &&
 		snap.Errors == 0 && !snap.SyncInProgress && len(snap.Warnings) == 0
 	s.Problems = problems

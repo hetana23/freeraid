@@ -70,6 +70,10 @@ func (b *Backend) PlanOp(ctx context.Context, op string, params json.RawMessage)
 		p, err = b.planForceSync(ctx)
 	case OpAddDisk:
 		p, err = b.planAddDisk(ctx, params)
+	case OpReplace:
+		p, err = b.planReplace(ctx, params)
+	case OpRebuild:
+		p, err = b.planRebuild()
 	default:
 		return storage.Plan{}, fmt.Errorf("%w: %s", storage.ErrUnknownOp, op)
 	}
@@ -166,6 +170,10 @@ func (b *Backend) ApplyOp(ctx context.Context, p storage.Plan, report func(stora
 		return b.Sync(ctx, storage.SyncOptions{Force: true}, report)
 	case OpAddDisk:
 		return b.applyAddDisk(ctx, p, report)
+	case OpReplace:
+		return b.applyReplace(ctx, p, report)
+	case OpRebuild:
+		return b.Rebuild(ctx, report)
 	default:
 		return fmt.Errorf("%w: %s", storage.ErrUnknownOp, p.Op)
 	}

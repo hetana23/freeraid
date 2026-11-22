@@ -27,7 +27,9 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] Import existing disks without formatting: checks, safe config save, restart into the snapraid backend (VM)
 - [x] Create a new array: by-id wipefs/sgdisk/mkfs, re-check right before erasing, erase acknowledgement, restart into snapraid (VM)
 - [ ] Hide SnapRAID's `.snapraid.content.lock` from the pool root (cosmetic)
-- [ ] Disk replacement wizard (`fix -d`, `check`, sync)
+- [x] Disk replacement: replace plan (format, rebind slot, rebuild mark on the USB), automatic rebuild job (`fix -d`, `check -d`), resumes after restart; disk stays out of the pool and sync is refused until done (VM: 300 MB + 50 files restored byte-identical, then sync)
+- [x] Keep freeRaid's `system/` directory out of parity (its rewrites broke recovery of another disk's file in the VM)
+- [ ] Upgrade a healthy disk to a bigger one (copy instead of rebuild from parity)
 - [x] Add data/parity disk: checks (size vs parity, not mounted, not a member), format, save, restart; pool remounts with the new disk (VM)
 - [x] Start with a single data disk (unprotected), add parity later; content copy on the parity disk when data disks are too few (VM)
 - [x] Report when the pool cannot take new files (every data disk below `min_free`; default lowered from 50G to 4G after the VM run)
@@ -40,7 +42,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] Settings on the boot USB with `.bak`/built-in fallback, persistent SSH host keys, stable DHCP (VM)
 - [ ] Boot ordering: array → Docker → VMs
 - [ ] A/B updates with boot counting and rollback UI
-- [ ] Security update pipeline (daily CI rebuild, signing, update check) — decide Q7/Q8
+- [ ] Security update pipeline (daily CI rebuild, signing, update check, staged A/B image); non-kernel fixes applied live without reboot, kexec fast reboot for kernel fixes — Q7 decided, Q8 open
 - [x] Safe config writes (temp → fsync → .bak → replace), used by the import
 - [ ] Detect a removed boot USB at runtime
 - [ ] Reproducible builds (pinned snapshot, SOURCE_DATE_EPOCH, CI double build)

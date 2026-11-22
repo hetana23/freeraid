@@ -250,6 +250,17 @@ type Job struct {
 3. 사용자가 새 디스크 꽂음 → 교체 마법사 → `replace_disk` 계획 (새 디스크 삭제 확인)
 4. Job: 포맷 → 마운트 → `snapraid fix -d disk2` → `snapraid check -d disk2` → sync
 
+> **구현됨 (VM 에서 확인):** 두 부분으로 나눈다.
+> - `replace` 계획 (`{"slot", "id", "filesystem"}`): 새 디스크 포맷 → 설정에서 슬롯의 ID 교체 + `rebuild: [disk2]` 표시 → 저장 → 재시작. 거부 조건: 패리티 없음, 예전 디스크가 아직 연결됨(복사 방식 업그레이드는 나중에), 없거나 복구 중인 디스크 수 > 패리티 수, 새 디스크가 시스템·마운트됨·멤버, 데이터면 패리티보다 큼 또는 SnapRAID 기록상 사용량(+1 GB)보다 작음, 패리티면 가장 큰 데이터보다 작음.
+> - 복구 Job (`rebuild`): 재시작 후 어레이가 올라오면 **자동으로** 시작. `snapraid fix -d <이름>` (패리티는 SnapRAID 이름 `parity`, `2-parity` …) → 데이터면 `check -d` → 표시 해제(USB 저장) → 풀에 다시 연결. 실패·취소·전원 차단이면 표시가 USB 에 남아 다음 시작 때 이어서 실행 (fix 는 이미 맞는 파일을 건너뜀). 대시보드에 "복구 다시 시작" 버튼.
+> - 복구가 끝날 때까지: 데이터 디스크는 **풀에서 뺌** (반쯤 복구된 파일을 보여주거나 새 파일이 섞이지 않게), 동기화·검사는 **강제 동기화까지 거부** (빈 디스크를 패리티에 써서 복구 수단을 잃는 사고 방지), 디스크 추가 거부.
+> - **VM 에서 배운 것:**
+>   - 첫 시도에서 300 MB 파일 하나가 "unrecoverable" 이었다. 원인은 freeRaid 자신의 `system/jobs.json`: 다른 디스크에 있고 sync Job 이 끝날 때 다시 쓰여, 같은 패리티 블록을 쓰는 disk2 파일을 되살릴 수 없게 됐다 → `snapraid.conf` 에 항상 `exclude /system/` (SnapRAID 패리티는 파일 단위라 제외한 파일은 패리티에 영향 없음). 같은 이유로 **동기화 이후에 바뀐 파일은 다른 디스크의 복구도 망칠 수 있다** — 사용자 안내에 넣을 것
+>   - fix 는 일부 파일을 되살리지 못하면 exit 1 ("unrecoverable 파일" 줄). 다시 해도 같으므로 표시를 지우고 마무리하며, 잃은 파일 목록을 Job 오류로 보여준다
+>   - 교체 후 diff/status 가 "UUID is changed for disks: 'disk2'" 를 `WARNING!` 으로 낸다 → 안내일 뿐이므로 보호장치에서 제외 (안 그러면 복구 뒤 sync 가 막힘)
+>   - fix 는 파일 시각(mtime)까지 되살린다. 복구 직후 diff 에 변경 39개가 보였고 이어진 sync 로 정리됨
+>   - 디스크가 빠진 채 재부팅하면 복구 Job 을 시작하지 않고 대기 (모든 디스크가 있어야 함)
+
 ### 7.3 부팅 시 시작
 전체 부팅 순서는 [design-os-image.md §3](design-os-image.md) 참고. 어레이 부분은 다음과 같다.
 
@@ -349,7 +360,7 @@ type Planner interface {
 4. **생성:** `create_array` (포맷 포함), 삭제 확인 UI
    - **구현됨 (VM 에서 확인):** op 이름 `create`(`host` 백엔드). 계획에서 시스템·마운트·크기를 검사하고 선택한 디스크 전부를 `Destroys` 로 표시, 실행 직전 디스크를 다시 검사해 하나라도 걸리면 아무것도 건드리지 않고 중단. 명령은 by-id 경로로 `wipefs --all` → `sgdisk --zap-all` → GPT 파티션 1개(이름 FR-…) → `udevadm settle` → 패리티 `mkfs.ext4 -m 0 -T largefile4`, 데이터 `mkfs.xfs`(또는 ext4/btrfs). 이후 설정 저장 → 재시작
    - **VM 에서 배운 것:** 새 어레이에서는 SnapRAID 가 "Content file … not found … No content file found. Assuming empty." 와 "Free space info will be valid after the first sync." 를 `WARNING!` 으로 낸다 → 처음에 보호장치가 첫 sync 를 막았다. content 파일이 하나도 없을 때만 정상으로 보고, 일부만 없으면 계속 경고하도록 구분
-5. **교체:** `replace_disk` + 마법사 UI
+5. **교체:** `replace_disk` + 마법사 UI — 구현 (§7.2)
 6. **추가:** `add_data_disk`, `add_parity_disk`
    - **구현됨 (VM 에서 확인):** op 이름 `add-disk` (`{"id", "role": "parity|data", "filesystem"}`). 검사: 디스크 존재·시스템 아님·마운트 안 됨·이미 멤버 아님, 패리티는 가장 큰 데이터 디스크 이상, 데이터는 가장 작은 패리티 이하. 다음 빈 슬롯(parityN/diskN)에 포맷 → 설정 저장 → 재시작. 디스크 1개(패리티 없음)로 시작한 어레이도 이 방법으로 패리티를 추가한다
    - **패리티 없는 어레이:** 패리티 0개 허용. snapraid.conf 를 만들지 않고 SnapRAID 명령·예약 작업도 실행하지 않으며, 화면에 "보호되지 않음" 표시

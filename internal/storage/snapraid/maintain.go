@@ -24,6 +24,10 @@ func (b *Backend) ready() error {
 	if !b.Protected() {
 		return errors.New("패리티 디스크가 없어 동기화·검사를 할 수 없습니다 — 먼저 패리티 디스크를 추가하세요")
 	}
+	if r := b.RebuildPending(); len(r) > 0 {
+		// Syncing now would write the half-restored disk into parity.
+		return fmt.Errorf("%s 복구가 끝나기 전에는 동기화·검사를 할 수 없습니다", strings.Join(r, ", "))
+	}
 	mounts, err := b.mounts()
 	if err != nil {
 		return err

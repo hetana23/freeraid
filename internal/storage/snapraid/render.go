@@ -15,6 +15,9 @@ import (
 // the RAM-booted OS: units are regenerated from freeraid.yaml on every boot.
 const UnitDir = "/run/systemd/system"
 
+// SystemExclude keeps the pool's system directory (SystemDir) out of parity.
+const SystemExclude = "/system/"
+
 // ConfPath is the generated SnapRAID configuration.
 const ConfPath = "/etc/snapraid.conf"
 
@@ -97,6 +100,13 @@ func (l Layout) SnapRAIDConf() File {
 	}
 	for _, e := range l.Exclude {
 		fmt.Fprintf(&b, "exclude %s\n", e)
+	}
+	// freeRaid's own data (job history, logs) changes after every sync. In
+	// parity it would make the blocks it shares with files on other disks
+	// unrecoverable — seen in the VM: a rebuild lost a 300 MB file because
+	// jobs.json on another disk was rewritten when the sync job finished.
+	if !slices.Contains(l.Exclude, SystemExclude) {
+		fmt.Fprintf(&b, "exclude %s\n", SystemExclude)
 	}
 	return File{Path: ConfPath, Content: b.String()}
 }

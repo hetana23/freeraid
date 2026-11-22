@@ -25,6 +25,9 @@ type Status struct {
 	// It stays available while a disk is missing: it is what a rebuild of
 	// that disk would bring back.
 	DiskFiles map[string]int
+	// DiskUsedGB is the space each data disk's files take, in GB (SnapRAID
+	// rounds down): a replacement disk must hold at least this much.
+	DiskUsedGB map[string]uint64
 }
 
 var (
@@ -33,7 +36,7 @@ var (
 	reErrors      = regexp.MustCompile(`(?i)there (?:are|is) (\d+) errors?`)
 	reTotalRow    = regexp.MustCompile(`^\s*(\d+)\s+\d+\s+\d+\s+[-\d.]+\s+\d+\s+\d+\s+\d+%\s*$`)
 	// Per-disk row of the status table: "       1       0       0    -4.4       0       3   3% disk3"
-	reDiskRow = regexp.MustCompile(`^\s*(\d+)\s+\d+\s+\d+\s+[-\d.]+\s+\d+\s+\d+\s+\d+%\s+(\S+)\s*$`)
+	reDiskRow = regexp.MustCompile(`^\s*(\d+)\s+\d+\s+\d+\s+[-\d.]+\s+(\d+)\s+\d+\s+\d+%\s+(\S+)\s*$`)
 	// "You have a sync in progress at 79%." (captured after cancelling a sync)
 	reSyncAt = regexp.MustCompile(`sync in progress at (\d+)%`)
 )
@@ -72,9 +75,10 @@ func ParseStatus(out string) Status {
 		case !afterSeparator && reDiskRow.MatchString(line):
 			m := reDiskRow.FindStringSubmatch(line)
 			if s.DiskFiles == nil {
-				s.DiskFiles = map[string]int{}
+				s.DiskFiles, s.DiskUsedGB = map[string]int{}, map[string]uint64{}
 			}
-			s.DiskFiles[m[2]], _ = strconv.Atoi(m[1])
+			s.DiskFiles[m[3]], _ = strconv.Atoi(m[1])
+			s.DiskUsedGB[m[3]], _ = strconv.ParseUint(m[2], 10, 64)
 		case reScrubAge.MatchString(t):
 			m := reScrubAge.FindStringSubmatch(t)
 			s.OldestScrubDays, _ = strconv.Atoi(m[1])
@@ -110,6 +114,12 @@ func cleanWarnings(ws []string, out string) ([]string, bool) {
 	for _, w := range ws {
 		switch {
 		case strings.HasPrefix(w, "Free space info will be valid after the first sync"):
+		// After a disk replacement (seen in the VM): "UUID is changed for
+		// disks: 'disk2'. Inodes are not used to detect move operations."
+		// Informational only; it would otherwise block the sync that follows
+		// every rebuild. A swapped disk with vanished files still raises
+		// SnapRAID's "all the files ... are now missing" warning.
+		case strings.HasPrefix(w, "UUID is changed for disks"):
 		case fresh && strings.HasPrefix(w, "Content file") && strings.Contains(w, "not found"):
 		default:
 			kept = append(kept, w)

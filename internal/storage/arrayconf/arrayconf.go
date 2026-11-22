@@ -25,13 +25,22 @@ type Options struct {
 // NotWritable is the refusal shown when the boot USB cannot be written.
 const NotWritable = "부팅 USB의 설정을 쓸 수 없어 변경을 저장할 수 없습니다 (내장 설정으로 동작 중)"
 
-// Commit saves sc as the array layout and schedules the restart.
-func (o Options) Commit(sc config.SnapRAIDConfig, report func(storage.Progress)) error {
+// Save writes sc as the array layout without restarting (for changes the
+// running backend applies itself, e.g. clearing a finished rebuild).
+func (o Options) Save(sc config.SnapRAIDConfig, report func(storage.Progress)) error {
 	cfg := o.Base
 	cfg.Storage = config.StorageConfig{Backend: "snapraid", SnapRAID: &sc}
 	report(storage.Progress{Indefinite: true, Message: "부팅 USB에 설정 저장", LogLine: "save " + o.ConfigPath})
 	if err := config.Save(o.ConfigPath, cfg); err != nil {
 		return fmt.Errorf("save config: %w", err)
+	}
+	return nil
+}
+
+// Commit saves sc as the array layout and schedules the restart.
+func (o Options) Commit(sc config.SnapRAIDConfig, report func(storage.Progress)) error {
+	if err := o.Save(sc, report); err != nil {
+		return err
 	}
 	report(storage.Progress{Indefinite: true, Message: "freeraidd 재시작 예약", LogLine: "restart into the new array layout"})
 	if o.Restart != nil {

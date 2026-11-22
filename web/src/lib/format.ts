@@ -28,7 +28,12 @@ export const jobKindLabel: Record<string, string> = {
 	'force-sync': '강제 패리티 동기화',
 	scrub: '패리티 검사',
 	stop: '어레이 정지',
-	start: '어레이 시작'
+	start: '어레이 시작',
+	import: '어레이 가져오기',
+	create: '어레이 만들기',
+	'add-disk': '디스크 추가',
+	replace: '디스크 교체',
+	rebuild: '디스크 복구'
 };
 
 export function percent(used: number, total: number): number {
