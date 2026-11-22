@@ -63,6 +63,11 @@ type Backend struct {
 	checkedAt time.Time
 	refreshMu sync.Mutex // one snapraid status/diff run at a time
 	rebuild   []string   // slots still to be rebuilt from parity (config rebuild:)
+
+	// Hooks for services that use the pool (SMB shares): started after the
+	// array is up, stopped before it is unmounted.
+	AfterStart func(ctx context.Context)
+	BeforeStop func(ctx context.Context) error
 }
 
 type mountInfo struct {
@@ -117,6 +122,9 @@ func (b *Backend) Start(ctx context.Context) error {
 	b.mu.Unlock()
 	if err != nil {
 		return err
+	}
+	if b.AfterStart != nil {
+		b.AfterStart(ctx)
 	}
 	go func() {
 		if err := b.Refresh(context.WithoutCancel(ctx)); err != nil {
@@ -264,6 +272,9 @@ func (b *Backend) Protected() bool { return len(b.layout.Parity) > 0 }
 
 // SystemDir is where freeRaid keeps its own data on the array.
 func (b *Backend) SystemDir() string { return filepath.Join(b.root+b.layout.Pool.Mount, "system") }
+
+// PoolMount is where the mergerfs pool is mounted (/mnt/user).
+func (b *Backend) PoolMount() string { return b.layout.Pool.Mount }
 
 func (b *Backend) systemctl(ctx context.Context, args ...string) error {
 	r, err := b.run(ctx, "systemctl", args...)

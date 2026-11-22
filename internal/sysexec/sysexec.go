@@ -33,6 +33,11 @@ var allowed = map[string]bool{
 	"pvs":      true,
 	"lvs":      true,
 	"vgchange": true,
+	// SMB shares: accounts for share users (no login shell) and their
+	// Samba passwords (given on stdin only, see RunInput).
+	"useradd":   true,
+	"userdel":   true,
+	"smbpasswd": true,
 }
 
 // Result is a finished command.
@@ -51,12 +56,21 @@ var ErrNotAllowed = errors.New("command not allowed")
 // (SnapRAID uses exit codes to report findings); err is set only when the
 // command could not run or was cancelled.
 func Run(ctx context.Context, name string, args ...string) (Result, error) {
+	return RunInput(ctx, nil, name, args...)
+}
+
+// RunInput is Run with data on stdin — for secrets (passwords) that must
+// never appear on a command line or in a log.
+func RunInput(ctx context.Context, input []byte, name string, args ...string) (Result, error) {
 	if !allowed[name] {
 		return Result{}, fmt.Errorf("%w: %s", ErrNotAllowed, name)
 	}
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout, cmd.Stderr = &out, &out
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
 	err := cmd.Run()
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && ctx.Err() == nil {

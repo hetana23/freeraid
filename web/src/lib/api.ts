@@ -100,6 +100,8 @@ export interface Notification {
 	time: string; // RFC 3339
 }
 
+export type ShareAccess = 'private' | 'public-read' | 'public';
+
 export interface Share {
 	name: string;
 	comment: string;
@@ -107,6 +109,26 @@ export interface Share {
 	smb: boolean;
 	nfs: boolean;
 	useCache: boolean;
+	// Real shares (snapraid backend); absent in the mock inventory.
+	access?: ShareAccess;
+	users?: string[];
+	readUsers?: string[];
+	path?: string;
+	exists?: boolean;
+}
+
+export interface ShareInput {
+	name: string;
+	comment: string;
+	access: ShareAccess;
+	users: string[];
+	readUsers: string[];
+}
+
+export interface ShareUser {
+	name: string;
+	hasPassword: boolean;
+	shares: string[];
 }
 
 export interface App {
@@ -133,9 +155,9 @@ async function get<T>(path: string): Promise<T> {
 	return res.json() as Promise<T>;
 }
 
-async function post<T = void>(path: string, body?: unknown): Promise<T> {
+async function post<T = void>(path: string, body?: unknown, method = 'POST'): Promise<T> {
 	const res = await fetch(`/api/v1${path}`, {
-		method: 'POST',
+		method,
 		headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
 		body: body === undefined ? undefined : JSON.stringify(body)
 	});
@@ -217,6 +239,14 @@ export interface RAIDSource {
 }
 
 export const api = {
+	shareUsers: () => get<ShareUser[]>('/share-users'),
+	createShare: (s: ShareInput) => post('/shares', s),
+	updateShare: (name: string, s: ShareInput) => post(`/shares/${encodeURIComponent(name)}`, s, 'PUT'),
+	deleteShare: (name: string) => post(`/shares/${encodeURIComponent(name)}`, undefined, 'DELETE'),
+	createShareUser: (name: string, password: string) => post('/share-users', { name, password }),
+	setSharePassword: (name: string, password: string) =>
+		post(`/share-users/${encodeURIComponent(name)}/password`, { password }, 'PUT'),
+	deleteShareUser: (name: string) => post(`/share-users/${encodeURIComponent(name)}`, undefined, 'DELETE'),
 	importSources: () => get<{ raid: RAIDSource[] }>('/storage/import-sources'),
 	system: () => get<SystemInfo>('/system'),
 	array: () => get<ArrayStatus>('/array'),

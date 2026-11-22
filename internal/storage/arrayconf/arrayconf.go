@@ -28,7 +28,12 @@ const NotWritable = "부팅 USB의 설정을 쓸 수 없어 변경을 저장할 
 // Save writes sc as the array layout without restarting (for changes the
 // running backend applies itself, e.g. clearing a finished rebuild).
 func (o Options) Save(sc config.SnapRAIDConfig, report func(storage.Progress)) error {
-	cfg := o.Base
+	// Start from the file as it is now, not the config read at boot: other
+	// sections (shares, users) may have changed since.
+	cfg, err := config.Load(o.ConfigPath, false)
+	if err != nil {
+		cfg = o.Base
+	}
 	cfg.Storage = config.StorageConfig{Backend: "snapraid", SnapRAID: &sc}
 	report(storage.Progress{Indefinite: true, Message: "부팅 USB에 설정 저장", LogLine: "save " + o.ConfigPath})
 	if err := config.Save(o.ConfigPath, cfg); err != nil {

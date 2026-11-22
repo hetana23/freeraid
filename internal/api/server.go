@@ -23,6 +23,7 @@ import (
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
 	"github.com/freeraid/freeraid/internal/plan"
+	"github.com/freeraid/freeraid/internal/shares"
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/sysinfo"
 	"github.com/freeraid/freeraid/internal/version"
@@ -47,6 +48,8 @@ type Deps struct {
 	// Until the web UI has a login (roadmap), only loopback clients may
 	// change anything (design-snapraid-backend.md §9, Q5).
 	RemoteChanges bool
+	// Shares manages SMB shares; nil serves the mock inventory's list.
+	Shares *shares.Manager
 }
 
 // Server serves /api/v1 and, optionally, the built web UI.
@@ -60,6 +63,7 @@ type Server struct {
 	plans   *plan.Store
 	scrub   storage.ScrubOptions
 	remote  bool
+	shares  *shares.Manager
 	webDir  string
 	mux     *http.ServeMux
 }
@@ -70,7 +74,7 @@ func New(d Deps) *Server {
 	s := &Server{
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
-		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges,
+		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares,
 	}
 	if s.plans == nil {
 		s.plans = plan.NewStore()
@@ -82,7 +86,7 @@ func New(d Deps) *Server {
 	s.mux.HandleFunc("GET /api/v1/system", s.system)
 	s.mux.HandleFunc("GET /api/v1/disks", s.disks)
 	s.mux.HandleFunc("GET /api/v1/array", s.array)
-	s.mux.HandleFunc("GET /api/v1/shares", list(s.inv.Shares))
+	s.routeShares()
 	s.mux.HandleFunc("GET /api/v1/apps", list(s.inv.Apps))
 	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
 	s.mux.HandleFunc("GET /api/v1/network", list(s.inv.Interfaces))

@@ -20,6 +20,7 @@ import (
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
 	"github.com/freeraid/freeraid/internal/schedule"
+	"github.com/freeraid/freeraid/internal/shares"
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/storage/arrayconf"
 	"github.com/freeraid/freeraid/internal/storage/host"
@@ -108,6 +109,7 @@ func run() error {
 
 	// Long operations run as jobs; history goes to the array once it is up.
 	jobManager := jobs.NewManager("", nil)
+	var sharesMgr *shares.Manager // SMB shares, with a real array only
 	scrubDefaults := storage.ScrubOptions{Percent: 8, OlderThanDays: 10}
 	if b, ok := store.(*snapraid.Backend); ok {
 		jobManager = jobs.NewManager(filepath.Join(b.SystemDir(), "jobs.json"), nil)
@@ -119,6 +121,16 @@ func run() error {
 		}
 		if err := startSchedules(ctx, jobManager, b, syncSpec, scrubSpec, scrubDefaults); err != nil {
 			return err
+		}
+		sharesMgr = shares.New(cfg, *cfgPath, layout.Writable, b.PoolMount())
+		b.AfterStart = func(ctx context.Context) {
+			if err := sharesMgr.Apply(context.WithoutCancel(ctx)); err != nil {
+				slog.Error("SMB shares", "err", err)
+			}
+		}
+		b.BeforeStop = sharesMgr.Stop
+		if err := sharesMgr.Apply(ctx); err != nil { // services stay off until the pool is up
+			slog.Warn("SMB shares", "err", err)
 		}
 		if cfg.Storage.SnapRAID.AutostartEnabled() {
 			// Mounting can take a while (device timeouts for missing disks);
@@ -151,6 +163,7 @@ func run() error {
 			Jobs:          jobManager,
 			ScrubDefaults: scrubDefaults,
 			RemoteChanges: cfg.Server.AllowRemoteChanges,
+			Shares:        sharesMgr,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

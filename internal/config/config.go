@@ -18,6 +18,9 @@ type Config struct {
 	Server  ServerConfig  `yaml:"server"`
 	Storage StorageConfig `yaml:"storage"`
 	System  SystemConfig  `yaml:"system"`
+	// SMB shares and their users (docs/ko/design-shares.md).
+	Shares     []Share     `yaml:"shares,omitempty"`
+	ShareUsers []ShareUser `yaml:"share_users,omitempty"`
 }
 
 // SystemConfig controls host metrics.
@@ -120,5 +123,5 @@ func (c Config) Validate() error {
 	if c.System.Metrics != "host" && c.System.Metrics != "mock" {
 		return fmt.Errorf("system.metrics %q is not one of host, mock", c.System.Metrics)
 	}
-	return nil
+	return validateShares(c.Shares, c.ShareUsers)
 }

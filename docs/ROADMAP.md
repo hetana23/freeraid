@@ -65,7 +65,8 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [ ] Least-privilege services
 
 ### Features
-- [ ] SMB/NFS shares and users (currently mock)
+- [x] SMB shares and share users: private (default) / public-read / public, nobody:users file ownership, LAN-only, SMB2+, passwords as Samba hashes on the USB, services follow the array, wsdd2 + avahi discovery (VM: Windows `net use` read/write, wrong password refused, guest blocked by Windows as expected, survives reboot)
+- [ ] Share usage per folder, Time Machine, NFS, recycle bin
 - [ ] Notifications: email, Discord, Telegram, ntfy (currently mock)
 - [ ] Real network information (currently mock)
 - [ ] Settings page

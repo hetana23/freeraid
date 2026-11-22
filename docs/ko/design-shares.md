@@ -1,0 +1,73 @@
+# 공유 폴더 (SMB)
+
+- 상태: **1단계 구현됨** (2026-11-23, VM 에서 Windows 로 확인)
+- 관련: [design-os-image.md](design-os-image.md) §4 (RAM 에서 도는 OS, 설정은 부팅 USB)
+
+## 1. 목표
+
+PC·Mac·휴대폰에서 NAS 의 폴더를 네트워크 드라이브로 연다. 처음 쓰는 사람이 **공유 하나, 사용자 하나** 만 만들면 Windows 탐색기와 macOS Finder 에서 바로 보이고 열려야 한다.
+
+## 2. 핵심 결정
+
+| 항목 | 결정 | 이유 |
+|---|---|---|
+| 프로토콜 | SMB (Samba). NFS 는 나중 | Windows·macOS·휴대폰 모두 기본 지원 |
+| 접근 방식 기본값 | **사용자 계정 + 비밀번호** ("비공개") | Windows 10/11 은 게스트(비밀번호 없는) 접속을 기본으로 막는다 (insecure guest logon 차단, 24H2 부터 SMB 서명 필수). 게스트 공유를 기본으로 하면 "안 열려요" 가 첫 경험이 된다 |
+| 공개 공유 | 선택 가능 (읽기 전용 / 읽기·쓰기). UI 에 "Windows 에서는 기본 설정으로 열리지 않을 수 있음" 경고 | 미디어 플레이어·TV 처럼 계정 입력이 어려운 기기용 |
+| 파일 소유자 | 모든 공유에서 `force user = nobody`, `force group = users`, 파일 0664 / 폴더 0775 | 사용자마다 소유자가 달라 서로 못 고치는 문제를 없앤다 (Unraid 와 같은 방식). 권한은 Samba 의 공유별 사용자 목록으로만 제어 |
+| 공유 위치 | `/mnt/user/<공유 이름>` (풀의 최상위 폴더) | 공유 = 풀의 폴더. 가져오기(copy-in)로 만든 폴더도 그대로 공유할 수 있다 |
+| 접속 허용 범위 | 사설망만 (`hosts allow` = 127/8, 10/8, 172.16/12, 192.168/16, fe80::/10, fc00::/7) | 공유기 포트포워딩 실수로 인터넷에 노출돼도 접속 거부. 방화벽(nftables)은 별도 단계 |
+| 프로토콜 버전 | SMB2 이상 (`server min protocol = SMB2_10`) | SMB1 은 보안상 금지 |
+| 검색 | Windows: wsdd2 (WS-Discovery), macOS: avahi (Bonjour) | 탐색기 "네트워크" 와 Finder 사이드바에 이름이 뜬다. NetBIOS(nmbd)는 끔 |
+| macOS | `vfs objects = catia fruit streams_xattr`, `fruit:metadata = stream` | Finder 호환·확장 속성. Time Machine 은 나중 |
+
+## 3. 저장 위치 (RAM OS)
+
+OS 는 매 부팅 이미지 그대로 돌아오므로, 남겨야 하는 것은 부팅 USB 에 둔다.
+
+| 데이터 | 위치 | 비고 |
+|---|---|---|
+| 공유·사용자 목록 | `/boot/config/freeraid.yaml` 의 `shares:`, `share_users:` | 다른 설정과 같은 안전한 저장 (새 파일 → fsync → `.bak` → 교체) |
+| 비밀번호 (NT 해시) | `/boot/config/samba/smbpasswd` | Samba 의 smbpasswd 형식. 평문은 어디에도 저장하지 않음. 파일 권한 0600 (FAT32 라 실제로는 마운트 옵션으로 root 전용) |
+| `smb.conf` | `/etc/samba/smb.conf` (RAM) | 매 부팅·변경 때 freeraid.yaml 로 다시 생성 |
+| 리눅스 계정 | RAM (`/etc/passwd`) | Samba 사용자는 리눅스 계정이 있어야 함 → 부팅 때 `useradd --system --no-create-home --shell /usr/sbin/nologin` 으로 다시 만든다. 로그인은 불가 |
+
+## 4. 설정 예
+
+```yaml
+share_users:
+  - name: alice
+  - name: tv            # 미디어 기기용
+shares:
+  - name: photos
+    comment: 가족 사진
+    access: private      # private | public-read | public
+    users: [alice]       # private 에서 읽기·쓰기 가능한 사용자
+    read_users: [tv]     # 읽기만 가능한 사용자
+  - name: media
+    access: public-read
+```
+
+## 5. 동작
+
+- 공유 만들기: 이름 검사(글자·숫자·`_-.` , 1–64자, `system`·`homes`·`global` 등 예약어 금지) → `/mnt/user/<이름>` 만들기(nobody:users 0775, 이미 있으면 그대로) → 설정 저장 → `smb.conf` 다시 생성 → `smbcontrol smbd reload-config`
+- 공유 지우기: **설정에서만 뺀다. 폴더와 파일은 그대로** (UI 문구로 분명히). 파일 삭제는 사용자가 직접
+- 사용자 만들기: 리눅스 계정 → `smbpasswd -a -s` (비밀번호는 stdin 으로만 전달, 명령줄·로그에 남기지 않음). 비밀번호 최소 8자
+- 사용자 지우기: 공유 목록에서도 빼고 `smbpasswd -x`
+- 가져오기(copy-in)한 파일은 rsync `--chown=nobody:users` 와 같은 권한으로 만든다 → 공유에서 바로 고칠 수 있음
+- 어레이가 정지되면 공유 경로가 없으므로 smbd 를 멈추고, 시작되면 다시 켠다 (빈 디렉터리를 공유해 RAM 에 쓰는 일 방지)
+- 변경 API 는 다른 쓰기 API 와 같이 이 기기에서만 (`allow_remote_changes` 전까지). 로그인·HTTPS 가 생기면 원격 허용
+
+## 6. VM 에서 확인·배운 것
+
+- Windows 호스트에서 `net use` 로 비공개 공유 접속·쓰기, 틀린 비밀번호 거부(오류 86), 공개 공유는 Windows 가 게스트 접속을 막아 계정 입력을 요구(예상대로 — §2 결정의 근거), 어레이 정지 → smbd 정지, 시작 → 다시 켜짐, 재부팅 후 계정·비밀번호 유지, 비밀번호 변경, 공유 삭제 후 파일 유지
+- **이미 있던 폴더**(가져오기·직접 만든 폴더, root 소유 755)를 공유하면 SMB 쓰기가 거부됐다 → 공유를 만들 때 기존 폴더는 백그라운드에서 nobody:users, 폴더 775 / 파일 664(실행 비트 유지)로 정리
+- 사용자를 지워도 리눅스 계정이 재부팅 전까지 남아 같은 이름을 다시 만들 수 없었다 → 삭제 때 계정도 지우고, freeRaid 가 만든 계정(홈 `/nonexistent`, 그룹 users)은 이름 재사용 허용
+- Debian 13 에는 `wsdd` 패키지가 없다 → `wsdd2` 사용. 검색 서비스가 실패해도 공유·어레이 정지는 막지 않음
+
+## 7. 나중에
+
+- 공유별 사용량 (du 는 비싸므로 하루 한 번 백그라운드 계산)
+- Time Machine 공유 (`fruit:time machine = yes`, 용량 제한)
+- NFS, 공유별 디스크 배치 정책(어느 디스크에 쓸지), 휴지통(`vfs recycle`)
+- 방화벽(nftables) 기본 정책과 함께 `hosts allow` 정리

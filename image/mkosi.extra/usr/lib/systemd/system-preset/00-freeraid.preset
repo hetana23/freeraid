@@ -16,3 +16,11 @@ disable mdcheck_start.timer
 disable mdcheck_continue.timer
 disable lvm2-monitor.service
 disable lvm2-lvmpolld.socket
+# SMB services run only while the array is up; freeraidd starts and stops
+# them (docs/ko/design-shares.md). NetBIOS and the AD DC are never used.
+disable smbd.service
+disable nmbd.service
+disable samba-ad-dc.service
+disable wsdd2.service
+disable avahi-daemon.service
+disable avahi-daemon.socket

@@ -1,0 +1,490 @@
+package shares
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"os/user"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/freeraid/freeraid/internal/config"
+	"github.com/freeraid/freeraid/internal/sysexec"
+)
+
+// Share is a share as the API shows it.
+type Share struct {
+	Name      string   `json:"name"`
+	Comment   string   `json:"comment"`
+	Access    string   `json:"access"`
+	Users     []string `json:"users"`
+	ReadUsers []string `json:"readUsers"`
+	Path      string   `json:"path"`
+	// Exists: the pool folder is there (false while the array is stopped).
+	Exists bool `json:"exists"`
+	// Fields the dashboard already shows (shared with the mock inventory).
+	UsedBytes uint64 `json:"usedBytes"`
+	SMB       bool   `json:"smb"`
+	NFS       bool   `json:"nfs"`
+	UseCache  bool   `json:"useCache"`
+}
+
+// User is a share user as the API shows it (never the password).
+type User struct {
+	Name        string   `json:"name"`
+	HasPassword bool     `json:"hasPassword"`
+	Shares      []string `json:"shares"` // shares this user can open
+}
+
+// RefusedError is a request the manager will not carry out (shown to the user).
+type RefusedError struct{ Reason string }
+
+func (e *RefusedError) Error() string { return e.Reason }
+
+// ErrNotFound: no share or user with that name.
+var ErrNotFound = errors.New("not found")
+
+// Manager owns smb.conf, the share users' accounts and the shares section
+// of freeraid.yaml.
+type Manager struct {
+	ConfigPath string // the boot USB's freeraid.yaml
+	Writable   bool   // false when running on the built-in config
+	Pool       string // pool mount, e.g. /mnt/user
+	SmbConf    string // /etc/samba/smb.conf
+	Passdb     string // /boot/config/samba/smbpasswd
+
+	// Replaceable for tests.
+	Run      sysexec.Runner
+	RunInput func(ctx context.Context, input []byte, name string, args ...string) (sysexec.Result, error)
+	PoolUp   func() bool             // is the pool mounted?
+	HasUser  func(name string) bool  // does the Linux account exist?
+	Chown    func(path string) error // give a new share folder to nobody:users
+	// FixTree makes an existing folder usable through SMB (nobody:users,
+	// 775/664). Runs in the background for big trees; nil skips it.
+	FixTree func(dir string)
+	// OwnAccount: the Linux account was made by freeRaid for a share user
+	// (no home, group users), so its name may be reused.
+	OwnAccount func(name string) bool
+	Root       string // prefix for Pool paths (tests)
+
+	mu     sync.Mutex
+	shares []config.Share
+	users  []config.ShareUser
+}
+
+// New returns a manager for the shares in cfg with the system defaults.
+func New(cfg config.Config, configPath string, writable bool, pool string) *Manager {
+	return &Manager{
+		ConfigPath: configPath, Writable: writable, Pool: pool,
+		SmbConf: "/etc/samba/smb.conf", Passdb: "/boot/config/samba/smbpasswd",
+		Run: sysexec.Run, RunInput: sysexec.RunInput,
+		PoolUp: func() bool {
+			fi, err := os.Stat(pool)
+			return err == nil && fi.IsDir() && isMountPoint(pool)
+		},
+		HasUser: func(n string) bool { _, err := user.Lookup(n); return err == nil },
+		Chown:   chownNobodyUsers,
+		FixTree: func(dir string) { go fixTree(dir) },
+		OwnAccount: func(n string) bool {
+			u, err := user.Lookup(n)
+			g, gerr := user.LookupGroup("users")
+			return err == nil && gerr == nil && u.HomeDir == "/nonexistent" && u.Gid == g.Gid
+		},
+		shares: slices.Clone(cfg.Shares),
+		users:  slices.Clone(cfg.ShareUsers),
+	}
+}
+
+func (m *Manager) dir(name string) string { return m.Root + path.Join(m.Pool, name) }
+
+// List returns the configured shares.
+func (m *Manager) List() []Share {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Share{}
+	for _, s := range m.shares {
+		fi, err := os.Stat(m.dir(s.Name))
+		out = append(out, Share{Name: s.Name, Comment: s.Comment, Access: s.Access,
+			Users: nonNil(s.Users), ReadUsers: nonNil(s.ReadUsers), Path: path.Join(m.Pool, s.Name),
+			Exists: err == nil && fi.IsDir(), SMB: true})
+	}
+	return out
+}
+
+// Users returns the share users.
+func (m *Manager) Users() []User {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	withPw := m.passwordUsers()
+	out := []User{}
+	for _, u := range m.users {
+		x := User{Name: u.Name, HasPassword: withPw[u.Name], Shares: []string{}}
+		for _, s := range m.shares {
+			if s.Access != config.AccessPrivate || slices.Contains(s.Users, u.Name) || slices.Contains(s.ReadUsers, u.Name) {
+				x.Shares = append(x.Shares, s.Name)
+			}
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+// passwordUsers reads the user names from the smbpasswd file.
+func (m *Manager) passwordUsers() map[string]bool {
+	out := map[string]bool{}
+	f, err := os.Open(m.Passdb)
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if n, _, ok := strings.Cut(sc.Text(), ":"); ok && n != "" && !strings.HasPrefix(n, "#") {
+			out[n] = true
+		}
+	}
+	return out
+}
+
+// Apply makes the system match the config: accounts, folders, smb.conf and
+// the SMB services. Called at start, after the array starts, and after
+// every change. With the pool down the services are stopped, so an empty
+// mount point is never shared (writes would land in RAM).
+func (m *Manager) Apply(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.apply(ctx)
+}
+
+func (m *Manager) apply(ctx context.Context) error {
+	for _, u := range m.users {
+		if err := m.ensureAccount(ctx, u.Name); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(m.Passdb), 0o700); err != nil {
+		return fmt.Errorf("samba password directory: %w", err)
+	}
+	if err := writeAtomic(m.SmbConf, []byte(RenderConf(m.shares, m.Pool, m.Passdb))); err != nil {
+		return err
+	}
+	if len(m.shares) == 0 || !m.PoolUp() {
+		return m.stop(ctx)
+	}
+	for _, s := range m.shares {
+		if err := m.ensureDir(s.Name); err != nil {
+			return err
+		}
+	}
+	if err := m.systemctl(ctx, "reload-or-restart", "smbd.service"); err != nil {
+		return err
+	}
+	// Discovery is a convenience: a failure must not fail the change.
+	if err := m.systemctl(ctx, append([]string{"start"}, discoveryUnits...)...); err != nil {
+		slog.Warn("network discovery for shares", "err", err)
+	}
+	return nil
+}
+
+// discoveryUnits announce the NAS on the network (Windows, macOS).
+var discoveryUnits = []string{"wsdd2.service", "avahi-daemon.service"}
+
+// Stop stops the SMB services (before the array is stopped).
+func (m *Manager) Stop(ctx context.Context) error { return m.stop(ctx) }
+
+func (m *Manager) stop(ctx context.Context) error {
+	if err := m.systemctl(ctx, "stop", "smbd.service"); err != nil {
+		return err
+	}
+	// Discovery is optional; a missing unit must not block stopping the array.
+	if err := m.systemctl(ctx, append([]string{"stop"}, discoveryUnits...)...); err != nil {
+		slog.Warn("stop network discovery", "err", err)
+	}
+	return nil
+}
+
+func (m *Manager) ensureAccount(ctx context.Context, name string) error {
+	if m.HasUser(name) {
+		return nil
+	}
+	return m.cmd(ctx, "useradd", "--system", "--no-create-home", "--home-dir", "/nonexistent",
+		"--shell", "/usr/sbin/nologin", "--gid", "users", "--no-user-group", name)
+}
+
+func (m *Manager) ensureDir(name string) error {
+	d := m.dir(name)
+	if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+		return nil
+	}
+	if err := os.Mkdir(d, 0o775); err != nil && !os.IsExist(err) {
+		return fmt.Errorf("create share folder %s: %w", d, err)
+	}
+	if m.Chown != nil {
+		return m.Chown(d)
+	}
+	return nil
+}
+
+func (m *Manager) systemctl(ctx context.Context, args ...string) error {
+	return m.cmd(ctx, "systemctl", args...)
+}
+
+func (m *Manager) cmd(ctx context.Context, name string, args ...string) error {
+	r, err := m.Run(ctx, name, args...)
+	if err != nil {
+		return err
+	}
+	if r.ExitCode != 0 {
+		return fmt.Errorf("%s %s: exit %d: %s", name, strings.Join(args, " "), r.ExitCode, strings.TrimSpace(string(r.Output)))
+	}
+	return nil
+}
+
+// change validates and saves an edited share/user list, then applies it.
+func (m *Manager) change(ctx context.Context, edit func(shares []config.Share, users []config.ShareUser) ([]config.Share, []config.ShareUser, error)) error {
+	if !m.Writable {
+		return &RefusedError{Reason: "부팅 USB의 설정을 쓸 수 없어 변경을 저장할 수 없습니다 (내장 설정으로 동작 중)"}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	shares, users, err := edit(slices.Clone(m.shares), slices.Clone(m.users))
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load(m.ConfigPath, false)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", m.ConfigPath, err)
+	}
+	cfg.Shares, cfg.ShareUsers = shares, users
+	if err := cfg.Validate(); err != nil {
+		return &RefusedError{Reason: err.Error()}
+	}
+	if err := config.Save(m.ConfigPath, cfg); err != nil {
+		return err
+	}
+	m.shares, m.users = shares, users
+	return m.apply(ctx)
+}
+
+func shareIndex(shares []config.Share, name string) int {
+	return slices.IndexFunc(shares, func(s config.Share) bool { return strings.EqualFold(s.Name, name) })
+}
+
+// CreateShare adds a share. An existing pool folder of that name (e.g. one
+// made by copy-in) is shared as it is.
+func (m *Manager) CreateShare(ctx context.Context, s config.Share) error {
+	if err := config.ValidShareName(s.Name); err != nil {
+		return &RefusedError{Reason: err.Error()}
+	}
+	_, statErr := os.Stat(m.dir(s.Name))
+	existed := statErr == nil
+	err := m.change(ctx, func(shares []config.Share, users []config.ShareUser) ([]config.Share, []config.ShareUser, error) {
+		if shareIndex(shares, s.Name) >= 0 {
+			return nil, nil, &RefusedError{Reason: fmt.Sprintf("공유 %s가 이미 있습니다", s.Name)}
+		}
+		return append(shares, s), users, nil
+	})
+	// A folder that was there before (copied in, made by hand) may belong to
+	// root: SMB writes as nobody, so hand the tree over (seen in the VM:
+	// "access denied" on a share over an existing root-owned folder).
+	if err == nil && existed && m.FixTree != nil {
+		m.FixTree(m.dir(s.Name))
+	}
+	return err
+}
+
+// UpdateShare replaces a share's settings (the name stays).
+func (m *Manager) UpdateShare(ctx context.Context, name string, s config.Share) error {
+	return m.change(ctx, func(shares []config.Share, users []config.ShareUser) ([]config.Share, []config.ShareUser, error) {
+		i := shareIndex(shares, name)
+		if i < 0 {
+			return nil, nil, ErrNotFound
+		}
+		s.Name = shares[i].Name
+		shares[i] = s
+		return shares, users, nil
+	})
+}
+
+// DeleteShare stops sharing the folder. The folder and its files stay.
+func (m *Manager) DeleteShare(ctx context.Context, name string) error {
+	return m.change(ctx, func(shares []config.Share, users []config.ShareUser) ([]config.Share, []config.ShareUser, error) {
+		i := shareIndex(shares, name)
+		if i < 0 {
+			return nil, nil, ErrNotFound
+		}
+		return slices.Delete(shares, i, i+1), users, nil
+	})
+}
+
+func checkPassword(pw string) error {
+	switch {
+	case len(pw) < 8:
+		return &RefusedError{Reason: "비밀번호는 8자 이상이어야 합니다"}
+	case len(pw) > 128 || strings.ContainsAny(pw, "\n\r\x00"):
+		return &RefusedError{Reason: "비밀번호는 128자 이하의 한 줄이어야 합니다"}
+	}
+	return nil
+}
+
+// CreateUser adds a share user with a password.
+func (m *Manager) CreateUser(ctx context.Context, name, password string) error {
+	if err := config.ValidUserName(name); err != nil {
+		return &RefusedError{Reason: err.Error()}
+	}
+	if err := checkPassword(password); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	known := slices.ContainsFunc(m.users, func(u config.ShareUser) bool { return u.Name == name })
+	m.mu.Unlock()
+	if known {
+		return &RefusedError{Reason: fmt.Sprintf("사용자 %s가 이미 있습니다", name)}
+	}
+	if m.HasUser(name) && (m.OwnAccount == nil || !m.OwnAccount(name)) {
+		// A system account of that name exists and is not ours.
+		return &RefusedError{Reason: fmt.Sprintf("%s는 시스템에서 이미 쓰는 이름입니다", name)}
+	}
+	if err := m.change(ctx, func(shares []config.Share, users []config.ShareUser) ([]config.Share, []config.ShareUser, error) {
+		return shares, append(users, config.ShareUser{Name: name}), nil
+	}); err != nil {
+		return err
+	}
+	return m.setPassword(ctx, name, password, true)
+}
+
+// SetPassword changes a share user's password.
+func (m *Manager) SetPassword(ctx context.Context, name, password string) error {
+	if err := checkPassword(password); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	known := slices.ContainsFunc(m.users, func(u config.ShareUser) bool { return u.Name == name })
+	m.mu.Unlock()
+	if !known {
+		return ErrNotFound
+	}
+	return m.setPassword(ctx, name, password, !m.passwordUsers()[name])
+}
+
+func (m *Manager) setPassword(ctx context.Context, name, password string, add bool) error {
+	args := []string{"-s", name}
+	if add {
+		args = []string{"-a", "-s", name}
+	}
+	// The password goes on stdin only (twice: new + confirm).
+	r, err := m.RunInput(ctx, []byte(password+"\n"+password+"\n"), "smbpasswd", args...)
+	if err != nil {
+		return err
+	}
+	if r.ExitCode != 0 {
+		return fmt.Errorf("smbpasswd %s: exit %d: %s", name, r.ExitCode, strings.TrimSpace(string(r.Output)))
+	}
+	return nil
+}
+
+// DeleteUser removes a share user from every share and from Samba. The
+// Linux account goes away at the next boot (the OS runs from RAM).
+func (m *Manager) DeleteUser(ctx context.Context, name string) error {
+	err := m.change(ctx, func(shares []config.Share, users []config.ShareUser) ([]config.Share, []config.ShareUser, error) {
+		i := slices.IndexFunc(users, func(u config.ShareUser) bool { return u.Name == name })
+		if i < 0 {
+			return nil, nil, ErrNotFound
+		}
+		for j := range shares {
+			shares[j].Users = slices.DeleteFunc(slices.Clone(shares[j].Users), func(u string) bool { return u == name })
+			shares[j].ReadUsers = slices.DeleteFunc(slices.Clone(shares[j].ReadUsers), func(u string) bool { return u == name })
+		}
+		return shares, slices.Delete(users, i, i+1), nil
+	})
+	if err != nil {
+		return err
+	}
+	if m.passwordUsers()[name] {
+		if r, err := m.Run(ctx, "smbpasswd", "-x", name); err != nil || r.ExitCode != 0 {
+			slog.Warn("remove samba password", "user", name, "err", err, "out", strings.TrimSpace(string(r.Output)))
+		}
+	}
+	// The account would vanish at the next boot anyway (RAM OS); remove it
+	// now so the name can be used again right away.
+	if m.HasUser(name) && m.OwnAccount != nil && m.OwnAccount(name) {
+		if r, err := m.Run(ctx, "userdel", name); err != nil || r.ExitCode != 0 {
+			slog.Warn("remove share user account", "user", name, "err", err)
+		}
+	}
+	return nil
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func writeAtomic(p string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+// isMountPoint compares the device of p with its parent's.
+func isMountPoint(p string) bool {
+	a, err1 := os.Stat(p)
+	b, err2 := os.Stat(filepath.Dir(p))
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return devOf(a) != devOf(b)
+}
+
+// fixTree gives every file under dir to nobody:users with group write
+// (directories 0775, files 0664 keeping execute bits). Symlinks are skipped.
+func fixTree(dir string) {
+	start := time.Now()
+	n := 0
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		mode := fs.FileMode(0o664) | info.Mode().Perm()&0o111
+		if d.IsDir() {
+			mode = 0o775
+		}
+		if err := chownNobodyUsers(p); err == nil {
+			_ = os.Chmod(p, mode)
+		}
+		n++
+		return nil
+	})
+	slog.Info("share permissions fixed", "dir", dir, "entries", n, "took", time.Since(start).Round(time.Millisecond), "err", err)
+}
+
+func chownNobodyUsers(p string) error {
+	uid, gid := 65534, 100
+	if u, err := user.Lookup("nobody"); err == nil {
+		uid, _ = strconv.Atoi(u.Uid)
+	}
+	if g, err := user.LookupGroup("users"); err == nil {
+		gid, _ = strconv.Atoi(g.Gid)
+	}
+	return os.Chown(p, uid, gid)
+}

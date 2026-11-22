@@ -1,5 +1,344 @@
 <script lang="ts">
-	import ComingSoon from '#lib/components/ComingSoon.svelte';
+	// SMB shares and share users — docs/ko/design-shares.md.
+	import { api, type Share, type ShareAccess, type ShareInput, type ShareUser } from '#lib/api.ts';
+	import { useShares, useSystem } from '#lib/live.svelte.ts';
+	import Card from '#lib/ui/Card.svelte';
+	import DataTable from '#lib/ui/DataTable.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import StatusBadge from '#lib/ui/StatusBadge.svelte';
+
+	const shares = useShares();
+	const system = useSystem();
+	let real = $derived(system.data?.backend === 'snapraid');
+	let writable = $derived(!!system.data?.writable);
+	const disabledTitle = '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)';
+
+	let users = $state<ShareUser[]>([]);
+	async function loadUsers() {
+		if (!real) return;
+		users = await api.shareUsers().catch(() => []);
+	}
+	$effect(() => {
+		void real;
+		loadUsers();
+	});
+
+	const accessLabel: Record<ShareAccess, string> = { private: '비공개', 'public-read': '공개 읽기', public: '공개' };
+	const accessHelp: Record<ShareAccess, string> = {
+		private: '고른 사용자만 이름과 비밀번호로 접속합니다 (권장)',
+		'public-read': '누구나 비밀번호 없이 읽을 수 있고, 고른 사용자만 쓸 수 있습니다',
+		public: '같은 네트워크의 누구나 비밀번호 없이 읽고 쓸 수 있습니다'
+	};
+	let host = $derived(typeof location === 'undefined' ? 'freeraid' : location.hostname);
+
+	let error = $state('');
+	let notice = $state('');
+	async function run(fn: () => Promise<unknown>, done: string) {
+		error = notice = '';
+		try {
+			await fn();
+			notice = done;
+			await Promise.all([useShares.refresh(), loadUsers()]);
+			return true;
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+			return false;
+		}
+	}
+
+	// Share form (create or edit).
+	type Perm = 'none' | 'read' | 'write';
+	let editing = $state<string | null>(null); // share name being edited; null = new
+	let form = $state({ name: '', comment: '', access: 'private' as ShareAccess });
+	let perms = $state<Record<string, Perm>>({});
+	function resetForm() {
+		editing = null;
+		form = { name: '', comment: '', access: 'private' };
+		perms = {};
+	}
+	function edit(s: Share) {
+		editing = s.name;
+		form = { name: s.name, comment: s.comment, access: s.access ?? 'private' };
+		perms = {};
+		for (const u of s.users ?? []) perms[u] = 'write';
+		for (const u of s.readUsers ?? []) perms[u] = 'read';
+	}
+	function input(): ShareInput {
+		const all = Object.entries(perms);
+		return {
+			name: form.name.trim(),
+			comment: form.comment.trim(),
+			access: form.access,
+			users: all.filter(([, p]) => p === 'write').map(([u]) => u),
+			readUsers: form.access === 'private' ? all.filter(([, p]) => p === 'read').map(([u]) => u) : []
+		};
+	}
+	async function saveShare() {
+		const s = input();
+		const ok = editing
+			? await run(() => api.updateShare(editing!, s), `공유 ${editing}을(를) 저장했습니다`)
+			: await run(() => api.createShare(s), `공유 ${s.name}을(를) 만들었습니다 — \\\\${host}\\${s.name}`);
+		if (ok) resetForm();
+	}
+	async function removeShare(s: Share) {
+		if (!confirm(`공유 "${s.name}"을(를) 지울까요?\n\n네트워크 공유만 끝나고, 폴더 ${s.path}와 그 안의 파일은 지워지지 않습니다.`)) return;
+		await run(() => api.deleteShare(s.name), `공유 ${s.name}을(를) 지웠습니다 (파일은 그대로)`);
+		if (editing === s.name) resetForm();
+	}
+
+	// Users.
+	let newUser = $state({ name: '', password: '', confirm: '' });
+	let pwFor = $state<string | null>(null);
+	let pw = $state({ password: '', confirm: '' });
+	async function addUser() {
+		if (newUser.password !== newUser.confirm) {
+			error = '비밀번호 확인이 다릅니다';
+			return;
+		}
+		if (await run(() => api.createShareUser(newUser.name.trim(), newUser.password), `사용자 ${newUser.name}을(를) 만들었습니다`)) {
+			newUser = { name: '', password: '', confirm: '' };
+		}
+	}
+	async function changePassword(name: string) {
+		if (pw.password !== pw.confirm) {
+			error = '비밀번호 확인이 다릅니다';
+			return;
+		}
+		if (await run(() => api.setSharePassword(name, pw.password), `${name}의 비밀번호를 바꿨습니다`)) {
+			pwFor = null;
+			pw = { password: '', confirm: '' };
+		}
+	}
+	async function removeUser(u: ShareUser) {
+		if (!confirm(`사용자 "${u.name}"을(를) 지울까요? 모든 공유에서 빠집니다. 파일은 지워지지 않습니다.`)) return;
+		await run(() => api.deleteShareUser(u.name), `사용자 ${u.name}을(를) 지웠습니다`);
+	}
+
+	let formValid = $derived(form.name.trim().length > 0);
 </script>
 
-<ComingSoon title="공유" items={['SMB / NFS 공유 생성', '공유별 사용자 권한', '디스크 배치 정책', 'Time Machine']} />
+<h1 class="page-title">공유</h1>
+
+{#if error}<p class="msg error" role="alert">{error}</p>{/if}
+{#if notice}<p class="msg ok" role="status">{notice}</p>{/if}
+
+{#if !real}
+	<p class="muted">공유 폴더는 어레이가 있을 때 만들 수 있습니다. 지금 보이는 목록은 예시 데이터입니다.</p>
+{/if}
+
+<div class="grid">
+	<Card title="Shares">
+		<DataTable caption="공유 목록" columns={[{ label: '이름' }, { label: '접근' }, { label: '사용자' }, { label: '상태' }, { label: '작업', hideLabel: true }]} rows={shares.data ?? []} key={(s) => s.name}>
+			{#snippet row(s)}
+				<td>
+					<strong>{s.name}</strong>
+					{#if s.comment}<span class="muted">{` · ${s.comment}`}</span>{/if}
+					{#if s.path}<div class="mono muted">\\{host}\{s.name}</div>{/if}
+				</td>
+				<td>{s.access ? accessLabel[s.access] : 'SMB'}</td>
+				<td class="caption">
+					{#if (s.users ?? []).length}<div>읽기·쓰기: {(s.users ?? []).join(', ')}</div>{/if}
+					{#if (s.readUsers ?? []).length}<div>읽기: {(s.readUsers ?? []).join(', ')}</div>{/if}
+					{#if s.access === 'private' && !(s.users ?? []).length && !(s.readUsers ?? []).length}<span class="warn">아무도 접근할 수 없음</span>{/if}
+				</td>
+				<td>
+					{#if s.exists === false}<StatusBadge status="warn" label="어레이 정지" />{:else}<StatusBadge status="ok" label="공유 중" />{/if}
+				</td>
+				<td class="actions">
+					{#if real}
+						<Button disabled={!writable} title={!writable ? disabledTitle : undefined} onclick={() => edit(s)}>편집</Button>
+						<Button variant="danger" disabled={!writable} title={!writable ? disabledTitle : undefined} onclick={() => removeShare(s)}>지우기…</Button>
+					{/if}
+				</td>
+			{/snippet}
+		</DataTable>
+		{#if real && (shares.data ?? []).length === 0}<p class="muted empty">아직 공유가 없습니다. 오른쪽에서 만드세요.</p>{/if}
+	</Card>
+
+	{#if real}
+		<Card title={editing ? `Edit share: ${editing}` : 'New share'}>
+			<form class="form" onsubmit={(e) => { e.preventDefault(); saveShare(); }}>
+				<label>
+					<span class="caption muted">이름 (폴더 /mnt/user/이름)</span>
+					<input bind:value={form.name} disabled={!!editing || !writable} placeholder="photos" maxlength="64" />
+				</label>
+				<label>
+					<span class="caption muted">설명 (선택)</span>
+					<input bind:value={form.comment} disabled={!writable} maxlength="200" />
+				</label>
+				<label>
+					<span class="caption muted">접근</span>
+					<select bind:value={form.access} disabled={!writable}>
+						<option value="private">비공개 — 사용자만 (권장)</option>
+						<option value="public-read">공개 읽기</option>
+						<option value="public">공개 — 누구나 읽기·쓰기</option>
+					</select>
+				</label>
+				<p class="caption muted">{accessHelp[form.access]}</p>
+				{#if form.access !== 'private'}
+					<p class="caption warn">Windows 10/11 은 비밀번호 없는(게스트) 접속을 기본으로 막습니다. Windows 에서 쓸 공유는 비공개로 만들고 사용자를 지정하세요.</p>
+				{/if}
+				<fieldset>
+					<legend class="caption muted">사용자 권한</legend>
+					{#if users.length === 0}
+						<p class="caption muted">사용자가 없습니다. 아래에서 먼저 만드세요.</p>
+					{/if}
+					{#each users as u (u.name)}
+						<label class="perm">
+							<span>{u.name}</span>
+							<select bind:value={() => perms[u.name] ?? 'none', (v) => (perms[u.name] = v)} disabled={!writable} aria-label="{u.name} 권한">
+								<option value="none">{form.access === 'private' ? '접근 안 됨' : '기본 (누구나와 같음)'}</option>
+								{#if form.access === 'private'}<option value="read">읽기</option>{/if}
+								{#if form.access !== 'public'}<option value="write">읽기·쓰기</option>{/if}
+							</select>
+						</label>
+					{/each}
+				</fieldset>
+				<div class="form-actions">
+					{#if editing}<Button onclick={resetForm}>취소</Button>{/if}
+					<Button variant="primary" type="submit" disabled={!writable || !formValid} title={!writable ? disabledTitle : undefined}>{editing ? '저장' : '공유 만들기'}</Button>
+				</div>
+			</form>
+		</Card>
+
+		<Card title="Users">
+			<DataTable caption="공유 사용자" columns={[{ label: '이름' }, { label: '비밀번호' }, { label: '열 수 있는 공유' }, { label: '작업', hideLabel: true }]} rows={users} key={(u) => u.name}>
+				{#snippet row(u)}
+					<td><strong>{u.name}</strong></td>
+					<td>{#if u.hasPassword}<StatusBadge status="ok" label="설정됨" />{:else}<StatusBadge status="warn" label="없음" />{/if}</td>
+					<td class="caption">{u.shares.join(', ') || '—'}</td>
+					<td class="actions">
+						{#if pwFor === u.name}
+							<input type="password" bind:value={pw.password} placeholder="새 비밀번호" autocomplete="new-password" aria-label="새 비밀번호" />
+							<input type="password" bind:value={pw.confirm} placeholder="확인" autocomplete="new-password" aria-label="비밀번호 확인" />
+							<Button onclick={() => changePassword(u.name)} disabled={pw.password.length < 8}>바꾸기</Button>
+							<Button onclick={() => (pwFor = null)}>취소</Button>
+						{:else}
+							<Button disabled={!writable} title={!writable ? disabledTitle : undefined} onclick={() => { pwFor = u.name; pw = { password: '', confirm: '' }; }}>비밀번호…</Button>
+							<Button variant="danger" disabled={!writable} title={!writable ? disabledTitle : undefined} onclick={() => removeUser(u)}>지우기…</Button>
+						{/if}
+					</td>
+				{/snippet}
+			</DataTable>
+			<form class="add-user" onsubmit={(e) => { e.preventDefault(); addUser(); }}>
+				<input bind:value={newUser.name} placeholder="이름 (영문 소문자)" disabled={!writable} aria-label="새 사용자 이름" maxlength="32" />
+				<input type="password" bind:value={newUser.password} placeholder="비밀번호 (8자 이상)" autocomplete="new-password" disabled={!writable} aria-label="새 사용자 비밀번호" />
+				<input type="password" bind:value={newUser.confirm} placeholder="비밀번호 확인" autocomplete="new-password" disabled={!writable} aria-label="비밀번호 확인" />
+				<Button type="submit" disabled={!writable || !newUser.name.trim() || newUser.password.length < 8} title={!writable ? disabledTitle : undefined}>사용자 추가</Button>
+			</form>
+			<p class="caption muted">이 이름과 비밀번호로 Windows 탐색기(\\{host})나 macOS Finder(smb://{host})에서 접속합니다. NAS 관리용 계정이 아닙니다.</p>
+		</Card>
+	{/if}
+</div>
+
+<style>
+	.page-title {
+		font-size: var(--fs-page-title);
+		font-weight: var(--fw-semibold);
+		margin-bottom: var(--sp-4);
+	}
+
+	.grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+		gap: var(--sp-4);
+		align-items: start;
+	}
+
+	.msg {
+		margin-bottom: var(--sp-3);
+		padding: var(--sp-2) var(--sp-3);
+		border-radius: var(--r-control);
+		border: 1px solid var(--border);
+	}
+
+	.msg.error {
+		border-color: var(--danger);
+		color: var(--danger);
+	}
+
+	.msg.ok {
+		border-color: var(--ok);
+	}
+
+	.caption {
+		font-size: var(--fs-caption);
+	}
+
+	.warn {
+		color: var(--warn);
+	}
+
+	.mono {
+		font-family: ui-monospace, monospace;
+		font-size: var(--fs-caption);
+	}
+
+	.empty {
+		margin-top: var(--sp-3);
+	}
+
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: var(--sp-2);
+	}
+
+	.form {
+		display: grid;
+		gap: var(--sp-3);
+	}
+
+	.form label {
+		display: grid;
+		gap: var(--sp-1);
+	}
+
+	fieldset {
+		border: 1px solid var(--border);
+		border-radius: var(--r-control);
+		padding: var(--sp-2) var(--sp-3);
+		display: grid;
+		gap: var(--sp-2);
+	}
+
+	.form label.perm {
+		grid-template-columns: 1fr auto;
+		align-items: center;
+	}
+
+	.form-actions {
+		display: flex;
+		justify-content: flex-end;
+		gap: var(--sp-2);
+	}
+
+	.add-user {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--sp-2);
+		margin: var(--sp-3) 0 var(--sp-2);
+	}
+
+	.add-user input {
+		flex: 1 1 10rem;
+	}
+
+	input,
+	select {
+		height: var(--control-h);
+		padding: 0 var(--sp-2);
+		border: 1px solid var(--border);
+		border-radius: var(--r-control);
+		background: var(--surface-2);
+		color: var(--text);
+		font: inherit;
+		min-width: 0;
+	}
+
+	input:disabled,
+	select:disabled {
+		opacity: var(--disabled-opacity);
+	}
+</style>

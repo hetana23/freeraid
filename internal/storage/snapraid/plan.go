@@ -99,12 +99,16 @@ func (b *Backend) planStop() (storage.Plan, error) {
 			n++
 		}
 	}
+	var steps []storage.Step
+	if b.BeforeStop != nil {
+		steps = append(steps, storage.Step{Title: "공유 폴더(SMB) 서비스 정지"})
+	}
+	steps = append(steps,
+		storage.Step{Title: fmt.Sprintf("풀 %s 마운트 해제 (mergerfs)", b.layout.Pool.Mount)},
+		storage.Step{Title: fmt.Sprintf("디스크 %d개 마운트 해제", n)})
 	return storage.Plan{
 		Title: "어레이 정지",
-		Steps: []storage.Step{
-			{Title: fmt.Sprintf("풀 %s 마운트 해제 (mergerfs)", b.layout.Pool.Mount)},
-			{Title: fmt.Sprintf("디스크 %d개 마운트 해제", n)},
-		},
+		Steps: steps,
 		Warnings: []string{
 			b.layout.Pool.Mount + " 를 쓰는 공유 폴더·앱은 다시 시작할 때까지 파일에 접근할 수 없습니다",
 			"예약된 동기화·검사는 어레이가 정지된 동안 실행되지 않습니다",
@@ -190,6 +194,12 @@ func (b *Backend) ApplyOp(ctx context.Context, p storage.Plan, report func(stora
 // Stop unmounts the pool, then every array disk. Later steps will stop
 // Docker and VMs first (design §6.2).
 func (b *Backend) Stop(ctx context.Context, report func(storage.Progress)) error {
+	if b.BeforeStop != nil {
+		report(storage.Progress{Indefinite: true, Message: "공유 폴더 서비스 정지", LogLine: "stop SMB shares"})
+		if err := b.BeforeStop(ctx); err != nil {
+			return fmt.Errorf("stop services using the pool: %w", err)
+		}
+	}
 	report(storage.Progress{Indefinite: true, Message: "풀 마운트 해제", LogLine: "stop " + MountUnitName(b.layout.Pool.Mount)})
 	if err := b.systemctl(ctx, "stop", MountUnitName(b.layout.Pool.Mount)); err != nil {
 		return fmt.Errorf("unmount pool (is something still using %s?): %w", b.layout.Pool.Mount, err)

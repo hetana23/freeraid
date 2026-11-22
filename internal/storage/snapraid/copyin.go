@@ -252,7 +252,10 @@ Options=%s
 // rsyncInto copies the tree under src into dest (which must exist),
 // skipping OS housekeeping files, with progress.
 func (b *Backend) rsyncInto(ctx context.Context, src, dest string, extraExcludes []string, report func(storage.Progress)) error {
-	args := []string{"-rlt", "--partial", "--info=progress2", "--no-inc-recursive"}
+	// Files are given to nobody:users like everything written through SMB
+	// (docs/ko/design-shares.md), so shares can change them right away.
+	args := []string{"-rlt", "--partial", "--info=progress2", "--no-inc-recursive",
+		"--chown=nobody:users", "--chmod=D775,F664"}
 	for _, x := range copyExcludes {
 		args = append(args, "--exclude=/"+x)
 	}
