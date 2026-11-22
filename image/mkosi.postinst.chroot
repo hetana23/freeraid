@@ -22,6 +22,11 @@ usb_storage
 uas
 EOF
 
+# LVM: volume groups are never activated automatically. The udev rules that
+# do it on hotplug are overridden in mkosi.extra/etc/udev/rules.d; keep
+# event_activation at its default (1) — setting it to 0 would make the
+# lvm2-activation-generator activate every VG at boot instead.
+
 # Rebuild the initrd now that live-boot is installed (it adds the
 # boot=live / toram logic).
 update-initramfs -u -k all || update-initramfs -c -k all

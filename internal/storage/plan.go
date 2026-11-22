@@ -64,3 +64,29 @@ var (
 type RefusedError struct{ Reason string }
 
 func (e *RefusedError) Error() string { return e.Reason }
+
+// RAIDSource is a set of disks from another Linux NAS (a Synology SHR or
+// Basic volume, a plain mdadm array) that the migration assistant can
+// assemble read-only and copy from — docs/ko/design-migration.md §4.
+type RAIDSource struct {
+	Host    string      `json:"host"`    // NAS host name from the md superblocks (e.g. DiskStation)
+	Disks   []string    `json:"disks"`   // kernel names of the disks involved
+	Arrays  []RAIDArray `json:"arrays"`  // data arrays (system/swap arrays are left out)
+	Problem string      `json:"problem"` // why it cannot be copied now ("" = ready)
+}
+
+// RAIDArray is one md array of a RAIDSource.
+type RAIDArray struct {
+	UUID    string   `json:"uuid"`
+	Name    string   `json:"name"`    // e.g. DiskStation:2
+	Level   string   `json:"level"`   // raid1, raid5, ...
+	Devices int      `json:"devices"` // members the array was built with
+	Present int      `json:"present"` // members connected now
+	Members []string `json:"members"` // partition names, e.g. sdg5
+}
+
+// ImportSourceLister is implemented by backends that can copy files in from
+// foreign RAID disks.
+type ImportSourceLister interface {
+	RAIDSources(ctx context.Context) ([]RAIDSource, error)
+}

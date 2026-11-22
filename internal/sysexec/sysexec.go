@@ -24,6 +24,15 @@ var allowed = map[string]bool{
 	"mkfs.xfs":   true,
 	"mkfs.ext4":  true,
 	"mkfs.btrfs": true,
+	// copy-in: copies from a read-only mounted source into the pool.
+	"rsync": true,
+	// copy-in from Synology/mdadm disks: read-only assembly and activation
+	// only (--readonly, LVM metadata_read_only) — see snapraid/raid.go.
+	"mdadm":    true,
+	"blkid":    true,
+	"pvs":      true,
+	"lvs":      true,
+	"vgchange": true,
 }
 
 // Result is a finished command.

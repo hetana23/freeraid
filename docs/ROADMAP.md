@@ -31,7 +31,10 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] Warn when the last sync is 7+ days old or automatic sync is off; explain that changes since the last sync can spoil recovery of other disks
 - [x] Keep freeRaid's `system/` directory out of parity (its rewrites broke recovery of another disk's file in the VM)
 - [ ] Upgrade a healthy disk to a bigger one (copy instead of rebuild from parity)
-- [ ] Parity swap: move parity to a bigger new disk, reuse the old parity disk as data (needed to add a data disk larger than parity)
+- [x] Parity swap: copy the parity file to a bigger new disk (array stays protected), optionally reuse the old parity disk as data; add-disk points to it when a disk is larger than parity (VM: hot-added 10 GB disk, parity file identical, full `snapraid check` OK)
+- [x] Migration assistant step 1: copy files in from a non-array disk (NTFS, exFAT, FAT, ext4, xfs, btrfs) mounted read-only without journal replay, rsync with progress, resumable (VM: FAT32 source; NTFS needs an elevated shell to build a test disk — not yet run)
+- [x] Migration assistant step 2: Synology SHR/Basic and mdadm disk sets — read-only md assembly, read-only LVM, copy every volume; md/LVM auto-assembly disabled in the image and initrd (VM: SHR-like 3-disk RAID5+RAID1+LVM+btrfs built in the VM, also degraded with one disk gone; files identical, md superblock event counts unchanged, nothing assembles on hotplug or at boot — real Synology disks not yet tried)
+- [ ] Migration from a running NAS over the network (SMB)
 - [x] Add data/parity disk: checks (size vs parity, not mounted, not a member), format, save, restart; pool remounts with the new disk (VM)
 - [x] Start with a single data disk (unprotected), add parity later; content copy on the parity disk when data disks are too few (VM)
 - [x] Report when the pool cannot take new files (every data disk below `min_free`; default lowered from 50G to 4G after the VM run)

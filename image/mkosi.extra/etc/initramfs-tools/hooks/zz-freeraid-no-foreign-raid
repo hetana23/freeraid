@@ -1,0 +1,9 @@
+#!/bin/sh
+# freeRaid: keep md/LVM auto-assembly out of the initrd as well, so disks
+# from a Synology (md RAID + LVM) attached at boot are never assembled or
+# activated read-write (docs/ko/design-migration.md §4).
+[ "$1" = prereqs ] && exit 0
+for r in 63-md-raid-arrays.rules 64-md-raid-assembly.rules 69-lvm.rules 69-lvm-metad.rules 56-lvm.rules; do
+	rm -f "$DESTDIR/usr/lib/udev/rules.d/$r" "$DESTDIR/lib/udev/rules.d/$r"
+done
+exit 0

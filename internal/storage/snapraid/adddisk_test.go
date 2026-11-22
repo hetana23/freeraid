@@ -127,7 +127,7 @@ func TestAddDataDiskLargerThanParityRefused(t *testing.T) {
 	l.disks = append(l.disks, storage.Disk{Name: "sdg", Device: e.dev("sdg"), ID: "scsi-huge", SizeBytes: 20 << 30})
 	_, err := e.b.PlanOp(context.Background(), OpAddDisk, addParams("scsi-huge", "data"))
 	var r *storage.RefusedError
-	if !errors.As(err, &r) || !strings.Contains(r.Reason, "패리티 디스크를 먼저") {
+	if !errors.As(err, &r) || !strings.Contains(r.Reason, "패리티 옮기기") {
 		t.Errorf("err = %v", err)
 	}
 }

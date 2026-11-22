@@ -1,0 +1,3 @@
+# Overridden by freeRaid: never assemble or activate foreign RAID/LVM disks
+# automatically — a Synology disk must stay untouched until the migration
+# assistant assembles it read-only (docs/ko/design-migration.md §4).

@@ -125,7 +125,7 @@ func (b *Backend) checkAddDisk(ctx context.Context, ap AddDiskParams) (addition,
 		sc.Parity = append(sc.Parity, ap.ID)
 	} else {
 		if smallestParity > 0 && d.SizeBytes > smallestParity {
-			return refuse("데이터 디스크(%s)가 패리티 디스크(%s)보다 큼 — 더 큰 패리티 디스크를 먼저 추가하세요", gbs(d.SizeBytes), gbs(smallestParity))
+			return refuse("데이터 디스크(%s)가 패리티 디스크(%s)보다 큼 — '패리티 옮기기'로 이 디스크를 패리티로 쓰고, 지금 패리티 디스크는 데이터로 돌리세요", gbs(d.SizeBytes), gbs(smallestParity))
 		}
 		next := 1
 		for _, s := range sc.Data {

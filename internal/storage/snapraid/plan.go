@@ -74,6 +74,10 @@ func (b *Backend) PlanOp(ctx context.Context, op string, params json.RawMessage)
 		p, err = b.planReplace(ctx, params)
 	case OpRebuild:
 		p, err = b.planRebuild()
+	case OpParitySwap:
+		p, err = b.planParitySwap(ctx, params)
+	case OpCopyIn:
+		p, err = b.planCopyIn(ctx, params)
 	default:
 		return storage.Plan{}, fmt.Errorf("%w: %s", storage.ErrUnknownOp, op)
 	}
@@ -174,6 +178,10 @@ func (b *Backend) ApplyOp(ctx context.Context, p storage.Plan, report func(stora
 		return b.applyReplace(ctx, p, report)
 	case OpRebuild:
 		return b.Rebuild(ctx, report)
+	case OpParitySwap:
+		return b.applyParitySwap(ctx, p, report)
+	case OpCopyIn:
+		return b.applyCopyIn(ctx, p, report)
 	default:
 		return fmt.Errorf("%w: %s", storage.ErrUnknownOp, p.Op)
 	}

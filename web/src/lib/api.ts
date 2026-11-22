@@ -199,7 +199,25 @@ export interface Job {
 	reasons?: string[];
 }
 
+export interface RAIDArray {
+	uuid: string;
+	name: string;
+	level: string;
+	devices: number;
+	present: number;
+	members: string[];
+}
+
+// A Synology/mdadm disk set the migration assistant can copy from.
+export interface RAIDSource {
+	host: string;
+	disks: string[];
+	arrays: RAIDArray[];
+	problem: string;
+}
+
 export const api = {
+	importSources: () => get<{ raid: RAIDSource[] }>('/storage/import-sources'),
 	system: () => get<SystemInfo>('/system'),
 	array: () => get<ArrayStatus>('/array'),
 	disks: () => get<Disk[]>('/disks'),

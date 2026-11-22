@@ -3,6 +3,7 @@
 	import ArraySetupCard from '#lib/components/ArraySetupCard.svelte';
 	import AddDiskCard from '#lib/components/AddDiskCard.svelte';
 	import ReplaceDiskCard from '#lib/components/ReplaceDiskCard.svelte';
+	import CopyInCard from '#lib/components/CopyInCard.svelte';
 	import { bytes, percent, roleLabel } from '#lib/format.ts';
 	import { diskWord, statusOf, tempStatus } from '#lib/status.ts';
 	import Card from '#lib/ui/Card.svelte';
@@ -16,6 +17,13 @@
 	// No array yet (read-only "host" backend): offer the import.
 	let canImport = $derived(!!array.data && array.data.dataDisks === 0 && system.data?.backend === 'host');
 	let canAdd = $derived(!!array.data && array.data.dataDisks > 0 && system.data?.backend === 'snapraid' && !(array.data.rebuildPending ?? []).length);
+	// Copy files in from a non-array disk: needs the pool, offered while any
+	// unassigned disk has a filesystem.
+	let canCopyIn = $derived(
+		system.data?.backend === 'snapraid' &&
+			array.data?.state !== 'stopped' &&
+			(disks.data ?? []).some((d) => d.role === 'unassigned' && !d.system && (d.partitions ?? []).some((p) => p.fstype))
+	);
 	let needsReplace = $derived(system.data?.backend === 'snapraid' && (disks.data ?? []).some((d) => d.state === 'missing' && d.role !== 'unassigned'));
 
 	const kind = (d: { transport: string; rotational: boolean }) =>
@@ -33,6 +41,9 @@
 {/if}
 {#if needsReplace && disks.data}
 	<div class="import"><ReplaceDiskCard disks={disks.data} writable={!!system.data?.writable} protected={(array.data?.parityDisks ?? 0) > 0} /></div>
+{/if}
+{#if canCopyIn && disks.data}
+	<div class="import"><CopyInCard disks={disks.data} writable={!!system.data?.writable} /></div>
 {/if}
 {#if canAdd && disks.data}
 	<div class="import"><AddDiskCard disks={disks.data} writable={!!system.data?.writable} protected={(array.data?.parityDisks ?? 0) > 0} /></div>

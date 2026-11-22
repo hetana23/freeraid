@@ -33,7 +33,9 @@ export const jobKindLabel: Record<string, string> = {
 	create: '어레이 만들기',
 	'add-disk': '디스크 추가',
 	replace: '디스크 교체',
-	rebuild: '디스크 복구'
+	rebuild: '디스크 복구',
+	'parity-swap': '패리티 옮기기',
+	'copy-in': '파일 가져오기'
 };
 
 export function percent(used: number, total: number): number {

@@ -1,0 +1,6 @@
+# freeRaid: do not assemble arrays in the initrd, do not run checks or the
+# monitor daemon (see /etc/mdadm/mdadm.conf).
+INITRDSTART='none'
+AUTOCHECK=false
+AUTOSCAN=false
+START_DAEMON=false

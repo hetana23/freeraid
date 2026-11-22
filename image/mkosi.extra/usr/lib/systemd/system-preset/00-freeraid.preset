@@ -8,3 +8,11 @@ enable systemd-resolved.service
 # SSH is off until the user enables it (docs/ko/design-os-image.md §6.1).
 disable ssh.service
 disable ssh.socket
+# Foreign RAID/LVM disks (Synology) are only assembled read-only by the
+# migration assistant, never by background services.
+disable mdmonitor.service
+disable mdmonitor-oneshot.timer
+disable mdcheck_start.timer
+disable mdcheck_continue.timer
+disable lvm2-monitor.service
+disable lvm2-lvmpolld.socket

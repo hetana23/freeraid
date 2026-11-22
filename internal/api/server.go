@@ -93,6 +93,7 @@ func New(d Deps) *Server {
 	s.mux.HandleFunc("POST /api/v1/storage/plans", s.createPlan)
 	s.mux.HandleFunc("GET /api/v1/storage/plans/{id}", s.getPlan)
 	s.mux.HandleFunc("POST /api/v1/storage/plans/{id}/apply", s.applyPlan)
+	s.mux.HandleFunc("GET /api/v1/storage/import-sources", s.importSources)
 	s.mux.HandleFunc("GET /api/v1/jobs", s.listJobs)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}", s.getJob)
 	s.mux.HandleFunc("POST /api/v1/jobs/{id}/cancel", s.cancelJob)
@@ -164,6 +165,24 @@ func (s *Server) disks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
+}
+
+// importSources lists foreign RAID disk sets (Synology) that the copy-in
+// operation can read. Reading md superblocks does not change the disks.
+func (s *Server) importSources(w http.ResponseWriter, r *http.Request) {
+	out := struct {
+		RAID []storage.RAIDSource `json:"raid"`
+	}{RAID: []storage.RAIDSource{}}
+	if l, ok := s.store.(storage.ImportSourceLister); ok {
+		src, err := l.RAIDSources(r.Context())
+		if err != nil {
+			slog.Error("import sources", "err", err)
+			writeError(w, http.StatusInternalServerError, "failed to look for RAID disks")
+			return
+		}
+		out.RAID = append(out.RAID, src...)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) array(w http.ResponseWriter, r *http.Request) {
