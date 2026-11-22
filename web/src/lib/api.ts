@@ -167,6 +167,7 @@ export interface DiskRef {
 	device: string;
 	model: string;
 	serial: string;
+	sizeBytes: number;
 }
 
 // A previewed operation (design §6.1): nothing changes until applied.
@@ -208,8 +209,8 @@ export const api = {
 	notifications: () => get<Notification[]>('/notifications'),
 	jobs: () => get<Job[]>('/jobs'),
 	createPlan: (op: string, params?: unknown) => post<Plan>('/storage/plans', { op, params }),
-	applyPlan: (id: string, serials: string[]) =>
-		post<Job>(`/storage/plans/${encodeURIComponent(id)}/apply`, { serials }),
+	applyPlan: (id: string, acknowledged: boolean) =>
+		post<Job>(`/storage/plans/${encodeURIComponent(id)}/apply`, { acknowledged }),
 	startSync: () => post<Job>('/storage/sync', {}),
 	startScrub: () => post<Job>('/storage/scrub', {}),
 	cancelJob: (id: string) => post(`/jobs/${encodeURIComponent(id)}/cancel`),

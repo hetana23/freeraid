@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/freeraid/freeraid/internal/storage/arrayconf"
 )
 
 // OpImport registers disks that already hold a filesystem as a SnapRAID
@@ -27,26 +27,14 @@ type ImportParams struct {
 	Data   []string `json:"data"` // become disk1, disk2, ... in this order
 }
 
-// ImportOptions wires the import to the running daemon.
-type ImportOptions struct {
-	ConfigPath string        // the boot USB's freeraid.yaml
-	Writable   bool          // false when running on the built-in config (no USB)
-	Base       config.Config // current config; only storage is replaced
-	Restart    func()        // ask the daemon to restart into the new backend
-	// RestartDelay lets the job finish and be seen before the restart (default 3 s).
-	RestartDelay time.Duration
-}
+// SetupOptions wires array setup (import, create) to the running daemon.
+type SetupOptions = arrayconf.Options
 
 // importable filesystems: what SnapRAID data/parity disks may use.
 var importFS = []string{"xfs", "ext4", "btrfs"}
 
-// EnableImport turns on the import plan.
-func (b *Backend) EnableImport(o ImportOptions) {
-	if o.RestartDelay == 0 {
-		o.RestartDelay = 3 * time.Second
-	}
-	b.importOpts = &o
-}
+// EnableSetup turns on the import and create plans.
+func (b *Backend) EnableSetup(o SetupOptions) { b.setup = &o }
 
 // Fingerprint implements storage.Planner: disks, partitions, filesystems
 // and mounts as discovered right now.
@@ -69,11 +57,14 @@ func (b *Backend) Fingerprint(ctx context.Context) (string, error) {
 
 // PlanOp implements storage.Planner.
 func (b *Backend) PlanOp(ctx context.Context, op string, params json.RawMessage) (storage.Plan, error) {
-	if op != OpImport || b.importOpts == nil {
+	if b.setup == nil || (op != OpImport && op != OpCreate) {
 		return storage.Plan{}, fmt.Errorf("%w: %s", storage.ErrUnknownOp, op)
 	}
-	if !b.importOpts.Writable {
-		return storage.Plan{}, &storage.RefusedError{Reason: "부팅 USB의 설정을 쓸 수 없어 가져오기를 저장할 수 없습니다 (내장 설정으로 동작 중)"}
+	if op == OpCreate {
+		return b.planCreateOp(ctx, params)
+	}
+	if !b.setup.Writable {
+		return storage.Plan{}, &storage.RefusedError{Reason: arrayconf.NotWritable}
 	}
 	var ip ImportParams
 	if err := json.Unmarshal(params, &ip); err != nil {
@@ -194,41 +185,46 @@ func (b *Backend) planImport(ip ImportParams, disks []storage.Disk) (config.Snap
 			"재시작하는 동안 몇 초간 화면이 끊깁니다",
 		},
 	}
+	if len(parity) == 0 {
+		plan.Warnings = append([]string{noParityWarning}, plan.Warnings...)
+		plan.Steps[3].Title = "이후 할 일: 패리티 디스크를 추가해 보호 시작"
+	}
 	return sc, problems, plan
 }
 
+// noParityWarning explains a start without parity (allowed since a home
+// user may begin with a single disk and add parity later).
+const noParityWarning = "패리티 디스크 없이 시작합니다 — 디스크가 고장 나면 그 디스크의 파일을 잃습니다. 나중에 디스크 화면에서 패리티 디스크를 추가할 수 있습니다"
+
 func gb(n uint64) string { return fmt.Sprintf("%.1f GB", float64(n)/1e9) }
 
-// ApplyOp implements storage.Planner: save the config, then restart.
+// ApplyOp implements storage.Planner.
 func (b *Backend) ApplyOp(ctx context.Context, p storage.Plan, report func(storage.Progress)) error {
-	if p.Op != OpImport || b.importOpts == nil {
+	if b.setup == nil {
 		return fmt.Errorf("%w: %s", storage.ErrUnknownOp, p.Op)
 	}
-	var ip ImportParams
-	if err := json.Unmarshal(p.Params, &ip); err != nil {
-		return err
+	switch p.Op {
+	case OpImport:
+		var ip ImportParams
+		if err := json.Unmarshal(p.Params, &ip); err != nil {
+			return err
+		}
+		disks, err := b.lister.List(ctx)
+		if err != nil {
+			return err
+		}
+		sc, problems, _ := b.planImport(ip, disks)
+		if len(problems) > 0 {
+			return errors.New(strings.Join(problems, "; "))
+		}
+		return b.saveAndRestart(sc, report)
+	case OpCreate:
+		return b.applyCreate(ctx, p, report)
 	}
-	disks, err := b.lister.List(ctx)
-	if err != nil {
-		return err
-	}
-	sc, problems, _ := b.planImport(ip, disks)
-	if len(problems) > 0 {
-		return errors.New(strings.Join(problems, "; "))
-	}
-	cfg := b.importOpts.Base
-	cfg.Storage = config.StorageConfig{Backend: "snapraid", SnapRAID: &sc}
-	report(storage.Progress{Indefinite: true, Message: "부팅 USB에 설정 저장", LogLine: "save " + b.importOpts.ConfigPath})
-	if err := config.Save(b.importOpts.ConfigPath, cfg); err != nil {
-		return fmt.Errorf("save config: %w", err)
-	}
-	report(storage.Progress{Indefinite: true, Message: "freeraidd 재시작 예약", LogLine: "restart into the snapraid backend"})
-	if b.importOpts.Restart != nil {
-		// Let the job finish and be seen as succeeded before restarting.
-		go func(d time.Duration, restart func()) {
-			time.Sleep(d)
-			restart()
-		}(b.importOpts.RestartDelay, b.importOpts.Restart)
-	}
-	return nil
+	return fmt.Errorf("%w: %s", storage.ErrUnknownOp, p.Op)
+}
+
+// saveAndRestart writes the new layout and restarts into it.
+func (b *Backend) saveAndRestart(sc config.SnapRAIDConfig, report func(storage.Progress)) error {
+	return b.setup.Commit(sc, report)
 }

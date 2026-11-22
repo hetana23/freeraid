@@ -22,12 +22,15 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] SnapRAID step 2: sync/scrub jobs with progress and cancel (SIGINT), cron schedules, sync guard, local-only write API (VM)
 - [x] Missing data disk: keep `status` (still works), skip `diff`, report what a rebuild would restore (VM)
 - [x] Planned stop/start of the array (VM); stopping Docker/VMs first comes with those features
-- [x] Plan → preview → confirm → apply (serial confirmation, state fingerprint, expiry), forced sync only via a plan (VM)
+- [x] Plan → preview → confirm → apply (explicit erase acknowledgement, state fingerprint, expiry), forced sync only via a plan (VM)
 - [ ] Warn when a disk holding a SnapRAID content file is nearly full (a full one makes sync fail — seen in the VM)
 - [x] Import existing disks without formatting: checks, safe config save, restart into the snapraid backend (VM)
-- [ ] Create a new array (partition/format; adds sgdisk/mkfs to the sysexec allow list)
+- [x] Create a new array: by-id wipefs/sgdisk/mkfs, re-check right before erasing, erase acknowledgement, restart into snapraid (VM)
+- [ ] Hide SnapRAID's `.snapraid.content.lock` from the pool root (cosmetic)
 - [ ] Disk replacement wizard (`fix -d`, `check`, sync)
-- [ ] Add data/parity disk
+- [x] Add data/parity disk: checks (size vs parity, not mounted, not a member), format, save, restart; pool remounts with the new disk (VM)
+- [x] Start with a single data disk (unprotected), add parity later; content copy on the parity disk when data disks are too few (VM)
+- [x] Report when the pool cannot take new files (every data disk below `min_free`; default lowered from 50G to 4G after the VM run)
 - [ ] Spin-down settings
 - [ ] Disk detail page; mark virtual disks (their SMART data is meaningless)
 

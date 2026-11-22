@@ -40,7 +40,6 @@ func TestSnapRAIDValidation(t *testing.T) {
 		mutate func(*SnapRAIDConfig)
 		want   string
 	}{
-		"no parity":       {func(s *SnapRAIDConfig) { s.Parity = nil }, "parity disk is required"},
 		"no data":         {func(s *SnapRAIDConfig) { s.Data = nil }, "data disk is required"},
 		"seven parity":    {func(s *SnapRAIDConfig) { s.Parity = []string{"a", "b", "c", "d", "e", "f", "g"} }, "at most 6"},
 		"bad slot":        {func(s *SnapRAIDConfig) { s.Data[0].Slot = "media" }, "disk1..disk99"},
@@ -70,6 +69,16 @@ func TestSnapRAIDValidation(t *testing.T) {
 				t.Errorf("err = %v, want it to mention %q", err, c.want)
 			}
 		})
+	}
+}
+
+func TestNoParityIsAllowed(t *testing.T) {
+	s := SnapRAIDConfig{Data: []DataSlot{{Slot: "disk1", ID: "ata-A"}}}
+	if err := s.Validate(); err != nil {
+		t.Fatalf("a single data disk without parity must be valid: %v", err)
+	}
+	if s.Protected() {
+		t.Error("no parity means not protected")
 	}
 }
 

@@ -53,8 +53,11 @@ type DataSlot struct {
 type PoolConfig struct {
 	Mount        string `yaml:"mount"`         // default /mnt/user
 	CreatePolicy string `yaml:"create_policy"` // epmfs | mfs | lfs | pfrd
-	MinFree      string `yaml:"min_free"`      // mergerfs minfreespace, e.g. 50G
+	MinFree      string `yaml:"min_free"`      // mergerfs minfreespace, e.g. 4G
 }
+
+// Protected reports whether the layout has parity at all.
+func (s SnapRAIDConfig) Protected() bool { return len(s.Parity) > 0 }
 
 // AutostartEnabled reports whether the array should start with the daemon.
 func (s SnapRAIDConfig) AutostartEnabled() bool { return s.Autostart == nil || *s.Autostart }
@@ -68,7 +71,10 @@ func (s SnapRAIDConfig) WithDefaults() SnapRAIDConfig {
 		s.Pool.CreatePolicy = "epmfs"
 	}
 	if s.Pool.MinFree == "" {
-		s.Pool.MinFree = "50G"
+		// mergerfs's own default. Larger values make the pool refuse new files
+		// once every disk has less free space than this (seen in the VM with
+		// 50G on 8 GB disks: "No space left on device" on an empty array).
+		s.Pool.MinFree = "4G"
 	}
 	if s.Filesystem == "" {
 		s.Filesystem = "xfs"
@@ -108,10 +114,9 @@ func (s SnapRAIDConfig) Validate() error {
 	var errs []error
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf("storage.snapraid: "+format, a...)) }
 
-	switch n := len(s.Parity); {
-	case n == 0:
-		add("at least one parity disk is required")
-	case n > 6:
+	// Zero parity disks is allowed: an array can start with a single data
+	// disk and get parity later. It is then unprotected (UI warns).
+	if n := len(s.Parity); n > 6 {
 		add("at most 6 parity disks are supported, got %d", n)
 	}
 	if len(s.Data) == 0 {
@@ -153,7 +158,7 @@ func (s SnapRAIDConfig) Validate() error {
 		add("pool.create_policy %q is not one of %s", p.CreatePolicy, strings.Join(policies, ", "))
 	}
 	if !minFreeRE.MatchString(p.MinFree) {
-		add("pool.min_free %q must look like 50G", p.MinFree)
+		add("pool.min_free %q must look like 4G", p.MinFree)
 	}
 	if fs := s.WithDefaults().Filesystem; !slices.Contains(fsTypes, fs) {
 		add("filesystem %q is not one of %s", fs, strings.Join(fsTypes, ", "))
@@ -182,4 +187,34 @@ func (s SnapRAIDConfig) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// MinFreeBytes converts pool.min_free ("4G", "500M", "1T", "1048576") to bytes.
+func (p PoolConfig) MinFreeBytes() uint64 {
+	v := p.MinFree
+	if v == "" {
+		return 0
+	}
+	mult := uint64(1)
+	switch v[len(v)-1] {
+	case 'K':
+		mult = 1 << 10
+	case 'M':
+		mult = 1 << 20
+	case 'G':
+		mult = 1 << 30
+	case 'T':
+		mult = 1 << 40
+	}
+	if mult > 1 {
+		v = v[:len(v)-1]
+	}
+	var n uint64
+	for _, c := range v {
+		if c < '0' || c > '9' {
+			return 0
+		}
+		n = n*10 + uint64(c-'0')
+	}
+	return n * mult
 }

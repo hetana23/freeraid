@@ -19,6 +19,8 @@ type Status struct {
 	// Warnings are SnapRAID's "WARNING!" messages other than the
 	// not-fully-synced one (e.g. content files of different size).
 	Warnings []string
+	// Fresh: no content file exists yet (never synced, e.g. a new array).
+	Fresh bool
 	// DiskFiles is the file count per data disk from SnapRAID's own records.
 	// It stays available while a disk is missing: it is what a rebuild of
 	// that disk would bring back.
@@ -88,7 +90,32 @@ func ParseStatus(out string) Status {
 			s.Errors, _ = strconv.Atoi(reErrors.FindStringSubmatch(t)[1])
 		}
 	}
+	s.Warnings, s.Fresh = cleanWarnings(s.Warnings, out)
 	return s
+}
+
+// noContent is printed when no copy of the content file exists — the
+// normal state of an array that has never been synced.
+const noContent = "No content file found. Assuming empty."
+
+// cleanWarnings drops SnapRAID warnings that are expected rather than
+// alarming (captured on a freshly created array in the VM):
+//   - "Free space info will be valid after the first sync." — always informational;
+//   - "Content file ... not found, attempting with another copy..." — expected
+//     when *no* copy exists yet (followed by noContent). If only some copies
+//     are missing, the warning stays: that is a real problem.
+func cleanWarnings(ws []string, out string) ([]string, bool) {
+	fresh := strings.Contains(out, noContent)
+	var kept []string
+	for _, w := range ws {
+		switch {
+		case strings.HasPrefix(w, "Free space info will be valid after the first sync"):
+		case fresh && strings.HasPrefix(w, "Content file") && strings.Contains(w, "not found"):
+		default:
+			kept = append(kept, w)
+		}
+	}
+	return kept, fresh
 }
 
 // Changes is what changed since the last sync (`snapraid diff`).
@@ -97,6 +124,7 @@ type Changes struct {
 	// Warnings are SnapRAID's own alarms, e.g. all files of a disk missing —
 	// the situation where a blind sync would destroy the ability to recover.
 	Warnings []string
+	Fresh    bool // never synced: no content file yet
 }
 
 // Pending reports whether anything is unprotected until the next sync.
@@ -142,7 +170,7 @@ func ParseDiff(out string) Changes {
 			warn[len(warn)-1] += " " + t
 		}
 	}
-	c.Warnings = warn
+	c.Warnings, c.Fresh = cleanWarnings(warn, out)
 	return c
 }
 

@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/freeraid/freeraid/internal/config"
@@ -57,11 +58,17 @@ func TestTwoParityContentCopies(t *testing.T) {
 	golden(t, "snapraid-2parity.conf", l.SnapRAIDConf().Content)
 }
 
-func TestContentCopiesCappedByDataDisks(t *testing.T) {
+func TestContentFallsBackToParityDisks(t *testing.T) {
 	c := testConfig()
 	c.Data = c.Data[:1]
-	if l := NewLayout(c); len(l.Content) != 1 {
-		t.Fatalf("one data disk can hold only one copy, got %v", l.Content)
+	l := NewLayout(c)
+	want := []string{"/mnt/disk1/.snapraid.content", "/mnt/parity1/.snapraid.content"}
+	if !slices.Equal(l.Content, want) {
+		t.Fatalf("1 parity + 1 data needs a copy on the parity disk: got %v", l.Content)
+	}
+	c.Parity = nil
+	if l := NewLayout(c); len(l.Content) != 0 {
+		t.Fatalf("no content files without parity: %v", l.Content)
 	}
 }
 

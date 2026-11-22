@@ -1,13 +1,12 @@
 // Package plan keeps previewed storage plans until they are applied or
-// expire, and checks the user's confirmation before one may run.
+// expire, and checks the user's acknowledgement before a plan that erases
+// disks may run.
 package plan
 
 import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -20,14 +19,10 @@ const TTL = 10 * time.Minute
 var (
 	ErrNotFound = errors.New("no such plan (expired or already used)")
 	ErrExpired  = errors.New("plan expired; preview it again")
+	// ErrNotAcknowledged: the plan erases disks and the user did not tick
+	// "I understand the data will be erased".
+	ErrNotAcknowledged = errors.New("this plan erases disks: acknowledge it first")
 )
-
-// ConfirmError lists the disks whose serial confirmation was missing or wrong.
-type ConfirmError struct{ Disks []string }
-
-func (e *ConfirmError) Error() string {
-	return "serial confirmation missing or wrong for: " + strings.Join(e.Disks, ", ")
-}
 
 // Store holds plans in memory. A reboot (RAM-booted OS) drops them, which
 // is the safe outcome.
@@ -67,15 +62,14 @@ func (s *Store) Get(id string) (storage.Plan, error) {
 	return p, nil
 }
 
-// Take checks the confirmation and removes the plan, so it can be applied
-// only once. serials are the last four characters typed for each disk in
-// Destroys, in any order.
-func (s *Store) Take(id string, serials []string) (storage.Plan, error) {
+// Take checks the acknowledgement and removes the plan, so it can be
+// applied only once. Plans that erase disks need acknowledged == true.
+func (s *Store) Take(id string, acknowledged bool) (storage.Plan, error) {
 	p, err := s.Get(id)
 	if err != nil {
 		return p, err
 	}
-	if err := CheckSerials(p, serials); err != nil {
+	if err := CheckAck(p, acknowledged); err != nil {
 		return p, err
 	}
 	s.mu.Lock()
@@ -84,46 +78,14 @@ func (s *Store) Take(id string, serials []string) (storage.Plan, error) {
 	return p, nil
 }
 
-// CheckSerials requires, for every disk to be erased, the last four
-// characters of its serial (case-insensitive). Each typed value can
-// confirm one disk only.
-func CheckSerials(p storage.Plan, typed []string) error {
-	left := make([]string, 0, len(typed))
-	for _, t := range typed {
-		left = append(left, strings.ToUpper(strings.TrimSpace(t)))
-	}
-	var bad []string
-	for _, d := range p.Destroys {
-		want := strings.ToUpper(last4(d.Serial))
-		found := -1
-		for i, t := range left {
-			if t == want && want != "" {
-				found = i
-				break
-			}
-		}
-		if found < 0 {
-			name := d.Slot
-			if name == "" {
-				name = d.Device
-			}
-			bad = append(bad, fmt.Sprintf("%s (%s)", name, d.Model))
-			continue
-		}
-		left = append(left[:found], left[found+1:]...)
-	}
-	if len(bad) > 0 {
-		return &ConfirmError{Disks: bad}
+// CheckAck requires an explicit acknowledgement for plans that erase disks.
+// (A serial-number confirmation was tried first and dropped: almost nobody
+// knows their disks' serials.)
+func CheckAck(p storage.Plan, acknowledged bool) error {
+	if len(p.Destroys) > 0 && !acknowledged {
+		return ErrNotAcknowledged
 	}
 	return nil
-}
-
-func last4(s string) string {
-	s = strings.TrimSpace(s)
-	if len(s) <= 4 {
-		return s
-	}
-	return s[len(s)-4:]
 }
 
 func (s *Store) gcLocked() {

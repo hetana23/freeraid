@@ -34,9 +34,9 @@ func importEnv(t *testing.T) (*Backend, string, *atomic.Int32) {
 	}
 	disks := []storage.Disk{
 		{ID: "usb-boot", Name: "sda", System: true, Partitions: []storage.Partition{part("sda1", "vfat", 1e9)}},
-		{ID: "ata-P", Name: "sdb", Serial: "P1", Partitions: []storage.Partition{part("sdb1", "ext4", 8e9)}},
-		{ID: "ata-A", Name: "sdc", Serial: "A1", Partitions: []storage.Partition{part("sdc1", "xfs", 8e9)}},
-		{ID: "ata-B", Name: "sdd", Serial: "B1", Partitions: []storage.Partition{part("sdd1", "xfs", 4e9)}},
+		{ID: "ata-P", Name: "sdb", Serial: "P1", SizeBytes: 8e9, Partitions: []storage.Partition{part("sdb1", "ext4", 8e9)}},
+		{ID: "ata-A", Name: "sdc", Serial: "A1", SizeBytes: 8e9, Partitions: []storage.Partition{part("sdc1", "xfs", 8e9)}},
+		{ID: "ata-B", Name: "sdd", Serial: "B1", SizeBytes: 4e9, Partitions: []storage.Partition{part("sdd1", "xfs", 4e9)}},
 		{ID: "ata-N", Name: "sde", Partitions: []storage.Partition{part("sde1", "ntfs", 4e9)}},
 		{ID: "ata-M", Name: "sdf", Partitions: []storage.Partition{part("sdf1", "xfs", 4e9, "/media/usb")}},
 		{ID: "ata-R", Name: "sdg"},
@@ -56,7 +56,7 @@ func importEnv(t *testing.T) (*Backend, string, *atomic.Int32) {
 	restarts := new(atomic.Int32)
 	base := config.Default()
 	base.Storage.Backend = "host"
-	b.EnableImport(ImportOptions{ConfigPath: cfgPath, Writable: true, Base: base,
+	b.EnableSetup(SetupOptions{ConfigPath: cfgPath, Writable: true, Base: base,
 		Restart: func() { restarts.Add(1) }, RestartDelay: time.Millisecond})
 	return b, cfgPath, restarts
 }
@@ -130,7 +130,7 @@ func TestImportRefusals(t *testing.T) {
 
 func TestImportNeedsWritableUSB(t *testing.T) {
 	b, _, _ := importEnv(t)
-	b.importOpts.Writable = false
+	b.setup.Writable = false
 	var r *storage.RefusedError
 	if _, err := b.PlanOp(context.Background(), OpImport, params([]string{"ata-P"}, "ata-A")); !errors.As(err, &r) {
 		t.Errorf("err = %v", err)

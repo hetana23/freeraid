@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { useArray, useDisks, useSystem } from '#lib/live.svelte.ts';
-	import ImportCard from '#lib/components/ImportCard.svelte';
+	import ArraySetupCard from '#lib/components/ArraySetupCard.svelte';
+	import AddDiskCard from '#lib/components/AddDiskCard.svelte';
 	import { bytes, percent, roleLabel } from '#lib/format.ts';
 	import { diskWord, statusOf, tempStatus } from '#lib/status.ts';
 	import Card from '#lib/ui/Card.svelte';
@@ -13,6 +14,7 @@
 	const system = useSystem();
 	// No array yet (read-only "host" backend): offer the import.
 	let canImport = $derived(!!array.data && array.data.dataDisks === 0 && system.data?.backend === 'host');
+	let canAdd = $derived(!!array.data && array.data.dataDisks > 0 && system.data?.backend === 'snapraid');
 
 	const kind = (d: { transport: string; rotational: boolean }) =>
 		d.transport === 'nvme' ? 'NVMe' : d.rotational ? 'HDD' : 'SSD';
@@ -25,7 +27,10 @@
 {/if}
 
 {#if canImport && disks.data}
-	<div class="import"><ImportCard disks={disks.data} writable={!!system.data?.writable} /></div>
+	<div class="import"><ArraySetupCard disks={disks.data} writable={!!system.data?.writable} /></div>
+{/if}
+{#if canAdd && disks.data}
+	<div class="import"><AddDiskCard disks={disks.data} writable={!!system.data?.writable} protected={(array.data?.parityDisks ?? 0) > 0} /></div>
 {/if}
 
 <Card title="All disks">

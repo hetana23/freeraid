@@ -31,42 +31,31 @@ func TestPutGetExpire(t *testing.T) {
 func TestTakeIsSingleUse(t *testing.T) {
 	s := NewStore()
 	p := s.Put(storage.Plan{Op: "start"})
-	if _, err := s.Take(p.ID, nil); err != nil {
+	if _, err := s.Take(p.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Take(p.ID, nil); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Take(p.ID, false); !errors.Is(err, ErrNotFound) {
 		t.Errorf("second apply: %v", err)
 	}
 }
 
-func TestSerialConfirmation(t *testing.T) {
-	p := storage.Plan{Destroys: []storage.DiskRef{
-		{Slot: "disk2", Model: "ST4000VN008", Serial: "ZDH3000C"},
-		{Slot: "", Device: "/dev/sdf", Model: "WD80", Serial: "VK2000BB"},
-	}}
-	cases := map[string]struct {
-		typed []string
-		ok    bool
-	}{
-		"both, any order, any case": {[]string{"00bb", "000C"}, true},
-		"one missing":               {[]string{"000C"}, false},
-		"wrong digits":              {[]string{"000C", "1234"}, false},
-		"same value twice":          {[]string{"000C", "000C"}, false},
-		"nothing":                   {nil, false},
+func TestErasingPlansNeedAcknowledgement(t *testing.T) {
+	erase := storage.Plan{Destroys: []storage.DiskRef{{Slot: "disk2", Model: "ST4000VN008"}}}
+	if err := CheckAck(erase, false); !errors.Is(err, ErrNotAcknowledged) {
+		t.Errorf("unacknowledged erase: %v", err)
 	}
-	for name, c := range cases {
-		err := CheckSerials(p, c.typed)
-		var ce *ConfirmError
-		if c.ok != (err == nil) || (!c.ok && !errors.As(err, &ce)) {
-			t.Errorf("%s: err = %v", name, err)
-		}
+	if err := CheckAck(erase, true); err != nil {
+		t.Errorf("acknowledged erase: %v", err)
 	}
-	// A plan that erases nothing needs no confirmation.
-	if err := CheckSerials(storage.Plan{}, nil); err != nil {
-		t.Errorf("no destroys: %v", err)
+	if err := CheckAck(storage.Plan{}, false); err != nil {
+		t.Errorf("a plan that erases nothing needs no acknowledgement: %v", err)
 	}
-	// A disk without a readable serial can never be confirmed by typing.
-	if err := CheckSerials(storage.Plan{Destroys: []storage.DiskRef{{Slot: "disk9"}}}, []string{""}); err == nil {
-		t.Error("empty serial must not be confirmable")
+	s := NewStore()
+	p := s.Put(erase)
+	if _, err := s.Take(p.ID, false); !errors.Is(err, ErrNotAcknowledged) {
+		t.Fatalf("take: %v", err)
+	}
+	if _, err := s.Take(p.ID, true); err != nil {
+		t.Errorf("a refused take must not burn the plan: %v", err)
 	}
 }

@@ -21,6 +21,9 @@ func (b *Backend) Schedule() (syncSpec, scrubSpec string, scrub storage.ScrubOpt
 // ready refuses maintenance unless every array disk is mounted: SnapRAID
 // would otherwise fail midway or, worse, treat a missing disk as emptied.
 func (b *Backend) ready() error {
+	if !b.Protected() {
+		return errors.New("패리티 디스크가 없어 동기화·검사를 할 수 없습니다 — 먼저 패리티 디스크를 추가하세요")
+	}
 	mounts, err := b.mounts()
 	if err != nil {
 		return err

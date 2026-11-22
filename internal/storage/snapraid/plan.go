@@ -55,7 +55,7 @@ func (b *Backend) memberDirs() []string {
 }
 
 // PlanOp implements storage.Planner.
-func (b *Backend) PlanOp(ctx context.Context, op string, _ json.RawMessage) (storage.Plan, error) {
+func (b *Backend) PlanOp(ctx context.Context, op string, params json.RawMessage) (storage.Plan, error) {
 	fp, err := b.Fingerprint(ctx)
 	if err != nil {
 		return storage.Plan{}, err
@@ -68,6 +68,8 @@ func (b *Backend) PlanOp(ctx context.Context, op string, _ json.RawMessage) (sto
 		p, err = b.planStart()
 	case OpForceSync:
 		p, err = b.planForceSync(ctx)
+	case OpAddDisk:
+		p, err = b.planAddDisk(ctx, params)
 	default:
 		return storage.Plan{}, fmt.Errorf("%w: %s", storage.ErrUnknownOp, op)
 	}
@@ -162,6 +164,8 @@ func (b *Backend) ApplyOp(ctx context.Context, p storage.Plan, report func(stora
 		return b.Start(ctx)
 	case OpForceSync:
 		return b.Sync(ctx, storage.SyncOptions{Force: true}, report)
+	case OpAddDisk:
+		return b.applyAddDisk(ctx, p, report)
 	default:
 		return fmt.Errorf("%w: %s", storage.ErrUnknownOp, p.Op)
 	}

@@ -12,3 +12,5 @@ blank lines dropped, ANSI codes stripped). Used by parse_test.go.
 | status-content-mismatch.txt | status-synced.txt plus the two warning lines SnapRAID printed after the VM was hard-reset right after a sync (content files of different size) |
 | status-missing-disk.txt | `snapraid status` with disk3 removed from the VM: still works (exit 0) and still lists disk3's files (histogram filtered) |
 | diff-missing-disk.txt | `snapraid diff` with disk3 removed: exit 1, "Error accessing 'disk' '/mnt/disk3/' ..." |
+| status-fresh.txt | `snapraid status` on a freshly created (never synced) array: "No content file found. Assuming empty." plus two expected WARNING lines |
+| diff-fresh.txt | `snapraid diff` on the same fresh array |

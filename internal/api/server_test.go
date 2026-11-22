@@ -299,7 +299,7 @@ func TestUnknownOpAndForcedSyncShortcut(t *testing.T) {
 }
 
 // destroyingPlanner returns a plan that erases a disk, to exercise the
-// serial confirmation path.
+// acknowledgement path.
 type destroyingPlanner struct{ *mock.Backend }
 
 func (d destroyingPlanner) PlanOp(ctx context.Context, op string, params json.RawMessage) (storage.Plan, error) {
@@ -308,16 +308,16 @@ func (d destroyingPlanner) PlanOp(ctx context.Context, op string, params json.Ra
 		Destroys: []storage.DiskRef{{Slot: "disk2", Model: "ST4000VN008", Serial: "ZDH3000C"}}}, nil
 }
 
-func TestApplyNeedsSerialConfirmation(t *testing.T) {
+func TestApplyErasingPlanNeedsAcknowledgement(t *testing.T) {
 	jm := jobs.NewManager("", nil)
 	h := New(Deps{Storage: destroyingPlanner{mock.New()}, Inventory: inventory.NewMock(), Jobs: jm})
 	p, _ := createPlan(t, h, "erase")
-	if rec := post(t, h, "/api/v1/storage/plans/"+p.ID+"/apply", `{"serials":["9999"]}`); rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("wrong serial: %d", rec.Code)
+	if rec := post(t, h, "/api/v1/storage/plans/"+p.ID+"/apply", `{}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("not acknowledged: %d", rec.Code)
 	}
-	// A wrong confirmation does not burn the plan.
-	if rec := post(t, h, "/api/v1/storage/plans/"+p.ID+"/apply", `{"serials":["000c"]}`); rec.Code != http.StatusAccepted {
-		t.Fatalf("right serial: %d %s", rec.Code, rec.Body)
+	// A refused apply does not burn the plan.
+	if rec := post(t, h, "/api/v1/storage/plans/"+p.ID+"/apply", `{"acknowledged":true}`); rec.Code != http.StatusAccepted {
+		t.Fatalf("acknowledged: %d %s", rec.Code, rec.Body)
 	}
 	jm.Wait()
 }

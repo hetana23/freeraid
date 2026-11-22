@@ -9,8 +9,8 @@ import (
 
 // Plan is a preview of a storage operation — docs/ko/design-snapraid-backend.md §6.1.
 // Nothing changes until the plan is applied; applying re-checks the disk
-// state (Fingerprint) and, for every disk in Destroys, the confirmation of
-// its serial number.
+// state (Fingerprint) and, if any disk is in Destroys, needs the user's
+// explicit acknowledgement that its data will be erased.
 type Plan struct {
 	ID          string    `json:"id"`
 	Op          string    `json:"op"`
@@ -33,11 +33,12 @@ type Step struct {
 
 // DiskRef identifies a disk in a plan.
 type DiskRef struct {
-	Slot   string `json:"slot"` // disk2, parity1, or "" for an unassigned disk
-	ID     string `json:"id"`
-	Device string `json:"device"`
-	Model  string `json:"model"`
-	Serial string `json:"serial"`
+	Slot      string `json:"slot"` // disk2, parity1, or "" for an unassigned disk
+	ID        string `json:"id"`
+	Device    string `json:"device"`
+	Model     string `json:"model"`
+	Serial    string `json:"serial"`
+	SizeBytes uint64 `json:"sizeBytes"`
 }
 
 // Planner is implemented by backends that support planned operations.

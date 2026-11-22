@@ -15,7 +15,9 @@ import (
 
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/freeraid/freeraid/internal/storage/arrayconf"
 	"github.com/freeraid/freeraid/internal/storage/discovery"
+	"github.com/freeraid/freeraid/internal/storage/diskprep"
 	"github.com/freeraid/freeraid/internal/sysexec"
 )
 
@@ -46,7 +48,9 @@ type Backend struct {
 	now       func() time.Time
 	discTTL   time.Duration
 	statusTTL time.Duration
-	root      string // prefix for content-file paths (tests relocate /mnt)
+	root      string             // prefix for content-file paths (tests relocate /mnt)
+	layoutOpt *arrayconf.Options // nil: layout changes (add disk) disabled
+	prep      diskprep.Preparer
 
 	mu        sync.Mutex
 	disks     []storage.Disk // last discovery result
@@ -157,11 +161,16 @@ func (b *Backend) start(ctx context.Context) error {
 		return errors.New("no data disk is present")
 	}
 
-	files := []File{b.layout.SnapRAIDConf()}
+	var files []File
+	if b.Protected() {
+		files = append(files, b.layout.SnapRAIDConf())
+	}
 	for _, d := range present {
 		files = append(files, DiskUnit(d))
 	}
 	files = append(files, b.layout.PoolUnit(presentData))
+	mounts, _ := b.mounts()
+	var remount []string // mounted units whose definition changed (e.g. pool got a new disk)
 	for _, f := range files {
 		p := f.Path
 		if strings.HasPrefix(p, UnitDir) {
@@ -169,8 +178,16 @@ func (b *Backend) start(ctx context.Context) error {
 		} else if p == ConfPath {
 			p = b.confPath
 		}
+		old, readErr := os.ReadFile(p)
+		existed := readErr == nil
+		changed := !existed || string(old) != f.Content
 		if err := writeFileAtomic(p, []byte(f.Content)); err != nil {
 			return err
+		}
+		if strings.HasSuffix(p, ".mount") && existed && changed {
+			if _, up := mounts[unitMountPoint(f.Content)]; up {
+				remount = append(remount, filepath.Base(p))
+			}
 		}
 	}
 
@@ -185,6 +202,13 @@ func (b *Backend) start(ctx context.Context) error {
 	if err := b.systemctl(ctx, append([]string{"start"}, units...)...); err != nil {
 		return err
 	}
+	// "start" leaves an already mounted unit alone, so a pool that just got
+	// a new disk would keep its old branches (seen in the VM). Remount those.
+	if len(remount) > 0 {
+		if err := b.systemctl(ctx, append([]string{"restart"}, remount...)...); err != nil {
+			return fmt.Errorf("remount after layout change (is something using the pool?): %w", err)
+		}
+	}
 	// System data (job history, logs) lives on the array, not the boot USB
 	// (design-os-image.md §4).
 	if err := os.MkdirAll(b.SystemDir(), 0o755); err != nil {
@@ -193,6 +217,46 @@ func (b *Backend) start(ctx context.Context) error {
 	slog.Info("array started", "disks", len(present), "of", len(b.members()), "pool", b.layout.Pool.Mount)
 	return nil
 }
+
+// poolFullProblem reports when no mounted data disk has more free space
+// than pool.min_free: mergerfs then refuses every new file with "No space
+// left on device" even though space remains.
+func (b *Backend) poolFullProblem(disks []storage.Disk, mounts map[string]mountInfo) string {
+	limit := b.layout.Pool.MinFreeBytes()
+	if limit == 0 {
+		return ""
+	}
+	mountedData := 0
+	for _, d := range disks {
+		if d.Role != storage.RoleData {
+			continue
+		}
+		if _, up := mounts["/mnt/"+d.Name]; !up || d.SizeBytes == 0 {
+			continue
+		}
+		mountedData++
+		if d.SizeBytes-d.UsedBytes > limit {
+			return ""
+		}
+	}
+	if mountedData == 0 {
+		return ""
+	}
+	return fmt.Sprintf("풀에 새 파일을 쓸 수 없습니다 — 모든 데이터 디스크의 여유 공간이 min_free(%s)보다 적습니다. 디스크를 추가하거나 min_free 를 낮추세요", b.layout.Pool.MinFree)
+}
+
+// unitMountPoint reads Where= from a generated mount unit.
+func unitMountPoint(unit string) string {
+	for _, line := range strings.Split(unit, "\n") {
+		if v, ok := strings.CutPrefix(line, "Where="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// Protected reports whether the array has parity (it may start without).
+func (b *Backend) Protected() bool { return len(b.layout.Parity) > 0 }
 
 // SystemDir is where freeRaid keeps its own data on the array.
 func (b *Backend) SystemDir() string { return filepath.Join(b.root+b.layout.Pool.Mount, "system") }
@@ -212,6 +276,9 @@ func (b *Backend) systemctl(ctx context.Context, args ...string) error {
 // Both read every data disk, so this wakes spun-down disks: it runs after
 // start, once a day, and on explicit request — never on UI polls (§5).
 func (b *Backend) Refresh(ctx context.Context) error {
+	if !b.Protected() {
+		return nil // no parity, nothing for SnapRAID to report
+	}
 	b.refreshMu.Lock()
 	defer b.refreshMu.Unlock()
 
@@ -370,6 +437,9 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 			unmountedData++
 		}
 	}
+	if p := b.poolFullProblem(disks, mounts); p != "" {
+		problems = append(problems, p)
+	}
 	_, poolUp := mounts[b.layout.Pool.Mount]
 
 	state := storage.ArrayStarted
@@ -387,6 +457,13 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 		problems = append(problems, "어레이 시작 실패: "+startErr.Error())
 	}
 
+	if !b.Protected() {
+		s := storage.Summarize(disks, state, storage.ParityNone)
+		problems = append(problems, "패리티 디스크가 없어 데이터가 보호되지 않습니다 — 디스크가 고장 나면 그 디스크의 파일을 잃습니다. 패리티 디스크를 추가하세요")
+		s.Problems = problems
+		s.StoppedByUser = stopped && state == storage.ArrayStopped
+		return s, nil
+	}
 	s := storage.Summarize(disks, state, storage.ParitySnapshot)
 	snap := &storage.SnapshotInfo{LastSync: b.lastSync()}
 	if st != nil {

@@ -21,6 +21,7 @@ import (
 	"github.com/freeraid/freeraid/internal/jobs"
 	"github.com/freeraid/freeraid/internal/schedule"
 	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/freeraid/freeraid/internal/storage/arrayconf"
 	"github.com/freeraid/freeraid/internal/storage/host"
 	"github.com/freeraid/freeraid/internal/storage/mock"
 	"github.com/freeraid/freeraid/internal/storage/snapraid"
@@ -87,18 +88,22 @@ func run() error {
 	// The import plan saves a new storage section and restarts the daemon
 	// (systemd brings it back up on the new backend).
 	restart := make(chan struct{}, 1)
-	if h, ok := store.(*host.Backend); ok {
-		h.EnableImport(host.ImportOptions{
-			ConfigPath: *cfgPath,
-			Writable:   source == config.SourceFile || source == config.SourceBackup || source == config.SourceDefaults,
-			Base:       cfg,
-			Restart: func() {
-				select {
-				case restart <- struct{}{}:
-				default:
-				}
-			},
-		})
+	layout := arrayconf.Options{
+		ConfigPath: *cfgPath,
+		Writable:   source == config.SourceFile || source == config.SourceBackup || source == config.SourceDefaults,
+		Base:       cfg,
+		Restart: func() {
+			select {
+			case restart <- struct{}{}:
+			default:
+			}
+		},
+	}
+	switch b := store.(type) {
+	case *host.Backend:
+		b.EnableSetup(layout) // import / create
+	case *snapraid.Backend:
+		b.EnableChanges(layout) // add disk
 	}
 
 	// Long operations run as jobs; history goes to the array once it is up.
@@ -108,6 +113,10 @@ func run() error {
 		jobManager = jobs.NewManager(filepath.Join(b.SystemDir(), "jobs.json"), nil)
 		var syncSpec, scrubSpec string
 		syncSpec, scrubSpec, scrubDefaults = b.Schedule()
+		if !b.Protected() {
+			// Nothing to sync without a parity disk.
+			syncSpec, scrubSpec = schedule.Off, schedule.Off
+		}
 		if err := startSchedules(ctx, jobManager, b, syncSpec, scrubSpec, scrubDefaults); err != nil {
 			return err
 		}

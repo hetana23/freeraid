@@ -125,3 +125,25 @@ func TestParseProgressWithSpeed(t *testing.T) {
 		t.Errorf("completion line: %+v %v", p, ok)
 	}
 }
+
+// Real output on a freshly created array: the warnings are expected and
+// must not block the first sync.
+func TestFreshArrayWarningsAreNotAlarms(t *testing.T) {
+	st := ParseStatus(sample(t, "status-fresh.txt"))
+	if !st.Fresh || len(st.Warnings) != 0 || st.Files != 0 {
+		t.Errorf("status = %+v", st)
+	}
+	df := ParseDiff(sample(t, "diff-fresh.txt"))
+	if !df.Fresh || len(df.Warnings) != 0 {
+		t.Errorf("diff = %+v", df)
+	}
+}
+
+// One content copy missing while another still loads is a real problem.
+func TestMissingContentCopyStaysAWarning(t *testing.T) {
+	out := strings.Replace(sample(t, "status-fresh.txt"), "No content file found. Assuming empty.\n", "", 1)
+	st := ParseStatus(out)
+	if st.Fresh || len(st.Warnings) != 1 || !strings.Contains(st.Warnings[0], "not found") {
+		t.Errorf("status = %+v", st)
+	}
+}

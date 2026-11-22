@@ -1,9 +1,10 @@
 <script lang="ts">
 	// Preview → confirm → apply (design-snapraid-backend.md §6.1).
-	// Shows what an operation will do before anything changes. Disks whose
-	// data would be erased must each be confirmed with the last four
-	// characters of their serial number.
+	// Shows what an operation will do before anything changes. If disks
+	// would be erased, they are listed and the user must tick an explicit
+	// acknowledgement before the button enables.
 	import { api, type Job, type Plan } from '#lib/api.ts';
+	import { bytes } from '#lib/format.ts';
 	import Button from './Button.svelte';
 	import StatusBadge from './StatusBadge.svelte';
 
@@ -19,7 +20,7 @@
 
 	let dialog: HTMLDialogElement | undefined = $state();
 	let plan = $state<Plan | null>(null);
-	let serials = $state<string[]>([]);
+	let acknowledged = $state(false);
 	let error = $state('');
 	let stale = $state(false);
 	let busy = $state(false);
@@ -27,9 +28,8 @@
 	let destructive = $derived(
 		!!plan && ((plan.destroys?.length ?? 0) > 0 || (plan.steps ?? []).some((s) => s.destructive))
 	);
-	let confirmed = $derived(
-		(plan?.destroys ?? []).every((_, i) => (serials[i] ?? '').trim().length === 4)
-	);
+	let erases = $derived((plan?.destroys ?? []).length > 0);
+	let confirmed = $derived(!erases || acknowledged);
 
 	async function preview(o: string) {
 		plan = null;
@@ -38,7 +38,7 @@
 		busy = true;
 		try {
 			plan = await api.createPlan(o, params);
-			serials = (plan.destroys ?? []).map(() => '');
+			acknowledged = false;
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		} finally {
@@ -62,7 +62,7 @@
 		busy = true;
 		error = '';
 		try {
-			const job = await api.applyPlan(plan.id, serials);
+			const job = await api.applyPlan(plan.id, acknowledged);
 			close();
 			onapplied?.(job);
 		} catch (e) {
@@ -107,19 +107,22 @@
 			</section>
 		{/if}
 
-		{#if (plan.destroys ?? []).length > 0}
+		{#if erases}
 			<section>
 				<h3>데이터가 지워지는 디스크</h3>
-				<p class="caption muted">각 디스크의 시리얼 번호 끝 4자리를 입력하세요. 디스크 라벨이나 디스크 화면에서 확인할 수 있습니다.</p>
-				{#each plan.destroys ?? [] as d, i (d.id)}
-					<label class="serial">
-						<span>
+				<ul class="erase">
+					{#each plan.destroys ?? [] as d (d.id)}
+						<li>
 							<strong>{d.slot || d.device}</strong>
-							<span class="muted">{d.model} · {d.device}</span>
-						</span>
-						<input bind:value={serials[i]} maxlength="4" autocomplete="off" spellcheck="false" placeholder="끝 4자리" />
-					</label>
-				{/each}
+							<span>{bytes(d.sizeBytes)} · {d.model}</span>
+							<span class="muted">{d.device}</span>
+						</li>
+					{/each}
+				</ul>
+				<label class="ack">
+					<input type="checkbox" bind:checked={acknowledged} />
+					<span>위 디스크 {plan.destroys?.length}개의 데이터가 모두 지워지고 되돌릴 수 없다는 것을 이해했습니다</span>
+				</label>
 			</section>
 		{/if}
 
@@ -194,32 +197,33 @@
 		color: var(--warn);
 	}
 
-	.serial {
+	.erase {
+		list-style: none;
+		padding: 0;
+	}
+
+	.erase li {
 		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--sp-3);
+		flex-wrap: wrap;
+		gap: var(--sp-1) var(--sp-3);
 		padding: var(--sp-2) 0;
 		border-top: 1px solid var(--border);
 	}
 
-	.serial > span {
+	.ack {
 		display: flex;
-		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--sp-2);
+		margin-top: var(--sp-3);
+		padding: var(--sp-3);
+		border: 1px solid var(--danger);
+		border-radius: var(--r-control);
+		cursor: pointer;
 	}
 
-	input {
-		width: calc(var(--sp-8) * 3);
-		height: var(--control-h);
-		padding: 0 var(--sp-2);
-		border: 1px solid var(--border);
-		border-radius: var(--r-control);
-		background: var(--surface-2);
-		color: var(--text);
-		font: inherit;
-		font-variant-numeric: tabular-nums;
-		text-transform: uppercase;
-		letter-spacing: 0.1em;
+	.ack input {
+		margin-top: var(--sp-1);
+		accent-color: var(--danger);
 	}
 
 	.caption {

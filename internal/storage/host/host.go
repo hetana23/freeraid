@@ -11,6 +11,7 @@ import (
 
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/storage/discovery"
+	"github.com/freeraid/freeraid/internal/sysexec"
 )
 
 // Lister is satisfied by *discovery.Discoverer.
@@ -29,8 +30,9 @@ type Backend struct {
 	cached  []storage.Disk
 	fetched time.Time
 
-	byIDDir    string
-	importOpts *ImportOptions // nil: import disabled
+	byIDDir string
+	setup   *SetupOptions // nil: import/create disabled
+	run     sysexec.Runner
 }
 
 // New returns a backend that refreshes disk data at most every ttl.
@@ -40,7 +42,7 @@ func New(ttl time.Duration) *Backend {
 
 // NewWithLister is New with an injectable lister (for tests).
 func NewWithLister(l Lister, ttl time.Duration) *Backend {
-	return &Backend{lister: l, ttl: ttl, now: time.Now, byIDDir: "/dev/disk/by-id"}
+	return &Backend{lister: l, ttl: ttl, now: time.Now, byIDDir: "/dev/disk/by-id", run: sysexec.Run}
 }
 
 // Name implements storage.Backend.

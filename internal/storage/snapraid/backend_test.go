@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -92,7 +93,7 @@ func newEnv(t *testing.T, skip ...string) *env {
 	b.confPath = filepath.Join(root, "etc", "snapraid.conf")
 	b.unitDir = filepath.Join(root, "units")
 	b.mounts = func() (map[string]mountInfo, error) { return e.mounts, nil }
-	b.statfs = func(string) (uint64, uint64, error) { return 100, 25, nil }
+	b.statfs = func(string) (uint64, uint64, error) { return 100 << 30, 25 << 30, nil }
 	b.root = root
 	e.b = b
 	return e
@@ -222,7 +223,7 @@ func TestDisksOrderAndRoles(t *testing.T) {
 	if strings.Join(got, " ") != want {
 		t.Errorf("got  %s\nwant %s", strings.Join(got, " "), want)
 	}
-	if disks[1].SizeBytes != 100 || disks[1].UsedBytes != 25 {
+	if disks[1].SizeBytes != 100<<30 || disks[1].UsedBytes != 25<<30 {
 		t.Errorf("mounted disk should use statfs numbers: %+v", disks[1])
 	}
 	if !disks[4].System {
@@ -372,5 +373,53 @@ func TestRefreshKeepsStatusWhenDiffFails(t *testing.T) {
 	a, _ := e.b.Array(context.Background())
 	if a.Snapshot.CheckedAt == nil || !strings.Contains(a.Snapshot.ChangesUnavailable, "Error accessing") {
 		t.Errorf("snapshot = %+v", a.Snapshot)
+	}
+}
+
+func TestPoolFullProblem(t *testing.T) {
+	e := newEnv(t)
+	e.mountAll()
+	ctx := context.Background()
+	// 8 GB disks with 5 GB used: 3 GB free is below the 4G default min_free.
+	e.b.statfs = func(string) (uint64, uint64, error) { return 8 << 30, 5 << 30, nil }
+	a, _ := e.b.Array(ctx)
+	if !slices.ContainsFunc(a.Problems, func(p string) bool { return strings.Contains(p, "min_free(4G)") }) {
+		t.Errorf("full pool must be reported: %v", a.Problems)
+	}
+	e.b.statfs = func(string) (uint64, uint64, error) { return 8 << 30, 1 << 30, nil }
+	a, _ = e.b.Array(ctx)
+	if slices.ContainsFunc(a.Problems, func(p string) bool { return strings.Contains(p, "min_free") }) {
+		t.Errorf("pool with space must not be reported: %v", a.Problems)
+	}
+}
+
+func TestStartRemountsChangedPool(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.b.start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.mountAll()
+	e.mounts[e.b.layout.Pool.Mount] = mountInfo{FSType: "fuse.mergerfs"}
+
+	// Same layout again: nothing to remount.
+	e.run.calls = nil
+	if err := e.b.start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(e.run.calls, func(c string) bool { return strings.Contains(c, "restart") }) {
+		t.Errorf("unchanged units must not be restarted: %v", e.run.calls)
+	}
+
+	// The pool definition changed (as after add-disk): remount it.
+	c := testConfig()
+	c.Pool.MinFree = "8G"
+	e.b.layout = NewLayout(c)
+	e.run.calls = nil
+	if err := e.b.start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(e.run.calls, "systemctl restart mnt-user.mount") {
+		t.Errorf("changed mounted pool must be restarted: %v", e.run.calls)
 	}
 }

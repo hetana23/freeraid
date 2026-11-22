@@ -332,15 +332,15 @@ func (s *Server) getPlan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
-// applyPlan runs a previewed plan after checking expiry, the serial
-// confirmation and that the disks have not changed since the preview.
+// applyPlan runs a previewed plan after checking expiry, the erase
+// acknowledgement and that the disks have not changed since the preview.
 func (s *Server) applyPlan(w http.ResponseWriter, r *http.Request) {
 	pl, ok := s.planner(w)
 	if !ok {
 		return
 	}
 	var body struct {
-		Serials []string `json:"serials"`
+		Acknowledged bool `json:"acknowledged"` // required when the plan erases disks
 	}
 	if r.ContentLength != 0 {
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
@@ -354,8 +354,7 @@ func (s *Server) applyPlan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	var ce *plan.ConfirmError
-	if err := plan.CheckSerials(p, body.Serials); errors.As(err, &ce) {
+	if err := plan.CheckAck(p, body.Acknowledged); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
@@ -365,7 +364,7 @@ func (s *Server) applyPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fp != p.Fingerprint {
-		_, _ = s.plans.Take(id, body.Serials) // a stale plan is never valid again
+		_, _ = s.plans.Take(id, true) // a stale plan is never valid again
 		writeError(w, http.StatusConflict, storage.ErrStale.Error()+" — 미리보기를 다시 만드세요")
 		return
 	}
@@ -373,7 +372,7 @@ func (s *Server) applyPlan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "다른 작업이 실행 중입니다")
 		return
 	}
-	p, err = s.plans.Take(id, body.Serials)
+	p, err = s.plans.Take(id, body.Acknowledged)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return

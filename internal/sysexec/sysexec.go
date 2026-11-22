@@ -12,11 +12,18 @@ import (
 	"os/exec"
 )
 
-// allowed lists the executables freeraidd may run. Destructive tools
-// (sgdisk, mkfs.*) are added only together with the plan/confirm flow.
+// allowed lists the executables freeraidd may run. The destructive ones
+// (wipefs, sgdisk, mkfs.*) are only reached through a confirmed plan
+// (create array), which checks the target disks twice before use.
 var allowed = map[string]bool{
-	"snapraid":  true,
-	"systemctl": true,
+	"snapraid":   true,
+	"systemctl":  true,
+	"udevadm":    true,
+	"wipefs":     true,
+	"sgdisk":     true,
+	"mkfs.xfs":   true,
+	"mkfs.ext4":  true,
+	"mkfs.btrfs": true,
 }
 
 // Result is a finished command.

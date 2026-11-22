@@ -46,7 +46,9 @@
 	let running = $derived((jobs.data ?? []).find((j) => j.state === 'running') ?? null);
 	let lastJob = $derived((jobs.data ?? []).find((j) => j.state !== 'running') ?? null);
 	let canWrite = $derived(!!system.data?.writable);
-	let maintainable = $derived(array.data?.parityMode === 'snapshot' && (array.data?.dataDisks ?? 0) > 0);
+	let configuredArray = $derived((array.data?.dataDisks ?? 0) > 0);
+	let maintainable = $derived(array.data?.parityMode === 'snapshot' && configuredArray);
+	let noParity = $derived(array.data?.parityMode === 'none' && configuredArray);
 	let jobError = $state('');
 	const jobStateLabel: Record<string, string> = {
 		succeeded: '완료', failed: '실패', cancelled: '취소됨', refused: '거부됨'
@@ -71,6 +73,7 @@
 	// Badge for snapshot parity: never synced and stale/unprotected are different stories.
 	let parityBadge = $derived.by((): { status: 'ok' | 'warn' | 'danger'; label: string } => {
 		if (parityHealthy) return { status: 'ok', label: 'Healthy' };
+		if (array.data?.parityMode === 'none') return { status: 'warn', label: 'Unprotected' };
 		if (array.data?.stoppedByUser) return { status: 'warn', label: 'Stopped' };
 		if (snap && (snap.errors > 0 || array.data?.state === 'stopped')) return { status: 'danger', label: 'Error' };
 		if (snap && !snap.lastSync) return { status: 'warn', label: 'Not synced' };
@@ -174,11 +177,16 @@
 					<p class="caption problem" role="status">{p}</p>
 				{/each}
 			{/if}
-			{#if maintainable}
+			{#if noParity}
+				<p class="caption warn-text">패리티 디스크가 없어 보호되지 않습니다 — <a class="link" href="/storage">디스크 화면에서 패리티 디스크 추가하기</a></p>
+			{/if}
+			{#if configuredArray}
 				<div class="maint">
 					<div class="maint__buttons">
+						{#if maintainable}
 						<Button disabled={!canWrite || !!running || array.data?.state === 'stopped'} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => startJob('sync')}>동기화</Button>
 						<Button disabled={!canWrite || !!running || array.data?.state === 'stopped'} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => startJob('scrub')}>검사</Button>
+						{/if}
 						<Button disabled={!canWrite || !!running} onclick={() => (planOp = array.data?.state === 'stopped' ? 'start' : 'stop')}>
 							{array.data?.state === 'stopped' ? '어레이 시작…' : '어레이 정지…'}
 						</Button>

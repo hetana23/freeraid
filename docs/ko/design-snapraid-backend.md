@@ -60,7 +60,7 @@ mergerfs는 여러 디스크의 폴더를 하나로 합쳐 보여 주는 FUSE �
 | 파티션 라벨 | `FR-PARITY1`, `FR-DISK1` … | 사람이 디스크를 꺼내 봐도 역할을 알 수 있음. 마운트는 라벨이 아니라 by-id 로 함 |
 | 데이터 디스크 파일시스템 | **XFS** (기본값, 설정으로 ext4/btrfs 선택 가능) | 큰 파일과 큰 디스크에 강하고 검증된 선택 |
 | 패리티 디스크 파일시스템 | **ext4**, 예약 공간 0%, 큰 파일 최적화 | 파일 하나만 담으므로 예약 공간이 낭비 |
-| content 파일 | (패리티 수 + 1)개 사본을 서로 다른 데이터 디스크에, 여유 공간이 큰 순서로 | SnapRAID 권장 사항. sync 마다 크게 다시 쓰이므로 부팅 USB 에는 절대 두지 않음 |
+| content 파일 | (패리티 수 + 1)개 사본을 서로 다른 디스크에 — 데이터 디스크 먼저(슬롯 순), 모자라면 패리티 디스크. 패리티가 없으면 없음 | SnapRAID 권장 사항. sync 마다 크게 다시 쓰이므로 부팅 USB 에는 절대 두지 않음 |
 | 풀 경로 | `/mnt/user` | Unraid 사용자가 익숙한 경로 |
 
 **시스템 디스크(`Disk.System == true`)는 어떤 경우에도 할당할 수 없다.** API·플래너 양쪽에서 거부한다.
@@ -96,7 +96,7 @@ storage:
     pool:
       mount: /mnt/user
       create_policy: epmfs                 # epmfs | mfs | lfs | pfrd
-      min_free: 50G                        # 이보다 여유가 적은 디스크엔 새 파일을 쓰지 않음
+      min_free: 4G                         # 이보다 여유가 적은 디스크엔 새 파일을 쓰지 않음 (모든 디스크가 미만이면 풀 쓰기 실패)
     schedule:
       sync: "0 3 * * *"                    # 매일 03:00
       scrub: "0 5 * * 0"                   # 매주 일요일 05:00
@@ -159,15 +159,15 @@ type Changes struct {
 
 ### 6.1 계획 → 미리보기 → 확인 → 실행
 
-> **구현됨 (VM 에서 확인):** `internal/plan`(저장소·만료·1회 실행·시리얼 확인), `storage.Planner`, API `POST /storage/plans`, `GET /storage/plans/{id}`, `POST /storage/plans/{id}/apply`, UI 미리보기 대화상자. 첫 작업은 `stop`, `start`, `force-sync`(바로 실행하는 sync API 의 `force` 는 거부). VM 에서 정지·시작, 지문 불일치 거부(미리보기 뒤 디스크 마운트 해제), 삭제 60개 후 강제 동기화, 작업 중 계획 거부를 확인했다.
+> **구현됨 (VM 에서 확인):** `internal/plan`(저장소·만료·1회 실행·삭제 확인 체크), `storage.Planner`, API `POST /storage/plans`, `GET /storage/plans/{id}`, `POST /storage/plans/{id}/apply`, UI 미리보기 대화상자. 첫 작업은 `stop`, `start`, `force-sync`(바로 실행하는 sync API 의 `force` 는 거부). VM 에서 정지·시작, 지문 불일치 거부(미리보기 뒤 디스크 마운트 해제), 삭제 60개 후 강제 동기화, 작업 중 계획 거부를 확인했다.
 
 모든 변경은 두 번의 API 호출로 나뉜다.
 
 ```
 POST /api/v1/storage/plans          { "op": "create_array", … }
-  → 200 { id, expiresAt, steps[], warnings[], confirm: { serials: ["AA", "BB"] } }
+  → 201 { id, expiresAt, steps[], warnings[], destroys[] }
 
-POST /api/v1/storage/plans/{id}/apply   { "confirm": { "serials": ["00AA", "00BB"] } }
+POST /api/v1/storage/plans/{id}/apply   { "acknowledged": true }   ← destroys 가 있을 때 필수
   → 202 { jobId }
 ```
 
@@ -190,7 +190,7 @@ type Step struct {
 ```
 
 안전 규칙:
-1. `Destroys` 가 비어 있지 않으면, 각 디스크의 **시리얼 끝 4자리** 를 모두 입력해야 실행된다 (UI 설계안의 디스크 교체 마법사와 동일).
+1. `Destroys` 가 비어 있지 않으면, 지워지는 디스크를 (슬롯·용량·모델·장치로) 보여 주고 **"데이터가 지워지는 것을 이해했다"** 를 명시적으로 체크해야 실행된다. (처음에는 시리얼 끝 4자리 입력이었으나, 사용자 대부분이 디스크 시리얼을 모른다는 피드백으로 2026-11-21 체크 방식으로 바꿨다.)
 2. 실행 직전에 디스크 상태를 다시 읽어 `Fingerprint` 를 비교한다. 그 사이 디스크가 바뀌었으면(빠짐, 꽂힘, 파티션 변경) **실행을 거부하고 새 계획을 요구** 한다.
 3. 계획은 10분 뒤 만료된다.
 4. 플래너는 디스크를 건드리지 않는다 — 읽기만 한다. 실제 명령은 Apply 이후 Job 안에서만 실행된다.
@@ -247,7 +247,7 @@ type Job struct {
 ### 7.2 디스크 교체
 1. 고장 감지: 디스크 누락 또는 SMART 실패 → 헤더 Error, 해당 슬롯 `missing/failed`
 2. 어레이는 **나머지 디스크로 계속 동작** (mergerfs는 남은 디스크만으로 풀을 구성). 고장 디스크의 파일만 안 보인다.
-3. 사용자가 새 디스크 꽂음 → 교체 마법사 → `replace_disk` 계획 (새 디스크 시리얼 확인)
+3. 사용자가 새 디스크 꽂음 → 교체 마법사 → `replace_disk` 계획 (새 디스크 삭제 확인)
 4. Job: 포맷 → 마운트 → `snapraid fix -d disk2` → `snapraid check -d disk2` → sync
 
 ### 7.3 부팅 시 시작
@@ -346,9 +346,17 @@ type Planner interface {
      - 빠른 가상 디스크에서는 SnapRAID 가 속도·ETA 를 출력하지 않아, 그 형식은 아직 실물 디스크로 확인하지 못했다
      - content 파일이 있는 데이터 디스크가 가득 차면 sync 가 실패한다 ("Error writing the content file … No space left on device"). mergerfs `minfreespace` 는 풀을 통한 쓰기만 막으므로 디스크에 직접 쓰면 그대로 찬다 → content 파일 디스크의 여유 공간 경고와, 생성 시 여유 공간 기준 배치가 필요 (로드맵)
 3. **가져오기:** `import_array` 계획 (포맷 없음 → 위험이 가장 낮은 첫 변경 작업)
-4. **생성:** `create_array` (포맷 포함), 시리얼 확인 UI
+4. **생성:** `create_array` (포맷 포함), 삭제 확인 UI
+   - **구현됨 (VM 에서 확인):** op 이름 `create`(`host` 백엔드). 계획에서 시스템·마운트·크기를 검사하고 선택한 디스크 전부를 `Destroys` 로 표시, 실행 직전 디스크를 다시 검사해 하나라도 걸리면 아무것도 건드리지 않고 중단. 명령은 by-id 경로로 `wipefs --all` → `sgdisk --zap-all` → GPT 파티션 1개(이름 FR-…) → `udevadm settle` → 패리티 `mkfs.ext4 -m 0 -T largefile4`, 데이터 `mkfs.xfs`(또는 ext4/btrfs). 이후 설정 저장 → 재시작
+   - **VM 에서 배운 것:** 새 어레이에서는 SnapRAID 가 "Content file … not found … No content file found. Assuming empty." 와 "Free space info will be valid after the first sync." 를 `WARNING!` 으로 낸다 → 처음에 보호장치가 첫 sync 를 막았다. content 파일이 하나도 없을 때만 정상으로 보고, 일부만 없으면 계속 경고하도록 구분
 5. **교체:** `replace_disk` + 마법사 UI
 6. **추가:** `add_data_disk`, `add_parity_disk`
+   - **구현됨 (VM 에서 확인):** op 이름 `add-disk` (`{"id", "role": "parity|data", "filesystem"}`). 검사: 디스크 존재·시스템 아님·마운트 안 됨·이미 멤버 아님, 패리티는 가장 큰 데이터 디스크 이상, 데이터는 가장 작은 패리티 이하. 다음 빈 슬롯(parityN/diskN)에 포맷 → 설정 저장 → 재시작. 디스크 1개(패리티 없음)로 시작한 어레이도 이 방법으로 패리티를 추가한다
+   - **패리티 없는 어레이:** 패리티 0개 허용. snapraid.conf 를 만들지 않고 SnapRAID 명령·예약 작업도 실행하지 않으며, 화면에 "보호되지 않음" 표시
+   - **VM 에서 배운 것:**
+     - 패리티 1 + 데이터 1 에서 SnapRAID 가 "You must have at least 2 'content' files in different disks." 로 거부 → 데이터 디스크가 모자라면 패리티 디스크에도 content 사본을 둔다
+     - 이미 마운트된 유닛에 `systemctl start` 는 아무 일도 하지 않아, 디스크를 추가해도 풀이 예전 디스크만 썼다 → 내용이 바뀐 마운트 유닛은 `systemctl restart` 로 다시 마운트
+     - `min_free: 50G` 기본값이면 50 GB 보다 작은 디스크로 된 풀에는 파일을 하나도 쓸 수 없다 (ENOSPC) → 기본값을 mergerfs 기본값인 4G 로 낮추고, 모든 데이터 디스크가 기준 미만이면 문제로 표시
 
 1단계는 2번(VM 테스트 환경)이 먼저 필요하다.
 

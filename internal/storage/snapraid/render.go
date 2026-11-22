@@ -5,6 +5,7 @@ package snapraid
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/freeraid/freeraid/internal/config"
@@ -51,11 +52,19 @@ func NewLayout(s config.SnapRAIDConfig) Layout {
 	for _, d := range s.Data {
 		l.Data = append(l.Data, Disk{Name: d.Slot, ID: d.ID, Dir: "/mnt/" + d.Slot})
 	}
-	// SnapRAID recommends at least (parity count + 1) content copies on
-	// different disks. Data disks in slot order keep the choice stable.
-	n := min(len(l.Data), len(l.Parity)+1)
-	for _, d := range l.Data[:n] {
-		l.Content = append(l.Content, path.Join(d.Dir, ".snapraid.content"))
+	// SnapRAID wants (parity count + 1) content copies on different disks,
+	// and refuses to run with fewer than two ("You must have at least 2
+	// 'content' files in different disks" — seen in the VM with one parity
+	// and one data disk). Data disks come first, in slot order; parity disks
+	// fill in when there are not enough data disks.
+	if len(l.Parity) > 0 {
+		want := len(l.Parity) + 1
+		for _, d := range append(slices.Clone(l.Data), l.Parity...) {
+			if len(l.Content) == want {
+				break
+			}
+			l.Content = append(l.Content, path.Join(d.Dir, ".snapraid.content"))
+		}
 	}
 	return l
 }
