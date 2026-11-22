@@ -2,6 +2,7 @@ package snapraid
 
 import (
 	"context"
+	"github.com/freeraid/freeraid/internal/config"
 	"os"
 	"path/filepath"
 	"slices"
@@ -421,5 +422,29 @@ func TestStartRemountsChangedPool(t *testing.T) {
 	}
 	if !slices.Contains(e.run.calls, "systemctl restart mnt-user.mount") {
 		t.Errorf("changed mounted pool must be restarted: %v", e.run.calls)
+	}
+}
+
+func TestSyncAgeProblems(t *testing.T) {
+	e := newEnv(t)
+	e.mountAll()
+	ctx := context.Background()
+	content := filepath.Join(e.root, "mnt/disk1/.snapraid.content")
+	mustWrite(t, content, "x")
+	has := func(a storage.ArrayStatus, s string) bool {
+		return slices.ContainsFunc(a.Problems, func(p string) bool { return strings.Contains(p, s) })
+	}
+	a, _ := e.b.Array(ctx)
+	if has(a, "마지막 동기화가") || has(a, "자동 동기화가 꺼져") {
+		t.Errorf("fresh sync with schedule on: %v", a.Problems)
+	}
+	old := time.Now().Add(-10 * 24 * time.Hour)
+	if err := os.Chtimes(content, old, old); err != nil {
+		t.Fatal(err)
+	}
+	e.b.cfg.Schedule.Sync = config.ScheduleOff
+	a, _ = e.b.Array(ctx)
+	if !has(a, "마지막 동기화가 10일 전") || !has(a, "자동 동기화가 꺼져") {
+		t.Errorf("problems = %v", a.Problems)
 	}
 }

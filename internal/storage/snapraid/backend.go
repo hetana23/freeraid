@@ -492,6 +492,7 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 		snap.ChangesUnavailable = na
 	}
 	problems = append(problems, snap.Warnings...)
+	problems = append(problems, b.syncAgeProblems(snap)...)
 	s.Snapshot = snap
 	// Snapshot parity protects only what the last sync captured, so
 	// "protected" needs a successful sync, no errors, no half-done sync and
@@ -505,6 +506,27 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 	s.Problems = problems
 	s.StoppedByUser = stopped && state == storage.ArrayStopped
 	return s, nil
+}
+
+// StaleSyncDays is when an old last sync becomes a problem.
+const StaleSyncDays = 7
+
+// syncAgeProblems warns about parity falling behind. Snapshot parity only
+// protects what the last sync captured — and a file changed since then also
+// spoils recovery of the files on OTHER disks that share its parity blocks
+// (a rebuild in the VM lost a file that way). Pending changes alone are
+// normal between nightly syncs; an old sync or no schedule is not.
+func (b *Backend) syncAgeProblems(snap *storage.SnapshotInfo) []string {
+	var out []string
+	if snap.LastSync != nil {
+		if days := int(b.now().Sub(*snap.LastSync).Hours() / 24); days >= StaleSyncDays {
+			out = append(out, fmt.Sprintf("마지막 동기화가 %d일 전입니다 — 그 뒤에 바뀐 파일은 보호되지 않고, 디스크가 고장 나면 다른 디스크의 파일 일부도 복구하지 못할 수 있습니다. 동기화하세요", days))
+		}
+	}
+	if b.cfg.Schedule.Sync == config.ScheduleOff {
+		out = append(out, "자동 동기화가 꺼져 있습니다 — 파일을 바꾼 뒤에는 직접 동기화해야 보호됩니다 (매일 자동 동기화 권장)")
+	}
+	return out
 }
 
 // missingProblem describes a missing disk, adding what SnapRAID knows

@@ -172,7 +172,9 @@
 				{#if snap.changesUnavailable}
 					<p class="caption muted">{snap.changesUnavailable}</p>
 				{:else if snap.pendingChanges > 0}
-					<p class="caption muted">변경된 파일은 다음 동기화 전까지 패리티로 보호되지 않습니다.</p>
+					<p class="caption muted" title="패리티는 디스크 사이에 공유되므로, 바뀐 파일과 같은 패리티 블록을 쓰는 다른 디스크의 파일도 복구에 실패할 수 있습니다.">
+						바뀐 파일은 다음 동기화 전까지 보호되지 않습니다. 그 사이 디스크가 고장 나면 다른 디스크의 파일 일부도 복구하지 못할 수 있으니, 많이 바꿨다면 바로 동기화하세요.
+					</p>
 				{/if}
 				{#each array.data.problems ?? [] as p (p)}
 					<p class="caption problem" role="status">{p}</p>
