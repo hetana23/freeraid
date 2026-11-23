@@ -149,8 +149,17 @@ export interface VM {
 	memBytes: number;
 }
 
+// A 401 means the session ended (or never existed): go to the login page,
+// then come back here.
+function toLogin(res: Response) {
+	if (res.status === 401 && typeof location !== 'undefined' && !location.pathname.startsWith('/login')) {
+		location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+	}
+}
+
 async function get<T>(path: string): Promise<T> {
 	const res = await fetch(`/api/v1${path}`);
+	toLogin(res);
 	if (!res.ok) throw new Error(`${path}: ${res.status} ${res.statusText}`);
 	return res.json() as Promise<T>;
 }
@@ -161,6 +170,7 @@ async function post<T = void>(path: string, body?: unknown, method = 'POST'): Pr
 		headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
 		body: body === undefined ? undefined : JSON.stringify(body)
 	});
+	if (!path.startsWith('/auth/')) toLogin(res);
 	if (!res.ok) {
 		// The API answers errors as {"error": "..."}; show that rather than the status.
 		const msg = await res.json().then((j) => j?.error, () => null);
@@ -238,7 +248,19 @@ export interface RAIDSource {
 	problem: string;
 }
 
+export interface AuthStatus {
+	enabled: boolean; // login exists (false in development)
+	setupRequired: boolean; // no admin password yet
+	loggedIn: boolean;
+	trusted: boolean; // this machine itself: no login needed
+}
+
 export const api = {
+	authStatus: () => get<AuthStatus>('/auth/status'),
+	setupPassword: (password: string) => post('/auth/setup', { password }),
+	login: (password: string) => post('/auth/login', { password }),
+	logout: () => post('/auth/logout'),
+	changePassword: (current: string, next: string) => post('/auth/password', { current, new: next }),
 	shareUsers: () => get<ShareUser[]>('/share-users'),
 	createShare: (s: ShareInput) => post('/shares', s),
 	updateShare: (name: string, s: ShareInput) => post(`/shares/${encodeURIComponent(name)}`, s, 'PUT'),

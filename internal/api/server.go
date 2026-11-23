@@ -10,7 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/freeraid/freeraid/internal/auth"
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
@@ -50,6 +50,9 @@ type Deps struct {
 	RemoteChanges bool
 	// Shares manages SMB shares; nil serves the mock inventory's list.
 	Shares *shares.Manager
+	// Auth is the web UI login. Nil (tests, development) keeps the old
+	// rule: reads open, writes only from this machine.
+	Auth *auth.Store
 }
 
 // Server serves /api/v1 and, optionally, the built web UI.
@@ -64,6 +67,8 @@ type Server struct {
 	scrub   storage.ScrubOptions
 	remote  bool
 	shares  *shares.Manager
+	auth    *auth.Store
+	limiter *auth.Limiter
 	webDir  string
 	mux     *http.ServeMux
 }
@@ -75,6 +80,7 @@ func New(d Deps) *Server {
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
 		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares,
+		auth: d.Auth, limiter: auth.NewLimiter(),
 	}
 	if s.plans == nil {
 		s.plans = plan.NewStore()
@@ -87,6 +93,7 @@ func New(d Deps) *Server {
 	s.mux.HandleFunc("GET /api/v1/disks", s.disks)
 	s.mux.HandleFunc("GET /api/v1/array", s.array)
 	s.routeShares()
+	s.routeAuth()
 	s.mux.HandleFunc("GET /api/v1/apps", list(s.inv.Apps))
 	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
 	s.mux.HandleFunc("GET /api/v1/network", list(s.inv.Interfaces))
@@ -112,9 +119,7 @@ func New(d Deps) *Server {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	if isWrite(r) && !s.writable(r) {
-		writeError(w, http.StatusForbidden,
-			"changes are only accepted from this machine until web UI login exists (set server.allow_remote_changes to override)")
+	if !s.guard(w, r) {
 		return
 	}
 	s.mux.ServeHTTP(w, r)
@@ -155,7 +160,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		Arch:         runtime.GOARCH,
 		DaemonUptime: int64(time.Since(s.started).Seconds()),
 		ConfigSource: string(s.cfgSrc),
-		Writable:     s.writable(r),
+		Writable:     s.trusted(r) || s.loggedIn(r),
 		Backend:      s.store.Name(),
 		Snapshot:     snap,
 	})
@@ -201,18 +206,6 @@ func (s *Server) array(w http.ResponseWriter, r *http.Request) {
 
 func isWrite(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, "/api/") && r.Method != http.MethodGet && r.Method != http.MethodHead
-}
-
-func (s *Server) writable(r *http.Request) bool {
-	if s.remote {
-		return true
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 func (s *Server) maintainer(w http.ResponseWriter) (storage.Maintainer, bool) {

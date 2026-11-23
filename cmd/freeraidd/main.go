@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/freeraid/freeraid/internal/api"
+	"github.com/freeraid/freeraid/internal/auth"
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
@@ -145,6 +146,17 @@ func run() error {
 		}
 	}
 
+	// Web UI login: admin password hash and session key next to the config
+	// on the boot USB (docs/ko/design-auth.md).
+	cfgDir := filepath.Dir(*cfgPath)
+	authStore, err := auth.New(filepath.Join(cfgDir, "admin.hash"), filepath.Join(cfgDir, "session.key"))
+	if err != nil {
+		return err
+	}
+	if !authStore.HasPassword() {
+		slog.Warn("no admin password yet: open the web UI from this network to set one")
+	}
+
 	var sys sysinfo.Provider = sysinfo.Mock{}
 	if cfg.System.Metrics == "host" {
 		sampler := sysinfo.NewSampler()
@@ -164,6 +176,7 @@ func run() error {
 			ScrubDefaults: scrubDefaults,
 			RemoteChanges: cfg.Server.AllowRemoteChanges,
 			Shares:        sharesMgr,
+			Auth:          authStore,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

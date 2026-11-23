@@ -4,13 +4,14 @@
 	import { useArray, useDisks, useJobs, useSystem } from '#lib/live.svelte.ts';
 	import { health } from '#lib/health.ts';
 	import { ago, eta, jobKindLabel, rate } from '#lib/format.ts';
-	import { api } from '#lib/api.ts';
+	import { api, type AuthStatus } from '#lib/api.ts';
 	import X from '@lucide/svelte/icons/x';
 	import StatusBadge from '#lib/ui/StatusBadge.svelte';
 	import UsageBar from '#lib/ui/UsageBar.svelte';
 	import Search from '@lucide/svelte/icons/search';
 	import Bell from '@lucide/svelte/icons/bell';
 	import User from '@lucide/svelte/icons/user';
+	import LogOut from '@lucide/svelte/icons/log-out';
 	import Menu from '@lucide/svelte/icons/menu';
 	import Sun from '@lucide/svelte/icons/sun';
 	import Moon from '@lucide/svelte/icons/moon';
@@ -18,6 +19,22 @@
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
+
+	// Not logged in (and not this machine): the login page. Requests would
+	// also redirect on 401; checking first avoids a flash of empty panels.
+	let auth = $state<AuthStatus | null>(null);
+	$effect(() => {
+		api.authStatus().then((s) => {
+			auth = s;
+			if (s.enabled && !s.loggedIn && (!s.trusted || s.setupRequired)) {
+				location.assign(`/login?next=${encodeURIComponent(location.pathname)}`);
+			}
+		}, () => {});
+	});
+	async function logout() {
+		await api.logout().catch(() => {});
+		location.assign('/login');
+	}
 
 	const system = useSystem();
 	const array = useArray();
@@ -118,7 +135,11 @@
 					{#if theme.value === 'dark'}<Sun />{:else}<Moon />{/if}
 				</button>
 				<button type="button" class="icon-btn" aria-label="알림"><Bell /></button>
-				<button type="button" class="icon-btn" aria-label="사용자 메뉴"><User /></button>
+				{#if auth?.loggedIn}
+					<button type="button" class="icon-btn" aria-label="로그아웃" title="로그아웃" onclick={logout}><LogOut /></button>
+				{:else}
+					<button type="button" class="icon-btn" aria-label="사용자 메뉴" title={auth?.trusted ? '이 기기에서는 로그인 없이 관리할 수 있습니다' : undefined}><User /></button>
+				{/if}
 			</div>
 			<div class="header__menu icon-md">
 				<button
@@ -141,7 +162,7 @@
 							</button>
 						</li>
 						<li><button type="button"><Bell /> 알림</button></li>
-						<li><button type="button"><User /> 사용자</button></li>
+						{#if auth?.loggedIn}<li><button type="button" onclick={logout}><LogOut /> 로그아웃</button></li>{/if}
 					</ul>
 				{/if}
 			</div>

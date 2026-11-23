@@ -128,7 +128,7 @@
 			<Button
 				variant="primary"
 				disabled={!ready || !writable}
-				title={!writable ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined}
+				title={!writable ? '변경하려면 로그인하세요' : undefined}
 				onclick={() => (planOp = 'import')}
 			>
 				가져오기 미리보기…
@@ -137,7 +137,7 @@
 			<Button
 				variant="danger"
 				disabled={!ready || !writable}
-				title={!writable ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined}
+				title={!writable ? '변경하려면 로그인하세요' : undefined}
 				onclick={() => (planOp = 'create')}
 			>
 				포맷하고 새로 만들기…

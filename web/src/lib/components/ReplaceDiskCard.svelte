@@ -25,7 +25,7 @@
 		planOp = 'replace';
 	}
 
-	const disabledTitle = '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)';
+	const disabledTitle = '변경하려면 로그인하세요';
 </script>
 
 <PlanDialog bind:op={planOp} {params} onapplied={(_j: Job) => (applied = true)} />

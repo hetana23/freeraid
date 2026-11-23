@@ -58,7 +58,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [ ] Measure image size and RAM use; update minimum specs
 
 ### Security
-- [ ] Web UI login (hashed password on the USB) — required before exposing write APIs on the LAN
+- [x] Web UI login: first admin password from the LAN, argon2id hash + signed 7-day session cookies on the USB (survive daemon restarts), throttling, CSRF check, password change ends other sessions (VM: from the Windows host)
 - [ ] HTTPS with a self-signed certificate
 - [ ] Firewall defaults (LAN only)
 - [ ] SSH toggle (keys only)

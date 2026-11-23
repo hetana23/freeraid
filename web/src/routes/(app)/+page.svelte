@@ -187,11 +187,11 @@
 				<div class="maint">
 					<div class="maint__buttons">
 						{#if maintainable}
-						<Button disabled={!canWrite || !!running || array.data?.state === 'stopped'} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => startJob('sync')}>동기화</Button>
-						<Button disabled={!canWrite || !!running || array.data?.state === 'stopped'} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => startJob('scrub')}>검사</Button>
+						<Button disabled={!canWrite || !!running || array.data?.state === 'stopped'} title={!canWrite ? '변경하려면 로그인하세요' : undefined} onclick={() => startJob('sync')}>동기화</Button>
+						<Button disabled={!canWrite || !!running || array.data?.state === 'stopped'} title={!canWrite ? '변경하려면 로그인하세요' : undefined} onclick={() => startJob('scrub')}>검사</Button>
 						{/if}
 						{#if rebuildPending.length > 0 && !running}
-						<Button disabled={!canWrite} title={!canWrite ? '이 기기에서는 변경할 수 없습니다 (로그인 기능 전까지 서버 자신만 가능)' : undefined} onclick={() => (planOp = 'rebuild')}>복구 다시 시작…</Button>
+						<Button disabled={!canWrite} title={!canWrite ? '변경하려면 로그인하세요' : undefined} onclick={() => (planOp = 'rebuild')}>복구 다시 시작…</Button>
 						{/if}
 						<Button disabled={!canWrite || !!running} onclick={() => (planOp = array.data?.state === 'stopped' ? 'start' : 'stop')}>
 							{array.data?.state === 'stopped' ? '어레이 시작…' : '어레이 정지…'}
