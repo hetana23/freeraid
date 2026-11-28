@@ -83,7 +83,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 ## Phase 3 — community
 - [ ] Cache pool (SSD): 1 SSD XFS or 2 SSD btrfs RAID1, cache-only shares (appdata, domains, isos, system) on a direct path, SSD wear monitoring and write reduction, scheduled backups to the array; mover (cache → array) later and opt-in — prerequisite for Docker and VMs (docs/ko/design-cache-pool.md)
 - [ ] Docker apps: every app is a Compose project (single-container form generates one), Engine API over the socket, engine only runs when apps exist, appdata on the cache + scheduled backup, catalog (currently mock) — docs/ko/design-docker.md
-- [ ] VMs, performance first: KVM/QEMU + libvirt, host-passthrough CPU + pinning, hugepages, virtio + iothreads, disk/NVMe/GPU/USB passthrough (VFIO), OVMF + swtpm, noVNC (currently mock) — docs/ko/design-vms.md
+- [ ] VMs, performance first: KVM/QEMU + libvirt, one-switch "performance mode" (pinning, hugepages, NUMA, iothreads, vhost multiqueue), disk/NVMe/GPU/USB-controller passthrough (VFIO), evdev, OVMF + swtpm, templates/clones/snapshots, scheduled VM backups, virtiofs, noVNC; Unraid 7.4 parity checked (currently mock) — docs/ko/design-vms.md
 - [ ] LXC/Incus: to be considered if users ask
 - [ ] NonRAID realtime parity backend
 - [ ] Remove a data disk

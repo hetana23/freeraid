@@ -1,6 +1,6 @@
 # 가상머신 (성능 중심)
 
-- 상태: **구상** (2026-11-28) — 구현 전. 성능 수치는 목표이며 실제 하드웨어에서 측정해 확정
+- 상태: **구상** (2026-11-28, Unraid 7.4 비교 반영) — 구현 전. 성능 수치는 목표이며 실제 하드웨어에서 측정해 확정
 - 관련: [design-cache-pool.md](design-cache-pool.md) (VM 디스크 위치, SSD 수명, 백업), [design-docker.md](design-docker.md) (캐시 풀, 패리티 제외), [design-os-image.md](design-os-image.md) (부팅 항목·커널 옵션은 USB 의 loader 설정)
 
 ## 1. 목표
@@ -23,8 +23,10 @@
 |---|---|---|
 | 하이퍼바이저 | **KVM + QEMU** | 리눅스 표준, 패스스루·성능 기능이 가장 성숙 |
 | 관리 계층 | **libvirt** (Debian 13 의 모듈형 데몬 `virtqemud` 등, QEMU 드라이버만) | CPU 고정·hugepages·NUMA·VFIO·TPM·OVMF 가 모두 XML 설정으로 검증돼 있다. QEMU 를 직접 띄우는 것보다 가볍지는 않지만 직접 구현할 부분이 훨씬 적다. 데몬은 소켓 활성화 — VM 이 없으면 돌지 않음 |
-| VM 정의 저장 | `/boot/config/vms/<이름>.xml` (libvirt XML) — 부팅 때 `virsh define` | RAM OS. 설정 백업에 VM 정의가 포함 |
-| VM 디스크 위치 | ① **디스크·NVMe 통째 패스스루** (최고 성능) ② **캐시 풀(SSD)의 raw 이미지** (기본) ③ qcow2 (스냅샷이 필요할 때만, 느림). **mergerfs 풀 경로 금지** | FUSE 위의 VM 디스크는 매우 느리다. 계속 바뀌는 큰 파일은 SnapRAID 패리티를 망치므로 패리티 대상에서 제외 |
+| VM 정의 저장 | `/boot/config/vms/<이름>.xml` (libvirt XML) — 부팅 때 `virsh define` | RAM OS. 설정 백업에 VM 정의가 포함. 작고 드물게 바뀜 |
+| VM 영구 상태 | UEFI 변수(NVRAM)·TPM 상태는 **캐시 풀의 `system/libvirt/<VM>/`** | VM 이 켜질 때마다 바뀌는 파일이라 USB(쓰기 최소화)에도, 어레이(패리티)에도 두지 않는다. VM 백업에 같이 들어간다 |
+| 기본 공유 | 캐시를 만들 때 **`domains`**(VM 디스크), **`isos`**(설치 ISO·virtio 드라이버), **`system`** 을 캐시 전용 공유로 (design-cache-pool.md §4) | Unraid 와 같은 이름·구조 — 넘어오는 사람에게 익숙. SMB 로 ISO 를 넣을 수 있다 |
+| VM 디스크 위치 | ① **디스크·NVMe 통째 패스스루** (최고 성능) ② **`domains` 의 raw 이미지** (기본, 캐시 풀에 직접 — FUSE 우회) ③ qcow2 (스냅샷이 필요할 때만, 느림). VM 마다 위치 바꾸기 가능. **어레이(mergerfs 풀) 금지** | FUSE 위의 VM 디스크는 매우 느리다. Unraid 는 어레이에 둘 수 있되 느릴 뿐이지만, freeRaid 는 SnapRAID 패리티를 망쳐 **다른 디스크의 복구까지** 실패시키므로 아예 막는다 |
 | 시작/정지 | 어레이 시작 → (Docker) → VM. 정지는 ACPI 종료 → 기다림(기본 90초) → 강제 종료. VM 별 자동 시작 | 기존 AfterStart/BeforeStop 훅 |
 
 ## 3. 성능 설정
@@ -60,36 +62,83 @@
 - USB: 장치 단위(vendor:product) 또는 **USB 컨트롤러 통째**(핫플러그·지연 면에서 좋음)
 
 ### 펌웨어·기타
-- **OVMF(UEFI) + Secure Boot + swtpm(TPM 2.0)** — Windows 11 요구사항
-- virtio-win 드라이버 ISO 를 Windows 템플릿에 자동 연결
-- 콘솔: GPU 패스스루가 없으면 noVNC(웹 콘솔, freeraidd 가 WebSocket 중계). 있으면 그 GPU 출력
+- **OVMF(UEFI) + Secure Boot + swtpm(TPM 2.0)** — Windows 11 템플릿 기본값
+- 머신 타입: Q35 기본 (PCIe 패스스루에 유리), i440fx 는 선택
+- virtio-win 드라이버 ISO 를 Windows 템플릿에 자동 연결 (`isos` 공유)
+- 콘솔: GPU 패스스루가 없으면 noVNC(웹 콘솔, freeraidd 가 WebSocket 중계, 비밀번호 선택). 있으면 그 GPU 출력
+- Linux VM 화면: VirtIO-GPU(VirGL, 호스트 GPU 를 여러 Linux VM 이 나눠 씀)·QXL 선택. Intel iGPU SR-IOV 로 iGPU 를 여러 VM 에 나누기 (지원 CPU 에서)
+- **evdev 패스스루:** 호스트 키보드·마우스를 GPU VM 에 넘기고 단축키로 전환 (게임 VM)
+- **게스트 에이전트**(qemu-guest-agent): VM IP 표시, 종료, 백업 전 파일시스템 얼리기
 
-## 4. 커널·부팅 설정
+## 4. Unraid 7.4 와 비교
+
+2026-11 기준 최신 기능 릴리스 Unraid 7.4.0 (VM 기능은 7.0~7.3 에서 추가, QEMU 10.2.2 / libvirt 12.2.0 은 7.3). 출처: docs.unraid.net 릴리스 노트 7.0.0·7.3.0·7.4.0, unraid.net 7.1 공지, VM 설정 안내서.
+
+### Unraid 가 가진 것 — freeRaid 도 갖춘다
+| Unraid 기능 | 도입 | freeRaid |
+|---|---|---|
+| 기본 공유 `system`/`domains`/`isos`, VM 별 저장 위치 지정 | 7.0 | §2 기본 공유·디스크 위치 |
+| VM 복제(clone), 사용자 템플릿(저장·내보내기·가져오기) | 7.0~7.1 | 같음. 복제·템플릿에서 만든 VM 은 **MAC 주소 새로 생성** (Unraid 가 7.3 에서 고친 버그) |
+| 스냅샷 (QCOW2, 되돌리기·병합·삭제, 메모리 포함 선택) | 7.0 | 같음 — qcow2 디스크에서만 |
+| IOMMU 그룹 화면, 부팅 때 VFIO 바인딩 | 7.x | §3 GPU·USB 패스스루 |
+| evdev 패스스루, Intel iGPU SR-IOV, VirGL·QXL | 7.0~7.1 | §3 펌웨어·기타 |
+| vdisk SSD 표시·Unmap(TRIM) | 7.0 | **기본으로 켬** (SSD 수명, design-cache-pool.md §6) |
+| VM IP·사용량을 대시보드에, 자동 시작 전체 끄기 | 7.0 | 같음 (IP 는 게스트 에이전트) |
+| XML 보기, QEMU 명령줄 직접 전달 | 7.0 | XML 편집(검증 통과해야 저장). 명령줄 전달은 고급 모드 |
+
+### Unraid 문서에 없는 것 — freeRaid 의 차별점: "성능 모드"
+Unraid 는 7.1 에서 CPU 고정을 오히려 선택 사항으로 돌렸고, hugepages·코어 격리·NUMA·vhost 멀티큐는 공식 문서에 없다 (사용자가 XML 로 직접). freeRaid 는 VM 만들기에서 **성능 모드** 하나를 켜면 §3 의 설정을 자동으로 적용한다.
+
+| 성능 모드가 하는 일 | 끄면 |
+|---|---|
+| 코어 지도에서 HT 짝 단위 vCPU 고정, emulator·iothread 는 호스트 코어로 | OS 가 자동 배정 |
+| hugepages, 메모리 잠금, balloon 끔 | 일반 메모리, balloon 가능 |
+| NUMA 노드 정렬 (멀티 소켓·칩렛 CPU) | 없음 |
+| virtio + iothread, `cache=none`, `io_uring` | virtio 기본값 |
+| vhost-net 멀티큐 (vCPU 수) | 큐 1개 |
+| 실행 중 CPU 주파수 `performance` | 시스템 기본 |
+| (선택) 코어 격리 — 재부팅 필요 안내 | 없음 |
+
+### Unraid 에 없는 것 — 더 넣는 것
+- **VM 백업 스케줄:** 게스트 에이전트로 파일시스템을 얼린 뒤 vdisk·XML·NVRAM·TPM 상태를 어레이 `backups` 로 복사 (Unraid 는 "스냅샷은 백업이 아님" 이라고만 안내). design-cache-pool.md §5
+- **virtiofs 폴더 공유:** NAS 공유를 Linux VM 에 9p 보다 훨씬 빠르게 연결
+- **USB 컨트롤러 통째 패스스루를 권장 경로로:** Unraid 는 USB 장치를 VM 시작 전에만 붙일 수 있다 (핫플러그 없음). 컨트롤러를 넘기면 VM 안에서 핫플러그가 된다
+- **성능 점검 화면 + 실측 벤치마크:** §1 목표를 실제 하드웨어에서 확인
+
+### 일부러 다르게 하는 것
+- **ACS override 기본 제공 안 함:** Unraid 는 VM 설정에 있다. IOMMU 격리를 깨 보안상 위험하므로 고급 메뉴에서 경고와 함께만
+- **어레이에 VM 디스크 금지** (§2)
+- **가볍게:** QEMU·OVMF 는 이미지를 수백 MB 키운다 → VM 기능을 켤 때만 받는 **확장 패키지** 로 분리를 검토 (§8)
+
+## 5. 커널·부팅 설정
 
 - IOMMU: Intel `intel_iommu=on iommu=pt`, AMD 는 기본 켜짐 + `iommu=pt`
 - hugepages, isolcpus, vfio-pci ids 는 **부팅 USB 의 loader 항목 커널 옵션** 으로 저장 (A/B 두 슬롯 모두). 화면에서 바꾸고 "재부팅 필요" 표시
 - 잘못된 옵션으로 부팅이 안 될 때를 대비해 loader 메뉴에 "기본 옵션으로 부팅" 항목을 항상 둔다
 
-## 5. 화면
+## 6. 화면
 
-- **VM 목록:** 상태, 할당 코어·메모리, 콘솔 열기, 시작/종료/강제 종료/재시작
-- **VM 만들기:** 템플릿(Windows 11, Windows 10, Ubuntu, Debian, 기타) → 코어 지도에서 코어 고르기, 메모리, 디스크(패스스루/캐시 이미지 크기), GPU·USB, 네트워크(브리지/NAT) → 미리보기
+- **VM 목록:** 상태, IP, CPU·메모리 사용량, 콘솔 열기, 시작/종료/강제 종료/재시작, 복제, 스냅샷, 마지막 백업
+- **VM 만들기:** 템플릿(Windows 11, Windows 10, Ubuntu, Debian, 내 템플릿) → **성능 모드** 켜기/끄기 → 코어 지도에서 코어 고르기, 메모리, 디스크(패스스루 / `domains` 이미지 크기 / 위치), GPU·USB·evdev, 네트워크(브리지/NAT) → 미리보기
+- **장치:** IOMMU 그룹, VFIO 바인딩(재부팅 필요 표시), GPU ROM, USB 컨트롤러
 - **고급:** XML 직접 편집 (libvirt 검증 통과해야 저장)
 - **성능 점검:** IOMMU 켜짐, hugepages 예약, 코어 격리 상태, 호스트 예약분 — 빠진 항목 안내
 
-## 6. 구현 순서
+## 7. 구현 순서
 
-1. 캐시 풀 (Docker 와 같은 선행 작업)
-2. 패키지: qemu-system-x86, libvirt(모듈형 데몬), ovmf, swtpm — 이미지 크기 측정
-3. VM 정의 USB 저장/부팅 시 등록, 시작·정지 순서, 목록·상태 API (mock 대체)
-4. 만들기 마법사 + noVNC 콘솔, 브리지 네트워크
-5. CPU 고정·hugepages·iothread·NUMA
-6. IOMMU 그룹 화면, VFIO 바인딩, GPU/USB/NVMe 패스스루
-7. 코어 격리·커널 옵션 편집, 성능 점검 화면
-8. 실제 하드웨어 벤치마크 (CPU·fio·GPU) 로 §1 목표 확정
+1. 캐시 풀 + `domains`·`isos`·`system` 공유 (design-cache-pool.md)
+2. 패키지: qemu-system-x86, libvirt(모듈형 데몬), ovmf, swtpm, qemu-guest-agent 연동 — 이미지 크기 측정, 확장 패키지 분리 결정
+3. VM 정의 USB 저장/부팅 시 등록, NVRAM·TPM 을 캐시에, 시작·정지 순서, 목록·상태 API (mock 대체)
+4. 만들기 마법사(템플릿) + noVNC 콘솔, 브리지 네트워크, TRIM·SSD 표시 기본
+5. **성능 모드** (CPU 고정·hugepages·iothread·NUMA·vhost 멀티큐)
+6. IOMMU 그룹 화면, VFIO 바인딩, GPU/USB 컨트롤러/NVMe 패스스루, evdev
+7. 복제·사용자 템플릿, 스냅샷(qcow2), VM 백업 스케줄
+8. virtiofs, VirGL·iGPU SR-IOV
+9. 코어 격리·커널 옵션 편집, 성능 점검 화면, 실제 하드웨어 벤치마크로 §1 목표 확정
 
-## 7. 확인할 것 (구현 때)
+## 8. 확인할 것 (구현 때)
 
 - Debian 13 libvirt 모듈형 데몬 구성, 소켓 활성화로 VM 없을 때 상주하지 않는지
-- RAM OS 에서 libvirt 상태(`/var/lib/libvirt`)·swtpm 상태(TPM 데이터는 VM 별로 영구 보관 필요 → 캐시 풀) 위치
+- RAM OS 에서 libvirt 상태(`/var/lib/libvirt`)를 어디까지 RAM 에 두고 무엇을 캐시의 `system/libvirt` 로 옮길지 (NVRAM·TPM 은 캐시로 결정, §2)
+- 캐시 풀이 없을 때 VM 기능을 막을지, 데이터 디스크 하나에 직접 두게 할지
 - 이미지 크기 증가분 (QEMU + OVMF 는 수백 MB 가능 — "가볍고 빠르게" 목표와 균형: 별도 확장 패키지로 분리할지 검토)
