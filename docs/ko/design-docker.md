@@ -1,7 +1,7 @@
 # Docker 앱 (Docker + Compose)
 
 - 상태: **구상** (2026-11-28) — 구현 전. 숫자·패키지 이름은 구현 때 실제로 확인
-- 관련: [design-snapraid-backend.md](design-snapraid-backend.md) (패리티와 자주 바뀌는 파일), [design-shares.md](design-shares.md) (nobody:users 소유권), [design-os-image.md](design-os-image.md) (RAM OS, 가볍고 빠르게)
+- 관련: [design-cache-pool.md](design-cache-pool.md) (저장 위치, SSD 수명, 백업), [design-snapraid-backend.md](design-snapraid-backend.md) (패리티와 자주 바뀌는 파일), [design-shares.md](design-shares.md) (nobody:users 소유권), [design-os-image.md](design-os-image.md) (RAM OS, 가볍고 빠르게)
 
 ## 1. 목표
 

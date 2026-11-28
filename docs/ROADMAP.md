@@ -81,7 +81,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [ ] English versions of the design documents; drop references to the local design guide
 
 ## Phase 3 — community
-- [ ] Cache pool (SSD) + mover — prerequisite for Docker and VMs (their data must stay out of SnapRAID parity)
+- [ ] Cache pool (SSD): 1 SSD XFS or 2 SSD btrfs RAID1, cache-only shares (appdata, domains, isos, system) on a direct path, SSD wear monitoring and write reduction, scheduled backups to the array; mover (cache → array) later and opt-in — prerequisite for Docker and VMs (docs/ko/design-cache-pool.md)
 - [ ] Docker apps: every app is a Compose project (single-container form generates one), Engine API over the socket, engine only runs when apps exist, appdata on the cache + scheduled backup, catalog (currently mock) — docs/ko/design-docker.md
 - [ ] VMs, performance first: KVM/QEMU + libvirt, host-passthrough CPU + pinning, hugepages, virtio + iothreads, disk/NVMe/GPU/USB passthrough (VFIO), OVMF + swtpm, noVNC (currently mock) — docs/ko/design-vms.md
 - [ ] LXC/Incus: to be considered if users ask

@@ -1,7 +1,7 @@
 # 가상머신 (성능 중심)
 
 - 상태: **구상** (2026-11-28) — 구현 전. 성능 수치는 목표이며 실제 하드웨어에서 측정해 확정
-- 관련: [design-docker.md](design-docker.md) (캐시 풀, 패리티 제외), [design-os-image.md](design-os-image.md) (부팅 항목·커널 옵션은 USB 의 loader 설정)
+- 관련: [design-cache-pool.md](design-cache-pool.md) (VM 디스크 위치, SSD 수명, 백업), [design-docker.md](design-docker.md) (캐시 풀, 패리티 제외), [design-os-image.md](design-os-image.md) (부팅 항목·커널 옵션은 USB 의 loader 설정)
 
 ## 1. 목표
 
