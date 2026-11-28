@@ -78,7 +78,7 @@
 	const isActive = (href: string) =>
 		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
 
-	let h = $derived(health(array.data, disks.data, system.data?.configSource));
+	let h = $derived(health(array.data, disks.data, system.data?.configSource, system.data?.configWarnings ?? []));
 	let menuOpen = $state(false);
 	let themeLabel = $derived(theme.value === 'dark' ? '라이트 테마로 전환' : '다크 테마로 전환');
 

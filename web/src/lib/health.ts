@@ -15,7 +15,8 @@ export interface Health {
 export function health(
 	array: ArrayStatus | null,
 	disks: Disk[] | null,
-	configSource?: SystemInfo['configSource']
+	configSource?: SystemInfo['configSource'],
+	configWarnings: string[] = []
 ): Health {
 	if (!array || !disks) return { status: 'unknown', label: 'Unknown', issues: [] };
 
@@ -25,6 +26,7 @@ export function health(
 	// Settings come from the boot USB; anything else means changes may not stick.
 	if (configSource === 'builtin') danger.push('부팅 USB 설정을 읽지 못해 기본 설정으로 동작 중');
 	if (configSource === 'backup') warn.push('설정 파일이 손상되어 백업(.bak)으로 동작 중');
+	warn.push(...configWarnings);
 	const configured = array.dataDisks > 0;
 
 	if (configured && array.state === 'stopped') {

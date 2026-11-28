@@ -13,8 +13,11 @@ Docker apps and VMs — managed from a web browser.
 - **Mix any disks.** Different sizes, add one at a time, each disk keeps its own
   filesystem, so losing more disks than you have parity never loses *everything*.
 - **Choose your parity.** Realtime (NonRAID) or scheduled snapshot (SnapRAID).
+- **Light and fast.** A small image that runs from RAM, one static Go daemon and a
+  static web UI — no heavy runtimes, no background services that are not in use.
+  Quick to boot, quick to respond, comfortable on modest hardware.
 - **Safe by default.** Every destructive action shows a preview of exactly what
-  will change and asks you to confirm the disk serial.
+  will change (which disks are erased) and asks you to confirm it.
 - **Config as code.** All settings live in one YAML file you can version and move.
 - **API first.** The web UI, the `freeraid` CLI and your scripts use the same REST API.
 - **Truly free.** GPL-3.0. No accounts, no subscriptions, no feature gates.

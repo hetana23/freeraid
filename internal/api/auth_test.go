@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -63,11 +64,11 @@ func TestLoginFlow(t *testing.T) {
 	if rec := call(h, "GET", "/api/v1/auth/status", "", nil, lan); !strings.Contains(rec.Body.String(), `"setupRequired":true`) {
 		t.Errorf("status: %s", rec.Body)
 	}
-	if rec := call(h, "POST", "/api/v1/auth/setup", `{"password":"short"}`, nil, lan); rec.Code != http.StatusUnprocessableEntity {
+	if rec := call(h, "POST", "/api/v1/auth/setup", `{"username":"nasadmin","password":"short"}`, nil, lan); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("short password: %d", rec.Code)
 	}
-	c := session(t, call(h, "POST", "/api/v1/auth/setup", `{"password":"correct horse battery"}`, nil, lan))
-	if rec := call(h, "POST", "/api/v1/auth/setup", `{"password":"take over now!"}`, nil, lan); rec.Code != http.StatusConflict {
+	c := session(t, call(h, "POST", "/api/v1/auth/setup", `{"username":"nasadmin","password":"correct horse battery"}`, nil, lan))
+	if rec := call(h, "POST", "/api/v1/auth/setup", `{"username":"intruder","password":"take over now!"}`, nil, lan); rec.Code != http.StatusConflict {
 		t.Errorf("second setup must be refused: %d", rec.Code)
 	}
 	if rec := call(h, "GET", "/api/v1/disks", "", c, lan); rec.Code != http.StatusOK {
@@ -82,10 +83,10 @@ func TestLoginFlow(t *testing.T) {
 	if rec := call(h, "GET", "/api/v1/disks", "", c, lan); rec.Code != http.StatusUnauthorized {
 		t.Errorf("after logout: %d", rec.Code)
 	}
-	if rec := call(h, "POST", "/api/v1/auth/login", `{"password":"nope nope nope"}`, nil, lan); rec.Code != http.StatusUnauthorized {
+	if rec := call(h, "POST", "/api/v1/auth/login", `{"username":"nasadmin","password":"nope nope nope"}`, nil, lan); rec.Code != http.StatusUnauthorized {
 		t.Errorf("wrong password: %d", rec.Code)
 	}
-	c = session(t, call(h, "POST", "/api/v1/auth/login", `{"password":"correct horse battery"}`, nil, lan))
+	c = session(t, call(h, "POST", "/api/v1/auth/login", `{"username":"nasadmin","password":"correct horse battery"}`, nil, lan))
 	if rec := call(h, "GET", "/api/v1/array", "", c, lan); rec.Code != http.StatusOK {
 		t.Errorf("after login: %d", rec.Code)
 	}
@@ -93,29 +94,29 @@ func TestLoginFlow(t *testing.T) {
 
 func TestSetupOnlyFromLAN(t *testing.T) {
 	h := authServer(t)
-	if rec := call(h, "POST", "/api/v1/auth/setup", `{"password":"correct horse battery"}`, nil, "203.0.113.9:4000"); rec.Code != http.StatusForbidden {
+	if rec := call(h, "POST", "/api/v1/auth/setup", `{"username":"nasadmin","password":"correct horse battery"}`, nil, "203.0.113.9:4000"); rec.Code != http.StatusForbidden {
 		t.Errorf("setup from the internet: %d", rec.Code)
 	}
 }
 
 func TestLoginThrottled(t *testing.T) {
 	h := authServer(t)
-	session(t, call(h, "POST", "/api/v1/auth/setup", `{"password":"correct horse battery"}`, nil, lan))
+	session(t, call(h, "POST", "/api/v1/auth/setup", `{"username":"nasadmin","password":"correct horse battery"}`, nil, lan))
 	for i := 0; i < 5; i++ {
-		call(h, "POST", "/api/v1/auth/login", `{"password":"guess guess guess"}`, nil, "192.168.1.66:1")
+		call(h, "POST", "/api/v1/auth/login", `{"username":"nasadmin","password":"guess guess guess"}`, nil, "192.168.1.66:1")
 	}
-	rec := call(h, "POST", "/api/v1/auth/login", `{"password":"correct horse battery"}`, nil, "192.168.1.66:1")
+	rec := call(h, "POST", "/api/v1/auth/login", `{"username":"nasadmin","password":"correct horse battery"}`, nil, "192.168.1.66:1")
 	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
 		t.Errorf("after 5 failures even the right password must wait: %d", rec.Code)
 	}
-	if rec := call(h, "POST", "/api/v1/auth/login", `{"password":"correct horse battery"}`, nil, lan); rec.Code != http.StatusNoContent {
+	if rec := call(h, "POST", "/api/v1/auth/login", `{"username":"nasadmin","password":"correct horse battery"}`, nil, lan); rec.Code != http.StatusNoContent {
 		t.Errorf("other clients are not affected: %d", rec.Code)
 	}
 }
 
 func TestCrossSiteWriteRefused(t *testing.T) {
 	h := authServer(t)
-	c := session(t, call(h, "POST", "/api/v1/auth/setup", `{"password":"correct horse battery"}`, nil, lan))
+	c := session(t, call(h, "POST", "/api/v1/auth/setup", `{"username":"nasadmin","password":"correct horse battery"}`, nil, lan))
 	r := httptest.NewRequest("POST", "/api/v1/storage/refresh", nil)
 	r.RemoteAddr, r.Host = lan, "nas.local"
 	r.Header.Set("Origin", "http://evil.example")
@@ -136,8 +137,8 @@ func TestThisMachineNeedsNoLogin(t *testing.T) {
 
 func TestPasswordChangeEndsOtherSessions(t *testing.T) {
 	h := authServer(t)
-	a := session(t, call(h, "POST", "/api/v1/auth/setup", `{"password":"correct horse battery"}`, nil, lan))
-	b := session(t, call(h, "POST", "/api/v1/auth/login", `{"password":"correct horse battery"}`, nil, "192.168.1.30:1"))
+	a := session(t, call(h, "POST", "/api/v1/auth/setup", `{"username":"nasadmin","password":"correct horse battery"}`, nil, lan))
+	b := session(t, call(h, "POST", "/api/v1/auth/login", `{"username":"nasadmin","password":"correct horse battery"}`, nil, "192.168.1.30:1"))
 	if rec := call(h, "POST", "/api/v1/auth/password", `{"current":"wrong one!!","new":"new password 123"}`, a, lan); rec.Code != http.StatusUnauthorized {
 		t.Errorf("wrong current password: %d", rec.Code)
 	}
@@ -147,5 +148,37 @@ func TestPasswordChangeEndsOtherSessions(t *testing.T) {
 	}
 	if rec := call(h, "GET", "/api/v1/disks", "", a2, lan); rec.Code != http.StatusOK {
 		t.Errorf("the changing session continues: %d", rec.Code)
+	}
+}
+
+func TestRecoveryKeyFlow(t *testing.T) {
+	h := authServer(t)
+	rec := call(h, "POST", "/api/v1/auth/setup", `{"username":"nasadmin","password":"correct horse battery"}`, nil, lan)
+	var out struct{ RecoveryKey string }
+	if err := json.NewDecoder(rec.Body).Decode(&out); err != nil || len(out.RecoveryKey) != 23 {
+		t.Fatalf("setup must return the recovery key once: %v %+v", err, out)
+	}
+	if rec := call(h, "POST", "/api/v1/auth/login", `{"username":"admin","password":"correct horse battery"}`, nil, lan); rec.Code != http.StatusUnauthorized {
+		t.Errorf("wrong user name must fail: %d", rec.Code)
+	}
+	if rec := call(h, "POST", "/api/v1/auth/recover", `{"username":"nasadmin","recoveryKey":"AAAAA-AAAAA-AAAAA-AAAAA","newPassword":"brand new password"}`, nil, lan); rec.Code != http.StatusUnauthorized {
+		t.Errorf("wrong key: %d", rec.Code)
+	}
+	rec = call(h, "POST", "/api/v1/auth/recover", `{"username":"nasadmin","recoveryKey":"`+out.RecoveryKey+`","newPassword":"brand new password"}`, nil, lan)
+	c := session(t, rec)
+	var next struct{ RecoveryKey string }
+	json.NewDecoder(rec.Body).Decode(&next)
+	if next.RecoveryKey == "" || next.RecoveryKey == out.RecoveryKey {
+		t.Error("a new recovery key must be issued")
+	}
+	if rec := call(h, "GET", "/api/v1/disks", "", c, lan); rec.Code != http.StatusOK {
+		t.Errorf("recovered session: %d", rec.Code)
+	}
+	session(t, call(h, "POST", "/api/v1/auth/login", `{"username":"nasadmin","password":"brand new password"}`, nil, lan))
+	if rec := call(h, "POST", "/api/v1/auth/recovery-key", `{"password":"brand new password"}`, c, lan); rec.Code != http.StatusOK {
+		t.Errorf("renew recovery key: %d %s", rec.Code, rec.Body)
+	}
+	if rec := call(h, "GET", "/api/v1/auth/status", "", c, lan); !strings.Contains(rec.Body.String(), `"username":"nasadmin"`) {
+		t.Errorf("status: %s", rec.Body)
 	}
 }

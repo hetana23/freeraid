@@ -9,7 +9,7 @@ source scripts/vm/vmlib.sh
 TMP=${TMPDIR:-/tmp}
 
 echo "===== 0. new image; array config without allow_remote_changes"
-con 'cat /boot/config/freeraid.yaml' | grep -v '^###' > "$TMP/array.yaml"
+pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: could not read the array config"; exit 1; }
 grep -v 'allow_remote_changes' "$TMP/array.yaml" > "$TMP/array-auth.yaml"
 vm_update_boot

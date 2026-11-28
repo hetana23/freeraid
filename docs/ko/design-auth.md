@@ -11,9 +11,9 @@
 
 | 항목 | 결정 | 이유 |
 |---|---|---|
-| 계정 | **관리자 1명, 비밀번호만** (이름 없음) | 가정용 NAS. 공유 폴더 사용자(SMB)와는 분리 — 공유 사용자에게 관리 권한을 주지 않는다 |
+| 계정 | **관리자 1명, 아이디 + 비밀번호** (아이디 기본값 `admin`, 첫 설정에서 바꿀 수 있음) | 가정용 NAS. 공유 폴더 사용자(SMB)와는 분리 — 공유 사용자에게 관리 권한을 주지 않는다. 아이디는 SSH 용 리눅스 계정 이름도 되므로 기존 계정·공유 사용자 이름과 겹치면 거부 |
 | 첫 비밀번호 | 비밀번호가 없으면 처음 접속한 사람이 정한다. **사설망·루프백 주소에서만** | Unraid·Synology 와 같은 방식. 콘솔 토큰 입력 같은 전문 지식이 필요 없다. 인터넷에 노출된 상태에서 남이 먼저 차지하는 것은 막는다 |
-| 저장 | `/boot/config/admin.hash` — argon2id (64 MiB, t=3, p=2), 솔트 16바이트 | 평문·가역 저장 없음. 메인 설정 파일과 분리해 설정을 남에게 보여줘도 해시가 따라가지 않게 |
+| 저장 | `/boot/config/admin.hash` — `user=`, `password=` (argon2id 64 MiB, t=3, p=2, 솔트 16바이트), `recovery=` (복구 키의 argon2id) | 평문·가역 저장 없음. 메인 설정 파일과 분리해 설정을 남에게 보여줘도 해시가 따라가지 않게 |
 | 세션 | 서명된 쿠키 (만료 시각 + 난수, HMAC-SHA256). 키는 `/boot/config/session.key` | 디스크 추가 등으로 데몬이 재시작해도(종료 코드 75) 로그인이 유지된다. 서버에 세션 목록이 필요 없다 |
 | 세션 수명 | 7일 | 가정용. 짧으면 매번 로그인해야 해서 비밀번호를 약하게 만든다 |
 | 로그아웃 | 쿠키 삭제 + 그 세션의 난수를 메모리 폐기 목록에 (만료까지) | 재시작하면 폐기 목록은 사라진다 — 탈취된 쿠키 대책은 비밀번호 변경 |
@@ -23,22 +23,41 @@
 | 무차별 대입 | IP 별로 5번 틀리면 30초, 이후 두 배씩 최대 15분 | 맞는 비밀번호도 대기 시간 중에는 거부 |
 | 이 기기(루프백) | 로그인 없이 허용 | CLI(`freeraid status`)와 NAS 에 직접 연결한 화면. 이미 root 권한이 있는 위치 |
 | 테스트 VM | `server.allow_remote_changes: true` 면 모두 허용 (기존 그대로) | VM 테스트 스크립트용. 실제 설치에서는 쓰지 않음 |
-| 비밀번호 분실 | 부팅 USB 를 다른 PC 에 꽂아 `config/admin.hash` 삭제 → 다시 첫 설정 | 물리적 접근 = 소유자. 디스크 파일·다른 설정은 그대로 |
+| 비밀번호 분실 | **복구 키**: 계정을 만들 때 20자 키(`XXXXX-XXXXX-XXXXX-XXXXX`, 헷갈리는 글자 0/O·1/I/L 제외, 약 99비트)를 한 번 보여주고 저장 확인을 받는다. 로그인 화면의 작은 "비밀번호를 잊었어요" → 아이디 + 복구 키 + 새 비밀번호. 쓰면 그 키는 버리고 새 키를 발급(다시 한 번 보여줌), 모든 세션 종료. 시스템 화면에서 현재 비밀번호로 키를 새로 받을 수 있음 | 원래 비밀번호는 해시라 "찾기" 는 불가능 — 재설정만. 다른 장비·전문 지식 없이 화면 안에서 끝난다. 입력은 소문자·공백·대시 없음도 받아준다 |
+| 복구 키도 없으면 | 최후 수단: 부팅 USB 를 다른 PC 에 꽂아 `config/admin.hash` 삭제 → 다시 첫 설정 (복구 화면의 접힌 안내에만) | 물리적 접근 = 소유자 |
 
 ## 3. API
 
 | 요청 | 로그인 필요 | 설명 |
 |---|---|---|
 | `GET /api/v1/auth/status` | ✗ | `{enabled, setupRequired, loggedIn, trusted}` |
-| `POST /api/v1/auth/setup` `{password}` | ✗ | 비밀번호가 없을 때만, 사설망에서만. 성공하면 로그인 상태 |
-| `POST /api/v1/auth/login` `{password}` | ✗ | 401 틀림, 429 대기 (`Retry-After`) |
+| `POST /api/v1/auth/setup` `{username, password}` | ✗ | 계정이 없을 때만, 사설망에서만. 성공하면 로그인 상태 + `{recoveryKey}` (한 번만) |
+| `POST /api/v1/auth/login` `{username, password}` | ✗ | 401 틀림(아이디·비밀번호 구분 안 함), 429 대기 (`Retry-After`) |
+| `POST /api/v1/auth/recover` `{username, recoveryKey, newPassword}` | ✗ | 로그인과 같은 횟수 제한. 성공하면 로그인 + 새 `{recoveryKey}` |
+| `POST /api/v1/auth/recovery-key` `{password}` | ✓ | 복구 키 새로 받기 |
 | `POST /api/v1/auth/logout` | ✗ | |
 | `POST /api/v1/auth/password` `{current, new}` | ✓ | |
 | 그 밖의 `/api/` | ✓ | 없으면 401 → 웹 UI 가 로그인 화면으로 |
 
 `GET /api/v1/health` 와 정적 웹 파일은 로그인 없이 열린다.
 
-## 4. 나중에
+## 4. 콘솔과 root
+
+- 배포 이미지에는 root 비밀번호가 없다 (`/etc/shadow` 에 `root:*`, 로그인 불가). 콘솔(`/etc/issue`)에는 웹 UI 주소(`\4` = 현재 IPv4)와 비밀번호 분실 시 방법만 보인다
+- 개발 이미지(`make image-dev`, mkosi 프로필 `dev`)만 콘솔 로그인 `root / freeraid` — VM 테스트 스크립트가 시리얼 콘솔로 로그인하기 위함. 콘솔에 "DEVELOPMENT IMAGE" 표시
+
+## 5. SSH
+
+**관리자 비밀번호로 SSH (선택, 기본 꺼짐):** 관리자 계정을 만들거나 비밀번호를 바꾸거나 복구할 때마다 같은 이름의 리눅스 계정(`/bin/bash`, `sudo` 그룹)에 같은 비밀번호를 `chpasswd` 로 넣는다 (stdin 으로만). 시스템이 만든 해시만 `/boot/config/ssh/admin.shadow` 에 보관했다가 부팅 때 계정을 다시 만든다 (RAM OS). SSH 카드의 "관리자 비밀번호로 SSH 허용" 을 켜면 `sshd_config.d/20-freeraid-password.conf` 에 `Match User <관리자> Address <사설망>` + `PasswordAuthentication yes` 를 쓴다 — 관리자만, 같은 내부망에서만. root 는 여전히 공개키로만. 관리 명령은 `sudo` (같은 비밀번호). 이 계정으로 NAS 콘솔에도 로그인할 수 있다 (물리적 접근).
+
+
+- 기본 꺼짐. 시스템 화면에서 공개키를 넣고 켠다. 키 없이 켜기는 거부
+- `PermitRootLogin prohibit-password`, `PasswordAuthentication no` — 비밀번호 로그인은 어떤 경우에도 불가
+- 키는 `/boot/config/ssh/authorized_keys` (0600), 켜짐 여부는 `freeraid.yaml` 의 `ssh.enabled`. 부팅마다 freeraidd 가 맞춰서 켜거나 끈다. 호스트 키는 USB 에 보관돼 재부팅·업데이트 후에도 같다
+- 키 줄 앞의 옵션(`command=`, `from=` …)은 받지 않는다 — 잘못 쓰기 쉽고 가정용에는 필요 없음
+- 개발 환경(설치되지 않은 PC)에서는 SSH 를 건드리지 않는다 — 개발자 PC 의 sshd 를 끄지 않도록
+
+## 6. 나중에
 
 - HTTPS (자체 서명 인증서) — 지금은 같은 LAN 의 평문 HTTP 라 비밀번호가 네트워크에 평문으로 흐른다. 다음 단계
 - 방화벽 기본 정책 (LAN 만)

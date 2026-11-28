@@ -38,6 +38,10 @@ var allowed = map[string]bool{
 	"useradd":   true,
 	"userdel":   true,
 	"smbpasswd": true,
+	// The admin's system account (SSH, sudo): its password is set from the
+	// web UI password, on stdin only.
+	"chpasswd": true,
+	"usermod":  true,
 }
 
 // Result is a finished command.

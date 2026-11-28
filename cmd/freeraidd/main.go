@@ -22,6 +22,7 @@ import (
 	"github.com/freeraid/freeraid/internal/jobs"
 	"github.com/freeraid/freeraid/internal/schedule"
 	"github.com/freeraid/freeraid/internal/shares"
+	"github.com/freeraid/freeraid/internal/sshsvc"
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/storage/arrayconf"
 	"github.com/freeraid/freeraid/internal/storage/host"
@@ -123,7 +124,13 @@ func run() error {
 		if err := startSchedules(ctx, jobManager, b, syncSpec, scrubSpec, scrubDefaults); err != nil {
 			return err
 		}
-		sharesMgr = shares.New(cfg, *cfgPath, layout.Writable, b.PoolMount())
+		shareCfg := cfg
+		if cfg.SharesProblem != nil {
+			// The array still starts; shares stay off until the section is fixed.
+			slog.Error("shares section of the config is invalid; SMB shares are off", "err", cfg.SharesProblem)
+			shareCfg.Shares, shareCfg.ShareUsers = nil, nil
+		}
+		sharesMgr = shares.New(shareCfg, *cfgPath, layout.Writable, b.PoolMount())
 		b.AfterStart = func(ctx context.Context) {
 			if err := sharesMgr.Apply(context.WithoutCancel(ctx)); err != nil {
 				slog.Error("SMB shares", "err", err)
@@ -157,6 +164,17 @@ func run() error {
 		slog.Warn("no admin password yet: open the web UI from this network to set one")
 	}
 
+	// SSH: off unless enabled in the web UI, key-only. Only on the installed
+	// OS (it runs with -fallback-config): in development this would stop the
+	// developer's own SSH server.
+	var sshMgr *sshsvc.Manager
+	if *fallbackPath != "" {
+		sshMgr = sshsvc.New(cfg, *cfgPath, layout.Writable)
+		if err := sshMgr.Apply(ctx); err != nil {
+			slog.Warn("SSH", "err", err)
+		}
+	}
+
 	var sys sysinfo.Provider = sysinfo.Mock{}
 	if cfg.System.Metrics == "host" {
 		sampler := sysinfo.NewSampler()
@@ -177,6 +195,19 @@ func run() error {
 			RemoteChanges: cfg.Server.AllowRemoteChanges,
 			Shares:        sharesMgr,
 			Auth:          authStore,
+			ConfigWarnings: func() []string {
+				if cfg.SharesProblem != nil {
+					return []string{"공유 폴더 설정에 오류가 있어 공유가 꺼져 있습니다: " + cfg.SharesProblem.Error()}
+				}
+				return nil
+			}(),
+			SSH: sshMgr,
+			OnAdminPassword: func(ctx context.Context, user, password string) error {
+				if sshMgr == nil {
+					return nil
+				}
+				return sshMgr.SetAdminPassword(ctx, user, password)
+			},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

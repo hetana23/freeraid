@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
 
@@ -19,7 +20,10 @@ const savedHeader = "# freeraid.yaml — written by freeraidd. Edits are kept, c
 // ever unreadable. The boot USB is FAT32, where rename is not atomic, which
 // is why the backup step exists.
 func Save(path string, cfg Config) error {
-	if err := cfg.Validate(); err != nil {
+	// Core values must be valid. An invalid shares section the user wrote
+	// by hand is kept as it is (shares are validated when they are edited),
+	// so saving a disk change never throws away their share settings.
+	if err := cfg.ValidateCore(); err != nil {
 		return fmt.Errorf("refusing to save an invalid config: %w", err)
 	}
 	data, err := yaml.Marshal(cfg)
@@ -44,7 +48,24 @@ func Save(path string, cfg Config) error {
 	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
-	return syncDir(filepath.Dir(path))
+	if err := syncDir(filepath.Dir(path)); err != nil {
+		return err
+	}
+	SyncFS(path)
+	return nil
+}
+
+// SyncFS flushes the whole filesystem holding path (syncfs). On the FAT32
+// boot USB this also writes out the FAT and directory entries, which a
+// per-file fsync followed by rename may leave behind; only that one
+// filesystem is flushed, not the data disks. Best effort.
+func SyncFS(path string) {
+	f, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_ = unix.Syncfs(int(f.Fd()))
 }
 
 func writeSynced(path string, data []byte) error {

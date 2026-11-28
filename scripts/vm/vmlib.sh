@@ -61,6 +61,13 @@ push_file() {
 	if [ "$remote" = "$(sha256sum "$1" | cut -d' ' -f1)" ]; then echo "pushed $2"; else echo "PUSH FAILED: $2" >&2; return 1; fi
 }
 
+# pull_file <remote> <local>: copy a file from the VM byte-exactly. The
+# serial console mangles non-ASCII text (a Korean share comment once came
+# back as replacement characters and broke the config), so go through base64.
+pull_file() {
+	con "base64 -w0 $1; echo" | grep -v '^###' | tr -d '\r\n ' | base64 -d > "$2"
+}
+
 # vm_update_boot: replace only the boot disk with dist/freeraid-usb.vhdx and boot.
 vm_update_boot() {
 	cp "$FR_REPO/dist/freeraid-usb.vhdx" "$FR_WSL_DIR"/ && vm_sync_scripts &&

@@ -34,7 +34,7 @@ for w in p['warnings']: print('   warn:', w[:160])"
 events() { con 'for p in /dev/disk/by-id/scsi-*-part5 /dev/disk/by-id/scsi-*-part6; do mdadm --examine $p 2>/dev/null | grep -E "Events" | sed "s#^#$(basename $p) #"; done | sort' | grep Events | grep -v "^###"; }
 
 echo "===== 0. new image, same array config"
-con 'cat /boot/config/freeraid.yaml' | grep -v '^###' > "$TMP/array.yaml"
+pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: could not read the array config"; exit 1; }
 vm_update_boot
 push_file "$TMP/array.yaml" /boot/config/freeraid.yaml

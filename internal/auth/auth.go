@@ -1,5 +1,5 @@
-// Package auth is the web UI login: one admin password (argon2id hash on
-// the boot USB) and signed session cookies — docs/ko/design-auth.md.
+// Package auth is the web UI login: one admin account (name + argon2id
+// password hash + recovery key hash on the boot USB) and signed session cookies — docs/ko/design-auth.md.
 //
 // Sessions are stateless HMAC tokens signed with a key that also lives on
 // the USB, so they survive the daemon restarts that layout changes cause.
@@ -7,22 +7,19 @@
 package auth
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/freeraid/freeraid/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/crypto/argon2"
 )
 
 // SessionTTL is how long a login lasts.
@@ -73,73 +70,6 @@ func New(hashPath, keyPath string) (*Store, error) {
 	}
 	s.key = key
 	return s, nil
-}
-
-// HasPassword reports whether the admin password has been set.
-func (s *Store) HasPassword() bool {
-	b, err := os.ReadFile(s.HashPath)
-	return err == nil && len(bytes.TrimSpace(b)) > 0
-}
-
-// SetPassword stores a new admin password and ends every session.
-func (s *Store) SetPassword(pw string) error {
-	if err := CheckPassword(pw); err != nil {
-		return err
-	}
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		return err
-	}
-	sum := argon2.IDKey([]byte(pw), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
-	enc := base64.RawStdEncoding
-	line := fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s\n", argon2.Version, argonMemory, argonTime, argonThreads,
-		enc.EncodeToString(salt), enc.EncodeToString(sum))
-	if err := writeSecret(s.HashPath, []byte(line)); err != nil {
-		return fmt.Errorf("save admin password: %w", err)
-	}
-	return s.rotateKey()
-}
-
-// CheckPassword enforces the password rules.
-func CheckPassword(pw string) error {
-	switch {
-	case len(pw) < MinPasswordLen:
-		return fmt.Errorf("비밀번호는 %d자 이상이어야 합니다", MinPasswordLen)
-	case len(pw) > 256 || strings.ContainsAny(pw, "\n\r\x00"):
-		return errors.New("비밀번호는 256자 이하의 한 줄이어야 합니다")
-	}
-	return nil
-}
-
-// Verify checks pw against the stored hash.
-func (s *Store) Verify(pw string) error {
-	b, err := os.ReadFile(s.HashPath)
-	if err != nil {
-		return ErrNoPassword
-	}
-	var v, m, t uint32
-	var p uint8
-	f := strings.Split(strings.TrimSpace(string(b)), "$")
-	// "", "argon2id", "v=19", "m=..,t=..,p=..", salt, hash
-	if len(f) != 6 || f[1] != "argon2id" {
-		return errors.New("admin password file is damaged")
-	}
-	if _, err := fmt.Sscanf(f[2], "v=%d", &v); err != nil {
-		return errors.New("admin password file is damaged")
-	}
-	if _, err := fmt.Sscanf(f[3], "m=%d,t=%d,p=%d", &m, &t, &p); err != nil {
-		return errors.New("admin password file is damaged")
-	}
-	salt, err1 := base64.RawStdEncoding.DecodeString(f[4])
-	want, err2 := base64.RawStdEncoding.DecodeString(f[5])
-	if err1 != nil || err2 != nil || len(want) == 0 {
-		return errors.New("admin password file is damaged")
-	}
-	got := argon2.IDKey([]byte(pw), salt, t, m, p, uint32(len(want)))
-	if subtle.ConstantTimeCompare(got, want) != 1 {
-		return ErrBadPassword
-	}
-	return nil
 }
 
 func (s *Store) rotateKey() error {
@@ -247,5 +177,9 @@ func writeSecret(path string, data []byte) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	config.SyncFS(path)
+	return nil
 }

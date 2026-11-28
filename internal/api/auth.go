@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,6 +24,8 @@ var publicAPI = map[string]bool{
 	"POST /api/v1/auth/login":  true,
 	"POST /api/v1/auth/setup":  true,
 	"POST /api/v1/auth/logout": true,
+	// Password reset with the recovery key (throttled like login).
+	"POST /api/v1/auth/recover": true,
 }
 
 func (s *Server) routeAuth() {
@@ -31,6 +34,19 @@ func (s *Server) routeAuth() {
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.authLogin)
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.authLogout)
 	s.mux.HandleFunc("POST /api/v1/auth/password", s.authPassword)
+	s.mux.HandleFunc("POST /api/v1/auth/recover", s.authRecover)
+	s.mux.HandleFunc("POST /api/v1/auth/recovery-key", s.authNewRecoveryKey)
+}
+
+// adminPasswordSet tells other parts (the SSH admin account) about a new
+// admin password. Failures there must not undo the web login change.
+func (s *Server) adminPasswordSet(r *http.Request, password string) {
+	if s.onAdminPassword == nil {
+		return
+	}
+	if err := s.onAdminPassword(r.Context(), s.auth.Username(), password); err != nil {
+		slog.Warn("sync admin password to the system account", "err", err)
+	}
 }
 
 func clientIP(r *http.Request) net.IP {
@@ -102,10 +118,13 @@ func (s *Server) guard(w http.ResponseWriter, r *http.Request) bool {
 }
 
 type authState struct {
-	Enabled       bool `json:"enabled"`       // login exists (false in development)
-	SetupRequired bool `json:"setupRequired"` // no admin password yet
-	LoggedIn      bool `json:"loggedIn"`      // has a valid session
-	Trusted       bool `json:"trusted"`       // this machine (or a test VM): no login needed
+	Enabled       bool   `json:"enabled"`       // login exists (false in development)
+	SetupRequired bool   `json:"setupRequired"` // no admin account yet
+	LoggedIn      bool   `json:"loggedIn"`      // has a valid session
+	Trusted       bool   `json:"trusted"`       // this machine (or a test VM): no login needed
+	Username      string `json:"username"`      // the admin's name, once logged in
+	DefaultUser   string `json:"defaultUser"`   // suggested on the setup page
+	HasRecovery   bool   `json:"hasRecovery"`   // a recovery key exists (logged in only)
 }
 
 func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
@@ -114,6 +133,11 @@ func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
 		st.Enabled = true
 		st.SetupRequired = !s.auth.HasPassword()
 		st.LoggedIn = s.loggedIn(r)
+		st.DefaultUser = auth.DefaultUser
+		if st.LoggedIn || st.Trusted {
+			st.Username = s.auth.Username()
+			st.HasRecovery = s.auth.HasRecoveryKey()
+		}
 	}
 	writeJSON(w, http.StatusOK, st)
 }
@@ -144,19 +168,22 @@ func (s *Server) authSetup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "처음 설정은 같은 내부망에서만 할 수 있습니다")
 		return
 	}
-	var b struct{ Password string }
+	var b struct{ Username, Password string }
 	if !decode(w, r, &b) {
 		return
 	}
-	if err := s.auth.SetPassword(b.Password); err != nil {
+	key, err := s.auth.Setup(b.Username, b.Password)
+	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	s.adminPasswordSet(r, b.Password)
 	if err := s.startSession(w, r); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	// Shown once; only its hash is kept.
+	writeJSON(w, http.StatusOK, map[string]string{"recoveryKey": key})
 }
 
 func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
@@ -170,17 +197,17 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("비밀번호를 여러 번 틀렸습니다 — %d초 뒤에 다시 시도하세요", int(d.Seconds())+1))
 		return
 	}
-	var b struct{ Password string }
+	var b struct{ Username, Password string }
 	if !decode(w, r, &b) {
 		return
 	}
-	switch err := s.auth.Verify(b.Password); {
+	switch err := s.auth.Verify(b.Username, b.Password); {
 	case errors.Is(err, auth.ErrNoPassword):
 		writeError(w, http.StatusConflict, "관리자 비밀번호를 먼저 설정하세요")
 		return
 	case err != nil:
 		s.limiter.Fail(ip)
-		writeError(w, http.StatusUnauthorized, "비밀번호가 틀렸습니다")
+		writeError(w, http.StatusUnauthorized, "아이디 또는 비밀번호가 틀렸습니다")
 		return
 	}
 	s.limiter.Succeed(ip)
@@ -215,7 +242,7 @@ func (s *Server) authPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("%d초 뒤에 다시 시도하세요", int(d.Seconds())+1))
 		return
 	}
-	if err := s.auth.Verify(b.Current); err != nil {
+	if err := s.auth.VerifyPassword(b.Current); err != nil {
 		s.limiter.Fail(ip)
 		writeError(w, http.StatusUnauthorized, "현재 비밀번호가 틀렸습니다")
 		return
@@ -224,10 +251,83 @@ func (s *Server) authPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	s.adminPasswordSet(r, b.New)
 	// Every session ended with the key rotation; keep this one logged in.
 	if err := s.startSession(w, r); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// authRecover sets a new password with the recovery key ("forgot password"
+// on the login page). The key is used up and a new one is returned.
+func (s *Server) authRecover(w http.ResponseWriter, r *http.Request) {
+	if s.auth == nil {
+		writeError(w, http.StatusNotImplemented, "login is not enabled")
+		return
+	}
+	ip := clientIP(r).String()
+	if d := s.limiter.Wait(ip); d > 0 {
+		w.Header().Set("Retry-After", fmt.Sprint(int(d.Seconds())+1))
+		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("여러 번 틀렸습니다 — %d초 뒤에 다시 시도하세요", int(d.Seconds())+1))
+		return
+	}
+	var b struct {
+		Username    string `json:"username"`
+		RecoveryKey string `json:"recoveryKey"`
+		NewPassword string `json:"newPassword"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	if err := auth.CheckPassword(b.NewPassword); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	key, err := s.auth.Recover(b.Username, b.RecoveryKey, b.NewPassword)
+	switch {
+	case errors.Is(err, auth.ErrBadRecovery):
+		s.limiter.Fail(ip)
+		writeError(w, http.StatusUnauthorized, "아이디 또는 복구 키가 틀렸습니다")
+		return
+	case err != nil:
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	s.limiter.Succeed(ip)
+	s.adminPasswordSet(r, b.NewPassword)
+	if err := s.startSession(w, r); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"recoveryKey": key})
+}
+
+// authNewRecoveryKey replaces the recovery key (current password required).
+func (s *Server) authNewRecoveryKey(w http.ResponseWriter, r *http.Request) {
+	if s.auth == nil {
+		writeError(w, http.StatusNotImplemented, "login is not enabled")
+		return
+	}
+	var b struct{ Password string }
+	if !decode(w, r, &b) {
+		return
+	}
+	ip := clientIP(r).String()
+	if d := s.limiter.Wait(ip); d > 0 {
+		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("%d초 뒤에 다시 시도하세요", int(d.Seconds())+1))
+		return
+	}
+	if err := s.auth.VerifyPassword(b.Password); err != nil {
+		s.limiter.Fail(ip)
+		writeError(w, http.StatusUnauthorized, "비밀번호가 틀렸습니다")
+		return
+	}
+	key, err := s.auth.NewRecoveryKey()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"recoveryKey": key})
 }

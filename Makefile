@@ -50,12 +50,17 @@ fmt: ## Format Go code
 
 # --- OS image (docs/ko/design-os-image.md) ------------------------------------
 # Static binaries for the image: linux/amd64 regardless of the build host.
-image: build-web ## Build the Debian root filesystem tarball with mkosi
+# DEV=1 (or `make image-dev`) adds the dev profile: console login root/freeraid
+# for the VM test scripts. Never ship a dev image.
+image: build-web ## Build the Debian root filesystem tarball with mkosi (release: no root login)
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o image/mkosi.stage/usr/bin/ ./cmd/...
 	rm -rf image/mkosi.stage/usr/share/freeraid/web
 	mkdir -p image/mkosi.stage/usr/share/freeraid
 	cp -r web/build image/mkosi.stage/usr/share/freeraid/web
-	cd image && mkosi --force build
+	cd image && mkosi $(if $(DEV),--profile dev) --force build
+
+image-dev: ## Like image, plus the dev console login (root/freeraid) for VM tests
+	$(MAKE) image DEV=1
 
 usb-img: ## Turn the rootfs tarball into a bootable FREERAID disk image (dist/freeraid-usb.img)
 	@test -f image/mkosi.output/freeraid-rootfs.tar || { echo "run 'make image' first"; exit 1; }

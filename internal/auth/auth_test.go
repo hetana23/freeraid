@@ -18,29 +18,89 @@ func newStore(t *testing.T) *Store {
 	return s
 }
 
-func TestPasswordLifecycle(t *testing.T) {
+func TestAccountLifecycle(t *testing.T) {
 	s := newStore(t)
-	if s.HasPassword() {
-		t.Fatal("fresh store has no password")
+	if s.HasPassword() || s.Username() != "" {
+		t.Fatal("fresh store has no account")
 	}
-	if err := s.Verify("anything"); err != ErrNoPassword {
-		t.Errorf("verify without password: %v", err)
+	if err := s.Verify("admin", "anything"); err != ErrNoPassword {
+		t.Errorf("verify without account: %v", err)
 	}
-	if err := s.SetPassword("short"); err == nil {
+	if _, err := s.Setup("admin", "short"); err == nil {
 		t.Error("short password accepted")
 	}
-	if err := s.SetPassword("correct horse battery"); err != nil {
+	if _, err := s.Setup("root", "correct horse battery"); err == nil {
+		t.Error("reserved name accepted")
+	}
+	key, err := s.Setup("homeadmin", "correct horse battery")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !s.HasPassword() || s.Verify("correct horse battery") != nil || s.Verify("wrong password!") != ErrBadPassword {
-		t.Error("verify")
+	if len(key) != 23 || strings.Count(key, "-") != 3 {
+		t.Errorf("recovery key %q", key)
+	}
+	if _, err := s.Setup("other", "another password"); err == nil {
+		t.Error("second setup accepted")
+	}
+	if s.Username() != "homeadmin" || !s.HasRecoveryKey() {
+		t.Errorf("user=%q recovery=%v", s.Username(), s.HasRecoveryKey())
+	}
+	if s.Verify("homeadmin", "correct horse battery") != nil {
+		t.Error("right name + password refused")
+	}
+	if s.Verify("admin", "correct horse battery") != ErrBadPassword || s.Verify("homeadmin", "wrong password!") != ErrBadPassword {
+		t.Error("wrong name or password accepted")
 	}
 	b, _ := os.ReadFile(s.HashPath)
-	if strings.Contains(string(b), "correct horse") || !strings.HasPrefix(string(b), "$argon2id$v=19$m=65536,t=3,p=2$") {
-		t.Errorf("hash file: %q", b)
+	if strings.Contains(string(b), "correct horse") || strings.Contains(string(b), key) ||
+		!strings.Contains(string(b), "user=homeadmin\npassword=$argon2id$v=19$m=65536,t=3,p=2$") {
+		t.Errorf("account file: %q", b)
 	}
 	if fi, _ := os.Stat(s.HashPath); fi.Mode().Perm() != 0o600 {
-		t.Errorf("hash file mode %v", fi.Mode().Perm())
+		t.Errorf("account file mode %v", fi.Mode().Perm())
+	}
+}
+
+func TestRecovery(t *testing.T) {
+	s := newStore(t)
+	key, _ := s.Setup("admin", "forgotten password")
+	tok, _, _ := s.NewSession()
+	if _, err := s.Recover("admin", "AAAAA-AAAAA-AAAAA-AAAAA", "brand new password"); err != ErrBadRecovery {
+		t.Errorf("wrong key: %v", err)
+	}
+	if _, err := s.Recover("someone", key, "brand new password"); err != ErrBadRecovery {
+		t.Errorf("wrong name: %v", err)
+	}
+	// Typed sloppily: lowercase, spaces instead of dashes.
+	sloppy := strings.ToLower(strings.ReplaceAll(key, "-", " "))
+	next, err := s.Recover("admin", sloppy, "brand new password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next == key || s.Verify("admin", "brand new password") != nil {
+		t.Error("recovery must set the password and issue a new key")
+	}
+	if _, err := s.Recover("admin", key, "third password!!"); err != ErrBadRecovery {
+		t.Error("a used recovery key must not work again")
+	}
+	if s.Valid(tok) {
+		t.Error("recovery must end every session")
+	}
+	renewed, err := s.NewRecoveryKey()
+	if err != nil || renewed == next {
+		t.Fatal("renewal")
+	}
+	if _, err := s.Recover("admin", next, "fourth password!"); err != ErrBadRecovery {
+		t.Error("a replaced key must not work")
+	}
+}
+
+func TestLegacyFileIsAdmin(t *testing.T) {
+	s := newStore(t)
+	h, _ := hashSecret("old style password")
+	os.WriteFile(s.HashPath, []byte(h+"\n"), 0o600)
+	if s.Username() != "admin" || s.Verify("admin", "old style password") != nil || s.HasRecoveryKey() {
+		t.Error("a hash-only file means user admin without a recovery key")
 	}
 }
 
@@ -70,6 +130,9 @@ func TestSessions(t *testing.T) {
 	s.Revoke(tok)
 	if s.Valid(tok) {
 		t.Error("revoked token accepted")
+	}
+	if _, err := s.Setup("admin", "first long password"); err != nil {
+		t.Fatal(err)
 	}
 	tok2, _, _ := s.NewSession()
 	if err := s.SetPassword("another long password"); err != nil {

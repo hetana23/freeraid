@@ -51,9 +51,9 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] Safe config writes (temp → fsync → .bak → replace), used by the import
 - [ ] Detect a removed boot USB at runtime
 - [ ] Reproducible builds (pinned snapshot, SOURCE_DATE_EPOCH, CI double build)
-- [ ] `create-usb.sh` for real USB sticks
+- [x] `create-usb.sh` for real USB sticks: USB/removable whole disks only, never the running system, preview + confirm, verify after writing, backs up an existing freeRaid config (not yet run on a real stick); docs/ko/install.md
 - [ ] Time zone, NTP, hostname settings
-- [ ] Remove the dev root password; first-boot admin password
+- [x] Release images have no root login (account locked); the console shows the web UI address; `make image-dev` adds root/freeraid for VM tests
 - [ ] Firmware and CPU microcode for real hardware (decision pending); Secure Boot
 - [ ] Measure image size and RAM use; update minimum specs
 
@@ -61,7 +61,9 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] Web UI login: first admin password from the LAN, argon2id hash + signed 7-day session cookies on the USB (survive daemon restarts), throttling, CSRF check, password change ends other sessions (VM: from the Windows host)
 - [ ] HTTPS with a self-signed certificate
 - [ ] Firewall defaults (LAN only)
-- [ ] SSH toggle (keys only)
+- [x] SSH toggle (off by default): public keys for root, and optionally the admin's web UI password for `ssh <admin>@nas` + sudo, LAN only; root never by password (VM)
+- [x] Admin account with a user name; recovery key shown once at setup, "forgot password" on the login page resets with it (VM)
+- [x] An invalid shares section no longer stops the array (shares stay off, dashboard warning)
 - [ ] Least-privilege services
 
 ### Features
@@ -79,9 +81,10 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [ ] English versions of the design documents; drop references to the local design guide
 
 ## Phase 3 — community
-- [ ] Docker app management, catalog and updates (currently mock)
-- [ ] VMs with libvirt, later GPU/USB passthrough (currently mock)
-- [ ] Cache pool + mover
+- [ ] Cache pool (SSD) + mover — prerequisite for Docker and VMs (their data must stay out of SnapRAID parity)
+- [ ] Docker apps: every app is a Compose project (single-container form generates one), Engine API over the socket, engine only runs when apps exist, appdata on the cache + scheduled backup, catalog (currently mock) — docs/ko/design-docker.md
+- [ ] VMs, performance first: KVM/QEMU + libvirt, host-passthrough CPU + pinning, hugepages, virtio + iothreads, disk/NVMe/GPU/USB passthrough (VFIO), OVMF + swtpm, noVNC (currently mock) — docs/ko/design-vms.md
+- [ ] LXC/Incus: to be considered if users ask
 - [ ] NonRAID realtime parity backend
 - [ ] Remove a data disk
 - [ ] WebSocket push instead of polling

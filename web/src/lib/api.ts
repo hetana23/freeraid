@@ -74,6 +74,7 @@ export interface SystemInfo {
 	arch: string;
 	daemonUptimeSeconds: number;
 	configSource: 'file' | 'backup' | 'builtin' | 'defaults';
+	configWarnings?: string[]; // config problems that did not stop the daemon
 	writable: boolean; // this client may change things (local-only until login exists)
 	backend: string;
 	cpuPercent: number;
@@ -253,12 +254,36 @@ export interface AuthStatus {
 	setupRequired: boolean; // no admin password yet
 	loggedIn: boolean;
 	trusted: boolean; // this machine itself: no login needed
+	username: string; // the admin's name, once logged in
+	defaultUser: string; // suggested on the setup page
+	hasRecovery: boolean; // a recovery key exists
+}
+
+export interface SSHKey {
+	type: string;
+	comment: string;
+	fingerprint: string;
+}
+
+export interface SSHStatus {
+	enabled: boolean;
+	active: boolean;
+	passwordLogin: boolean;
+	adminUser: string;
+	keys: SSHKey[];
+	authorizedKeys: string;
 }
 
 export const api = {
+	ssh: () => get<SSHStatus>('/system/ssh'),
+	setSSH: (enabled: boolean, passwordLogin: boolean, authorizedKeys: string) =>
+		post<SSHStatus>('/system/ssh', { enabled, passwordLogin, authorizedKeys }, 'PUT'),
 	authStatus: () => get<AuthStatus>('/auth/status'),
-	setupPassword: (password: string) => post('/auth/setup', { password }),
-	login: (password: string) => post('/auth/login', { password }),
+	setupAdmin: (username: string, password: string) => post<{ recoveryKey: string }>('/auth/setup', { username, password }),
+	login: (username: string, password: string) => post('/auth/login', { username, password }),
+	recover: (username: string, recoveryKey: string, newPassword: string) =>
+		post<{ recoveryKey: string }>('/auth/recover', { username, recoveryKey, newPassword }),
+	newRecoveryKey: (password: string) => post<{ recoveryKey: string }>('/auth/recovery-key', { password }),
 	logout: () => post('/auth/logout'),
 	changePassword: (current: string, next: string) => post('/auth/password', { current, new: next }),
 	shareUsers: () => get<ShareUser[]>('/share-users'),

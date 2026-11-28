@@ -19,7 +19,7 @@ smb() { # <share> <user|-> <password|-> <powershell using X:>: map the share, ru
 }
 
 echo "===== 0. new image, same array config"
-con 'cat /boot/config/freeraid.yaml' | grep -v '^###' > "$TMP/array.yaml"
+pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: could not read the array config"; exit 1; }
 vm_update_boot
 push_file "$TMP/array.yaml" /boot/config/freeraid.yaml

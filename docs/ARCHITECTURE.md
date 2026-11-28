@@ -26,8 +26,14 @@
    USB. The daemon applies it; the OS image itself stays read-only.
 4. **No Node.js on the NAS.** The UI is built to static files and served by
    `freeraidd`.
-5. **Safety over convenience.** Destructive operations will be modeled as
+5. **Safety over convenience.** Destructive operations are modeled as
    *plan → preview → confirm → apply*, so the UI can always show what will happen.
+6. **Light and fast.** Every package in the image and every running service has to
+   earn its place: services start only when a feature is in use (SMB with shares,
+   SSH when enabled), the daemon is a single static binary, the UI is static
+   files, and expensive work (SMART, SnapRAID status, disk scans) is cached so
+   UI polls never wake disks or block. New features are checked against image
+   size, RAM use and boot time (measured on real hardware — roadmap).
 
 ## Target system (planned)
 

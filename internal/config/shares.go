@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // Share is one SMB share: the pool folder /mnt/user/<Name> —
@@ -91,8 +92,9 @@ func validateShares(shares []Share, users []ShareUser) error {
 		default:
 			errs = append(errs, fmt.Errorf("shares: %s: access %q is not one of private, public-read, public", s.Name, s.Access))
 		}
-		if strings.ContainsAny(s.Comment, "\n\r") || len(s.Comment) > 200 {
-			errs = append(errs, fmt.Errorf("shares: %s: comment must be one line (max 200 chars)", s.Name))
+		// Counted in characters: 200 Korean characters are fine.
+		if strings.ContainsAny(s.Comment, "\n\r") || utf8.RuneCountInString(s.Comment) > 200 || !utf8.ValidString(s.Comment) {
+			errs = append(errs, fmt.Errorf("shares: %s: comment must be one line of text (max 200 characters)", s.Name))
 		}
 		for _, u := range append(slices.Clone(s.Users), s.ReadUsers...) {
 			if !known[u] {

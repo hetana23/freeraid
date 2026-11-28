@@ -24,6 +24,7 @@ import (
 	"github.com/freeraid/freeraid/internal/jobs"
 	"github.com/freeraid/freeraid/internal/plan"
 	"github.com/freeraid/freeraid/internal/shares"
+	"github.com/freeraid/freeraid/internal/sshsvc"
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/sysinfo"
 	"github.com/freeraid/freeraid/internal/version"
@@ -53,6 +54,14 @@ type Deps struct {
 	// Auth is the web UI login. Nil (tests, development) keeps the old
 	// rule: reads open, writes only from this machine.
 	Auth *auth.Store
+	// SSH switches the SSH server; nil hides the settings.
+	SSH *sshsvc.Manager
+	// ConfigWarnings are config problems that did not stop the daemon
+	// (e.g. an invalid shares section), shown on the dashboard.
+	ConfigWarnings []string
+	// OnAdminPassword is told every new admin password (the SSH admin
+	// account uses the same one). May be nil.
+	OnAdminPassword func(ctx context.Context, user, password string) error
 }
 
 // Server serves /api/v1 and, optionally, the built web UI.
@@ -69,8 +78,12 @@ type Server struct {
 	shares  *shares.Manager
 	auth    *auth.Store
 	limiter *auth.Limiter
-	webDir  string
-	mux     *http.ServeMux
+	ssh     *sshsvc.Manager
+
+	onAdminPassword func(ctx context.Context, user, password string) error
+	cfgWarnings     []string
+	webDir          string
+	mux             *http.ServeMux
 }
 
 // New builds the HTTP handler. WebDir may be empty or missing; the API still
@@ -80,7 +93,7 @@ func New(d Deps) *Server {
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
 		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares,
-		auth: d.Auth, limiter: auth.NewLimiter(),
+		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings,
 	}
 	if s.plans == nil {
 		s.plans = plan.NewStore()
@@ -94,6 +107,7 @@ func New(d Deps) *Server {
 	s.mux.HandleFunc("GET /api/v1/array", s.array)
 	s.routeShares()
 	s.routeAuth()
+	s.routeSSH()
 	s.mux.HandleFunc("GET /api/v1/apps", list(s.inv.Apps))
 	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
 	s.mux.HandleFunc("GET /api/v1/network", list(s.inv.Interfaces))
@@ -140,8 +154,10 @@ type SystemInfo struct {
 	Arch         string `json:"arch"`
 	DaemonUptime int64  `json:"daemonUptimeSeconds"`
 	ConfigSource string `json:"configSource"` // file | backup | builtin | defaults
-	Writable     bool   `json:"writable"`     // whether this client may change anything
-	Backend      string `json:"backend"`
+	// ConfigWarnings: config problems that did not stop the daemon.
+	ConfigWarnings []string `json:"configWarnings"`
+	Writable       bool     `json:"writable"` // whether this client may change anything
+	Backend        string   `json:"backend"`
 	sysinfo.Snapshot
 }
 
@@ -152,17 +168,18 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		snap = s.sys.Get()
 	}
 	writeJSON(w, http.StatusOK, SystemInfo{
-		Name:         version.Name,
-		Version:      version.Version,
-		Commit:       version.Commit,
-		Hostname:     host,
-		OS:           runtime.GOOS,
-		Arch:         runtime.GOARCH,
-		DaemonUptime: int64(time.Since(s.started).Seconds()),
-		ConfigSource: string(s.cfgSrc),
-		Writable:     s.trusted(r) || s.loggedIn(r),
-		Backend:      s.store.Name(),
-		Snapshot:     snap,
+		Name:           version.Name,
+		Version:        version.Version,
+		Commit:         version.Commit,
+		Hostname:       host,
+		OS:             runtime.GOOS,
+		Arch:           runtime.GOARCH,
+		DaemonUptime:   int64(time.Since(s.started).Seconds()),
+		ConfigSource:   string(s.cfgSrc),
+		ConfigWarnings: append([]string{}, s.cfgWarnings...),
+		Writable:       s.trusted(r) || s.loggedIn(r),
+		Backend:        s.store.Name(),
+		Snapshot:       snap,
 	})
 }
 

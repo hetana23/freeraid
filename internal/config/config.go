@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -21,6 +22,21 @@ type Config struct {
 	// SMB shares and their users (docs/ko/design-shares.md).
 	Shares     []Share     `yaml:"shares,omitempty"`
 	ShareUsers []ShareUser `yaml:"share_users,omitempty"`
+	// SharesProblem is set by Load when the shares section is invalid. The
+	// rest of the config still loads (a bad share comment must not stop the
+	// array); shares stay off until it is fixed. Not saved.
+	SharesProblem error `yaml:"-"`
+	// SSH: off by default, key-only (keys in ssh/authorized_keys next to
+	// this file).
+	SSH SSHConfig `yaml:"ssh,omitempty"`
+}
+
+// SSHConfig switches the SSH server.
+type SSHConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// PasswordLogin lets the admin log in with the web UI password
+	// (ssh <admin>@nas, then sudo). Local network only; off by default.
+	PasswordLogin bool `yaml:"password_login,omitempty"`
 }
 
 // SystemConfig controls host metrics.
@@ -63,10 +79,20 @@ func Load(path string, allowMissing bool) (Config, error) {
 		}
 		return cfg, fmt.Errorf("read config: %w", err)
 	}
+	// An empty file is damage (seen once in the VM: a 0-byte freeraid.yaml
+	// after a hard reset), not "use the defaults": the defaults are the
+	// development mock backend. Report it so the caller falls back to .bak.
+	if len(bytes.TrimSpace(data)) == 0 {
+		return cfg, fmt.Errorf("config %s is empty", path)
+	}
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return cfg, fmt.Errorf("parse config %s: %w", path, err)
 	}
-	return cfg, cfg.Validate()
+	if err := cfg.ValidateCore(); err != nil {
+		return cfg, err
+	}
+	cfg.SharesProblem = validateShares(cfg.Shares, cfg.ShareUsers)
+	return cfg, nil
 }
 
 // Source tells where the running configuration came from.
@@ -102,8 +128,19 @@ func LoadWithFallback(path, fallback string) (Config, Source, error) {
 	return cfg, SourceBuiltin, primaryErr
 }
 
-// Validate checks for values the daemon cannot run with.
+// Validate checks everything, shares included (used before saving share
+// changes).
 func (c Config) Validate() error {
+	if err := c.ValidateCore(); err != nil {
+		return err
+	}
+	return validateShares(c.Shares, c.ShareUsers)
+}
+
+// ValidateCore checks the values the daemon cannot run with (server,
+// storage, system). Problems in the shares section are reported
+// separately so they never take the array down.
+func (c Config) ValidateCore() error {
 	if c.Server.Listen == "" {
 		return errors.New("server.listen must not be empty")
 	}
@@ -123,5 +160,5 @@ func (c Config) Validate() error {
 	if c.System.Metrics != "host" && c.System.Metrics != "mock" {
 		return fmt.Errorf("system.metrics %q is not one of host, mock", c.System.Metrics)
 	}
-	return validateShares(c.Shares, c.ShareUsers)
+	return nil
 }
