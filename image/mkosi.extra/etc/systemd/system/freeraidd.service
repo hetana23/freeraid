@@ -11,5 +11,22 @@ ExecStart=/usr/bin/freeraidd -config /boot/config/freeraid.yaml -fallback-config
 Restart=on-failure
 RestartSec=2s
 
+# Least privilege where it does not get in the way: freeraidd must stay
+# root (mounting, formatting, RAID assembly, systemctl, firewall, accounts),
+# so only restrictions it and the tools it runs never need are applied.
+# Not used, on purpose: ProtectSystem/ProtectHome (it writes /etc, /run,
+# /boot, /home/<admin>), ProtectKernelTunables (mdadm writes sysfs),
+# ProtectHostname (it sets the host name), MemoryDenyWriteExecute (child
+# tools are not all checked for it).
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
 [Install]
 WantedBy=multi-user.target

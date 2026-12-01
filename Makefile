@@ -9,7 +9,12 @@ COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 # (snapshot.debian.org). Same commit + same snapshot = same slot files.
 SOURCE_DATE_EPOCH ?= $(shell git diff --quiet HEAD 2>/dev/null && git log -1 --format=%ct 2>/dev/null)
 SNAPSHOT ?=
+# Export only a real value: tools such as mkfs.vfat reject an empty one.
+ifneq ($(strip $(SOURCE_DATE_EPOCH)),)
 export SOURCE_DATE_EPOCH
+else
+unexport SOURCE_DATE_EPOCH
+endif
 # Developer update-signing key (never in the repo): make image-dev, make release-dev.
 DEV_KEY_DIR ?= $(HOME)/.config/freeraid/dev-signing
 LDFLAGS := -s -w \
@@ -51,8 +56,8 @@ test-go: ## Go vet + unit tests
 	$(GO) vet ./...
 	$(GO) test ./...
 
-test-web: web/node_modules ## Svelte type check
-	cd web && npm run check
+test-web: web/node_modules ## Svelte type check + frontend unit tests
+	cd web && npm run check && npm test
 
 fmt: ## Format Go code
 	$(GO) fmt ./...

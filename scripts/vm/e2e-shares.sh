@@ -10,7 +10,7 @@ source scripts/vm/vmlib.sh
 TMP=${TMPDIR:-/tmp}
 PW='Correct-Horse-9'
 api_call() { # <method> <path> [json]: print "HTTP <code> <body>"
-	vps "try { \$r=Invoke-WebRequest -UseBasicParsing -Method $1 -Uri 'http://$(vmip)$2' -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes('${3:-}')); 'HTTP ' + [int]\$r.StatusCode + ' ' + \$r.Content } catch { 'HTTP ' + [int]\$_.Exception.Response.StatusCode + ' ' + \$_.ErrorDetails.Message }"
+	vps "$(tlsok)try { \$r=Invoke-WebRequest -UseBasicParsing -Method $1 -Uri '$(vmbase)$2' -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes('${3:-}')); 'HTTP ' + [int]\$r.StatusCode + ' ' + \$r.Content } catch { 'HTTP ' + [int]\$_.Exception.Response.StatusCode + ' ' + \$_.ErrorDetails.Message }"
 }
 smb() { # <share> <user|-> <password|-> <powershell using X:>: map the share, run, unmap
 	local cred=""

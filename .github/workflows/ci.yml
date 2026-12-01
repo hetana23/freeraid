@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The reproducibility check (two image builds compared byte for byte) runs
+  # on demand and weekly: it takes a while. docs/ko/design-os-image.md
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
 
 permissions:
   contents: read
@@ -33,4 +38,37 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run check
+      - run: npm test
       - run: npm run build
+
+  reproducible:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    env:
+      # One snapshot for both builds: same commit + same packages = same image.
+      SNAPSHOT: 20261130T000000Z
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mkosi squashfs-tools dosfstools mtools fdisk debian-archive-keyring
+      - name: Build twice and compare
+        run: |
+          for i in 1 2; do
+            sudo -E make image usb-img SNAPSHOT=$SNAPSHOT
+            (cd dist/slot && sha256sum vmlinuz initrd.img rootfs.squashfs) | tee sums$i.txt
+          done
+          diff sums1.txt sums2.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slot-sha256
+          path: sums1.txt

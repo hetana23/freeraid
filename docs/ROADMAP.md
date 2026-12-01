@@ -65,7 +65,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] SSH toggle (off by default): public keys for root, and optionally the admin's web UI password for `ssh <admin>@nas` + sudo, LAN only; root never by password (VM)
 - [x] Admin account with a user name; recovery key shown once at setup, "forgot password" on the login page resets with it (VM)
 - [x] An invalid shares section no longer stops the array (shares stay off, dashboard warning)
-- [ ] Least-privilege services
+- [x] Least-privilege: freeraidd sandbox options it never needs (no new privileges, private /tmp, read-only cgroups, …); VM-checked
 
 ### Features
 - [x] SMB shares and share users: private (default) / public-read / public, nobody:users file ownership, LAN-only, SMB2+, passwords as Samba hashes on the USB, services follow the array, wsdd2 + avahi discovery (VM: Windows `net use` read/write, wrong password refused, guest blocked by Windows as expected, survives reboot)
@@ -77,7 +77,8 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 ### Release readiness
 - [ ] Real-hardware checklist (design-os-image.md §9.2)
 - [x] VM test scripts in the repo (`scripts/vm/e2e-*.sh`) + `make test-vm` (runs them in order, logs to dist/vm-logs, summary)
-- [ ] Frontend unit tests; generated Go ↔ TypeScript API types
+- [x] Frontend unit tests (Vitest: health, formatting)
+- [ ] Generated Go ↔ TypeScript API types
 - [ ] GitHub repository, CONTRIBUTING.md, issue templates, project website
 - [ ] English versions of the design documents; drop references to the local design guide
 
