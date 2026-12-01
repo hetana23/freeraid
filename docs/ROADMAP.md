@@ -47,10 +47,10 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] mkosi image, live-boot `toram`, FAT32 "FREERAID" boot disk with systemd-boot (VM)
 - [x] Settings on the boot USB with `.bak`/built-in fallback, persistent SSH host keys, stable DHCP (VM)
 - [ ] Boot ordering: array → Docker → VMs
-- [ ] A/B updates with boot counting and rollback UI
+- [x] A/B updates: signed index (ed25519), staging into the spare slot with SHA-256 checks, systemd-boot boot counting by version, confirmation after a healthy start, `panic=30` so broken images fall back, manual rollback, update card (release images have no signing key yet — Q4)
 - [ ] Security update pipeline (daily CI rebuild, signing, update check, staged A/B image); non-kernel fixes applied live without reboot, kexec fast reboot for kernel fixes — Q7 decided, Q8 open
 - [x] Safe config writes (temp → fsync → .bak → replace), used by the import
-- [ ] Detect a removed boot USB at runtime
+- [x] Detect a removed boot USB at runtime (dashboard + notification)
 - [ ] Reproducible builds (pinned snapshot, SOURCE_DATE_EPOCH, CI double build)
 - [x] `create-usb.sh` for real USB sticks: USB/removable whole disks only, never the running system, preview + confirm, verify after writing, backs up an existing freeRaid config (not yet run on a real stick); docs/ko/install.md
 - [x] Host name, time zone (taken from the browser at first setup; schedules follow it), NTP servers + sync status; systemd-timesyncd
@@ -70,8 +70,8 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 ### Features
 - [x] SMB shares and share users: private (default) / public-read / public, nobody:users file ownership, LAN-only, SMB2+, passwords as Samba hashes on the USB, services follow the array, wsdd2 + avahi discovery (VM: Windows `net use` read/write, wrong password refused, guest blocked by Windows as expected, survives reboot)
 - [ ] Share usage per folder, Time Machine, NFS, recycle bin
-- [ ] Notifications: email, Discord, Telegram, ntfy (currently mock)
-- [ ] Real network information (currently mock)
+- [x] Notifications: email, Telegram, Discord, ntfy; new problems, job failures/refusals, long jobs done; test button; secrets in a separate 0600 file (docs/ko/design-notify.md)
+- [x] Real network information (link, speed, addresses, throughput)
 - [ ] Settings page
 
 ### Release readiness

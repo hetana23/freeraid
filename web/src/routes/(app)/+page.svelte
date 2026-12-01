@@ -309,7 +309,7 @@
 			<div class="nic">
 				<div class="nic__head">
 					<span class="name">{nic.name}</span>
-					<span class="caption muted">{nic.up ? `${nic.speedMbps / 1000} Gbps` : '연결 끊김'}</span>
+					<span class="caption muted">{nic.up ? (nic.speedMbps ? `${nic.speedMbps >= 1000 ? `${nic.speedMbps / 1000} Gbps` : `${nic.speedMbps} Mbps`}` : '연결됨') : '연결 끊김'}{#if nic.addrs?.length} · {nic.addrs[0].split('/')[0]}{/if}</span>
 				</div>
 				<div class="nic__rates">
 					<div>
@@ -333,11 +333,12 @@
 					<!-- §4: status dot + message + relative time. The level is also spelled out for screen readers (R4). -->
 					<span class="dot {n.level}" aria-hidden="true"></span>
 					<span class="visually-hidden">{{ ok: '정상', warn: '주의', danger: '위험' }[n.level]}:</span>
-					<span class="grow message">{n.message}</span>
+					<span class="grow message">{#if n.title}<strong>{n.title}</strong> {/if}{n.message}</span>
 					<time class="caption muted" datetime={n.time}>{ago(n.time)}</time>
 				</li>
 			{/each}
 		</ul>
+		{#if (notifications.data ?? []).length === 0}<p class="caption muted">알림이 없습니다. 시스템 화면에서 메일·텔레그램 등으로 받도록 설정할 수 있습니다.</p>{/if}
 	</Card>
 </div>
 

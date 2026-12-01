@@ -50,6 +50,9 @@ type SystemConfig struct {
 	Timezone string `yaml:"timezone,omitempty"`
 	// NTPServers replace the Debian pool servers when set.
 	NTPServers []string `yaml:"ntp_servers,omitempty"`
+	// UpdateURL is the signed update index (https://…/index.json, or
+	// file:///… for an update on a local disk). Empty: no update source.
+	UpdateURL string `yaml:"update_url,omitempty"`
 }
 
 // ServerConfig controls the HTTP daemon.

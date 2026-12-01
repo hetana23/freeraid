@@ -92,11 +92,14 @@ export interface NetInterface {
 	speedMbps: number;
 	rxBytesPerSec: number;
 	txBytesPerSec: number;
+	addrs?: string[]; // real interfaces: CIDR, IPv4 first
+	mac?: string;
 }
 
 export interface Notification {
 	id: string;
 	level: 'ok' | 'warn' | 'danger';
+	title?: string; // real notifications have a short title
 	message: string;
 	time: string; // RFC 3339
 }
@@ -290,7 +293,61 @@ export interface TLSInfo {
 	certificate?: { fingerprint: string; names: string[]; ips: string[]; notAfter: string };
 }
 
+export type NotifyType = 'email' | 'telegram' | 'discord' | 'ntfy';
+export interface NotifyChannel {
+	name: string;
+	type: NotifyType;
+	enabled: boolean;
+	email?: { host: string; port: number; security: 'starttls' | 'tls' | 'none'; username?: string; password?: string; from: string; to: string[] };
+	telegram?: { token: string; chatId: string };
+	discord?: { webhook: string };
+	ntfy?: { server: string; topic: string; token?: string };
+}
+export interface NotifySettings {
+	minLevel: 'info' | 'warning' | 'error';
+	channels: NotifyChannel[];
+}
+export interface NotifyDelivery {
+	channel: string;
+	time: string;
+	error: string;
+}
+
+export interface SlotInfo {
+	slot: 'a' | 'b';
+	version: string;
+	serial: number;
+	state: 'good' | 'trying' | 'bad' | 'none';
+	triesLeft: number;
+}
+export interface UpdateRelease {
+	version: string;
+	serial: number;
+	date: string;
+	notes: string;
+	security: boolean;
+}
+export interface UpdateStatus {
+	running: SlotInfo;
+	other: SlotInfo | null;
+	source: string;
+	disabled: string;
+	checkedAt: string | null;
+	checkError: string;
+	available: UpdateRelease | null;
+	staged: boolean;
+}
+
 export const api = {
+	updateStatus: () => get<UpdateStatus>('/system/update'),
+	checkUpdate: () => post<UpdateStatus>('/system/update/check'),
+	stageUpdate: () => post('/system/update/stage'),
+	unstageUpdate: () => post<UpdateStatus>('/system/update/unstage'),
+	rollbackUpdate: () => post<UpdateStatus>('/system/update/rollback'),
+	reboot: () => post('/system/reboot'),
+	notifySettings: () => get<{ settings: NotifySettings; deliveries: NotifyDelivery[] }>('/notifications/settings'),
+	setNotifySettings: (s: NotifySettings) => post('/notifications/settings', s, 'PUT'),
+	testNotify: (c: NotifyChannel) => post('/notifications/test', c),
 	systemSettings: () => get<SystemSettingsStatus>('/system/settings'),
 	setSystemSettings: (s: SystemSettings) => post<SystemSettingsStatus>('/system/settings', s, 'PUT'),
 	tls: () => get<TLSInfo>('/system/tls'),

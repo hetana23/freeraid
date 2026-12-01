@@ -11,7 +11,8 @@ much slower.
 | Go | 1.26+ | daemon and CLI |
 | Node.js + npm | 22+ | web UI |
 | Docker | any recent | app features (later) |
-| QEMU + KVM | — | booting test images with virtual disks (later) |
+| mkosi, qemu-img, mtools | — | building the OS image (`make image-dev usb-img vhdx`) |
+| Hyper-V (Windows host) | — | the test VM that the `scripts/vm/` end-to-end tests drive |
 
 If Go is installed in `~/.local/go`, add it to your shell:
 
@@ -44,8 +45,8 @@ make run-host     # storage.backend: host, real CPU/memory metrics
 
 All disks show as unassigned and the disk holding the OS is marked as a
 system disk. SMART health needs `smartctl` (package `smartmontools`) and
-usually root; without it the health column shows "Unknown". Shares, apps,
-VMs, network and notifications are still mock data in this mode.
+usually root; without it the health column shows "Unknown". Apps and VMs
+are still mock data; network information is real.
 
 ## Checks
 

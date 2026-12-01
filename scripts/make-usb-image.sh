@@ -47,7 +47,8 @@ fi
 mkdir -p "$WORK/x"
 tar -xf "$TAR" -C "$WORK/x" --wildcards \
 	"${prefix}boot/vmlinuz-*" "${prefix}boot/initrd.img-*" \
-	"${prefix}usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+	"${prefix}usr/lib/systemd/boot/efi/systemd-bootx64.efi" \
+	"${prefix}usr/lib/freeraid/release.json"
 
 pick_one() { # newest match of a glob, error if none
 	local f
@@ -68,13 +69,20 @@ cp "$KERNEL" "$WORK/slot/vmlinuz"
 cp "$INITRD" "$WORK/slot/initrd.img"
 mv "$WORK/rootfs.squashfs" "$WORK/slot/rootfs.squashfs"
 echo "$VERSION" > "$WORK/slot/VERSION"
+# The serial (build time) orders A/B slots: systemd-boot boots the highest
+# "version" first and skips entries whose boot tries ran out.
+SERIAL=$(sed -n 's/.*"serial":\([0-9]*\).*/\1/p' "$WORK/x/usr/lib/freeraid/release.json")
+[[ -n $SERIAL ]] || { echo "no serial in release.json" >&2; exit 1; }
+echo "$SERIAL" > "$WORK/slot/SERIAL"
 (cd "$WORK/slot" && sha256sum vmlinuz initrd.img rootfs.squashfs > SHA256SUMS)
 
 cat > "$WORK/freeraid-a.conf" <<EOF
 title   freeRaid $VERSION (A)
+sort-key freeraid
+version $SERIAL
 linux   /images/a/vmlinuz
 initrd  /images/a/initrd.img
-options boot=live toram live-media=/dev/disk/by-label/$LABEL live-media-path=/images/a console=tty0 console=ttyS0,115200 quiet
+options boot=live toram live-media=/dev/disk/by-label/$LABEL live-media-path=/images/a console=tty0 console=ttyS0,115200 panic=30 quiet
 EOF
 
 cat > "$WORK/config-README.txt" <<'EOF'
@@ -108,6 +116,10 @@ mcopy -i "$IMG" "$ROOT/image/usb/loader/loader.conf" ::/loader/loader.conf
 mcopy -i "$IMG" "$WORK/freeraid-a.conf" ::/loader/entries/freeraid-a.conf
 mcopy -i "$IMG" "$WORK/slot/"* ::/images/a/
 mcopy -i "$IMG" "$WORK/config-README.txt" ::/config/README.txt
+
+# Keep the slot files next to the image: make-release.sh signs them as an update.
+mkdir -p "$(dirname "$OUT")/slot"
+cp "$WORK/slot/"* "$(dirname "$OUT")/slot/"
 
 echo ">> done: $OUT ($VERSION)"
 du -h --apparent-size "$OUT"

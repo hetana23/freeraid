@@ -3,11 +3,13 @@
 GO      ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/go/bin/go)
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+# Developer update-signing key (never in the repo): make image-dev, make release-dev.
+DEV_KEY_DIR ?= $(HOME)/.config/freeraid/dev-signing
 LDFLAGS := -s -w \
 	-X github.com/freeraid/freeraid/internal/version.Version=$(VERSION) \
 	-X github.com/freeraid/freeraid/internal/version.Commit=$(COMMIT)
 
-.PHONY: help build build-go build-web run run-host dev-api dev-web test test-go test-web fmt clean image usb-img vhdx
+.PHONY: help build build-go build-web run run-host dev-api dev-web test test-go test-web fmt clean image image-dev usb-img vhdx release-dev
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -53,7 +55,16 @@ fmt: ## Format Go code
 # DEV=1 (or `make image-dev`) adds the dev profile: console login root/freeraid
 # for the VM test scripts. Never ship a dev image.
 image: build-web ## Build the Debian root filesystem tarball with mkosi (release: no root login)
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o image/mkosi.stage/usr/bin/ ./cmd/...
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o image/mkosi.stage/usr/bin/ ./cmd/freeraidd ./cmd/freeraid
+	@# Release identity: the serial decides which A/B slot is newer.
+	mkdir -p image/mkosi.stage/usr/lib/freeraid
+	printf '{"version":"%s","serial":%s}\n' "$(VERSION)" "$$(date +%s)" > image/mkosi.stage/usr/lib/freeraid/release.json
+	@# Update signing keys: dev images trust this machine's dev key
+	@# ($(DEV_KEY_DIR), made on first use); release images trust none yet.
+	mkdir -p image/mkosi.stage/usr/share/freeraid/update-keys
+	find image/mkosi.stage/usr/share/freeraid/update-keys -name '*.pub' -delete
+	$(if $(DEV),test -f $(DEV_KEY_DIR)/signing.pub || $(GO) run ./cmd/frsign keygen $(DEV_KEY_DIR),)
+	$(if $(DEV),cp $(DEV_KEY_DIR)/signing.pub image/mkosi.stage/usr/share/freeraid/update-keys/dev.pub,)
 	rm -rf image/mkosi.stage/usr/share/freeraid/web
 	mkdir -p image/mkosi.stage/usr/share/freeraid
 	cp -r web/build image/mkosi.stage/usr/share/freeraid/web
@@ -66,6 +77,10 @@ usb-img: ## Turn the rootfs tarball into a bootable FREERAID disk image (dist/fr
 	@test -f image/mkosi.output/freeraid-rootfs.tar || { echo "run 'make image' first"; exit 1; }
 	mkdir -p dist
 	VERSION=$(VERSION) scripts/make-usb-image.sh image/mkosi.output/freeraid-rootfs.tar dist/freeraid-usb.img
+
+release-dev: ## Sign the last usb-img's slot as an update (dist/release/), with the dev key
+	@test -d dist/slot || { echo "run 'make image-dev usb-img' first"; exit 1; }
+	scripts/make-release.sh dist/slot dist/release $(DEV_KEY_DIR)/signing.key
 
 vhdx: usb-img ## Convert the disk image to VHDX for Hyper-V (dist/freeraid-usb.vhdx)
 	qemu-img convert -f raw -O vhdx -o subformat=dynamic dist/freeraid-usb.img dist/freeraid-usb.vhdx

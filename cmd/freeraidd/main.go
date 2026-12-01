@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -22,6 +23,8 @@ import (
 	"github.com/freeraid/freeraid/internal/firewall"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
+	"github.com/freeraid/freeraid/internal/netinfo"
+	"github.com/freeraid/freeraid/internal/notify"
 	"github.com/freeraid/freeraid/internal/schedule"
 	"github.com/freeraid/freeraid/internal/shares"
 	"github.com/freeraid/freeraid/internal/sshsvc"
@@ -34,6 +37,7 @@ import (
 	"github.com/freeraid/freeraid/internal/sysexec"
 	"github.com/freeraid/freeraid/internal/sysinfo"
 	"github.com/freeraid/freeraid/internal/tlscert"
+	"github.com/freeraid/freeraid/internal/update"
 	"github.com/freeraid/freeraid/internal/version"
 )
 
@@ -125,12 +129,29 @@ func run() error {
 		b.EnableChanges(layout) // add disk
 	}
 
+	// Notifications: settings (with secrets) next to the config on the USB,
+	// the event log on the array once it is up.
+	notifier := notify.New(filepath.Join(filepath.Dir(*cfgPath), "notifications.yaml"), layout.Writable)
+	onJob := func(j jobs.Job) { notifyJob(notifier, j) }
+
 	// Long operations run as jobs; history goes to the array once it is up.
-	jobManager := jobs.NewManager("", nil)
+	jobManager := jobs.NewManager("", onJob)
+
+	// A/B updates and boot confirmation (installed OS only).
+	var updater *update.Manager
+	var reboot func()
+	if *fallbackPath != "" {
+		updater = update.New(cfg.System.UpdateURL)
+		reboot = func() {
+			if _, err := sysexec.Run(context.Background(), "systemctl", "reboot"); err != nil {
+				slog.Error("reboot", "err", err)
+			}
+		}
+	}
 	var sharesMgr *shares.Manager // SMB shares, with a real array only
 	scrubDefaults := storage.ScrubOptions{Percent: 8, OlderThanDays: 10}
 	if b, ok := store.(*snapraid.Backend); ok {
-		jobManager = jobs.NewManager(filepath.Join(b.SystemDir(), "jobs.json"), nil)
+		jobManager = jobs.NewManager(filepath.Join(b.SystemDir(), "jobs.json"), onJob)
 		var syncSpec, scrubSpec string
 		syncSpec, scrubSpec, scrubDefaults = b.Schedule()
 		if !b.Protected() {
@@ -148,6 +169,7 @@ func run() error {
 		}
 		sharesMgr = shares.New(shareCfg, *cfgPath, layout.Writable, b.PoolMount())
 		b.AfterStart = func(ctx context.Context) {
+			notifier.SetLogPath(filepath.Join(b.SystemDir(), "notifications.json"))
 			if err := sharesMgr.Apply(context.WithoutCancel(ctx)); err != nil {
 				slog.Error("SMB shares", "err", err)
 			}
@@ -162,8 +184,9 @@ func run() error {
 			go func() {
 				if err := b.Start(ctx); err != nil {
 					slog.Error("array did not start", "err", err)
-					return
+					return // not confirmed: three such boots fall back to the other slot
 				}
+				blessSoon(ctx, updater)
 				resumeRebuild(jobManager, b)
 			}()
 		}
@@ -192,10 +215,13 @@ func run() error {
 	}
 
 	var sys sysinfo.Provider = sysinfo.Mock{}
+	var network *netinfo.Sampler
 	if cfg.System.Metrics == "host" {
 		sampler := sysinfo.NewSampler()
 		go sampler.Run(ctx, 2*time.Second)
 		sys = sampler
+		network = netinfo.New()
+		go network.Run(ctx, 3*time.Second)
 	}
 
 	// HTTPS: self-signed certificate on the USB, re-checked every 10 minutes
@@ -270,8 +296,18 @@ func run() error {
 			}
 			return sshMgr.SetAdminPassword(ctx, user, password)
 		},
-		TLS:    certs,
-		System: sysMgr,
+		TLS:     certs,
+		System:  sysMgr,
+		Notify:  notifier,
+		Network: network,
+		Update:  updater,
+		Reboot:  reboot,
+		LiveWarnings: func() []string {
+			if *fallbackPath == "" {
+				return nil
+			}
+			return bootUSBProblems()
+		},
 	})
 	srv := &http.Server{Addr: cfg.Server.Listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	var srvTLS *http.Server
@@ -280,6 +316,22 @@ func run() error {
 		srvTLS = &http.Server{Addr: cfg.Server.TLSListen, Handler: handler, ReadHeaderTimeout: 10 * time.Second,
 			TLSConfig: &tls.Config{GetCertificate: certs.GetCertificate, MinVersion: tls.VersionTLS12}}
 	}
+
+	// Without an array that starts at boot, a running API is the health check.
+	if _, isArray := store.(*snapraid.Backend); !isArray || !cfg.Storage.SnapRAID.AutostartEnabled() {
+		blessSoon(ctx, updater)
+	}
+
+	go watchProblems(ctx, notifier, store, func() []string {
+		var out []string
+		if cfg.SharesProblem != nil {
+			out = append(out, "공유 폴더 설정에 오류가 있어 공유가 꺼져 있습니다: "+cfg.SharesProblem.Error())
+		}
+		if *fallbackPath != "" {
+			out = append(out, bootUSBProblems()...)
+		}
+		return out
+	})
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -347,6 +399,127 @@ func startSchedules(ctx context.Context, jm *jobs.Manager, m storage.Maintainer,
 			return m.Scrub(ctx, scrubOpts, r)
 		})},
 	})
+}
+
+// bootUSBProblems notices a boot USB that was pulled out while running: the
+// OS keeps going from RAM, but settings cannot be saved and the next boot
+// fails. The label link disappears with the device.
+func bootUSBProblems() []string {
+	if _, err := os.Stat("/dev/disk/by-label/FREERAID"); err != nil {
+		return []string{"부팅 USB 를 찾을 수 없습니다 — 설정 변경이 저장되지 않고, 다시 시작하면 부팅되지 않습니다. USB 를 다시 꽂으세요"}
+	}
+	// Plugged back in: systemd does not remount it by itself (seen in the
+	// VM), so settings would still not be saved. Mount it again.
+	if !isMountPoint("/boot") {
+		if r, err := sysexec.Run(context.Background(), "systemctl", "restart", "boot.mount"); err != nil || r.ExitCode != 0 {
+			return []string{"부팅 USB 가 다시 연결됐지만 마운트하지 못했습니다 — 다시 시작하세요"}
+		}
+		slog.Info("boot USB is back; remounted /boot")
+	}
+	return nil
+}
+
+// isMountPoint compares the device of p with its parent's.
+func isMountPoint(p string) bool {
+	a, err1 := os.Stat(p)
+	b, err2 := os.Stat(filepath.Dir(p))
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	sa, ok1 := a.Sys().(*syscall.Stat_t)
+	sb, ok2 := b.Sys().(*syscall.Stat_t)
+	return ok1 && ok2 && sa.Dev != sb.Dev
+}
+
+// blessSoon confirms the running A/B slot after a minute of healthy
+// running (design-os-image.md §6). An image that never gets here is not
+// confirmed and systemd-boot falls back after three boots.
+func blessSoon(ctx context.Context, u *update.Manager) {
+	if u == nil {
+		return
+	}
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Minute):
+		}
+		if ok, err := u.Bless(); err != nil {
+			slog.Warn("confirm boot slot", "err", err)
+		} else if ok {
+			slog.Info("boot slot confirmed after a healthy start")
+		}
+	}()
+}
+
+// jobLabel names job kinds in notifications.
+var jobLabel = map[string]string{
+	"sync": "패리티 동기화", "force-sync": "강제 패리티 동기화", "scrub": "패리티 검사", "stop": "어레이 정지",
+	"start": "어레이 시작", "import": "어레이 가져오기", "create": "어레이 만들기", "add-disk": "디스크 추가",
+	"replace": "디스크 교체", "rebuild": "디스크 복구", "parity-swap": "패리티 옮기기", "copy-in": "파일 가져오기",
+	"update": "OS 업데이트 준비",
+}
+
+// longJobs are worth a "done" message even when they succeed.
+var longJobs = map[string]bool{"rebuild": true, "parity-swap": true, "copy-in": true, "create": true, "replace": true, "update": true}
+
+func notifyJob(n *notify.Manager, j jobs.Job) {
+	label := jobLabel[j.Kind]
+	if label == "" {
+		label = j.Kind
+	}
+	switch j.State {
+	case jobs.Failed:
+		n.Notify(notify.LevelError, label+" 실패", j.Error)
+	case jobs.Refused:
+		n.Notify(notify.LevelWarning, label+" 거부됨 (안전장치)", strings.Join(j.Reasons, " / "))
+	case jobs.Succeeded:
+		if longJobs[j.Kind] {
+			n.Notify(notify.LevelInfo, label+" 완료", label+"을(를) 마쳤습니다.")
+		}
+	}
+}
+
+// watchProblems turns new array/disk problems into notifications. Every
+// 2 minutes is cheap: Array() and Disks() use cached status (no disk wakes).
+func watchProblems(ctx context.Context, n *notify.Manager, store storage.Backend, extra func() []string) {
+	check := func() {
+		a, err := store.Array(ctx)
+		if err != nil {
+			return
+		}
+		problems := append([]string{}, a.Problems...)
+		if disks, err := store.Disks(ctx); err == nil {
+			for _, d := range disks {
+				if d.SMARTKnown && !d.SMARTOK {
+					problems = append(problems, fmt.Sprintf("%s(%s) SMART 경고 — 디스크 고장 징후", d.Name, d.Model))
+				}
+			}
+		}
+		problems = append(problems, extra()...)
+		level := notify.LevelWarning
+		if a.State == storage.ArrayDegraded || (a.State == storage.ArrayStopped && !a.StoppedByUser && a.DataDisks > 0) {
+			level = notify.LevelError
+		}
+		n.Observe(level, problems)
+	}
+	// Let the array start before the first look (it only records the state).
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(30 * time.Second):
+	}
+	check()
+	t := time.NewTicker(2 * time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			check()
+		}
+	}
 }
 
 // resumeRebuild continues a disk replacement: after the replace plan

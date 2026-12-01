@@ -22,6 +22,8 @@ import (
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
+	"github.com/freeraid/freeraid/internal/netinfo"
+	"github.com/freeraid/freeraid/internal/notify"
 	"github.com/freeraid/freeraid/internal/plan"
 	"github.com/freeraid/freeraid/internal/shares"
 	"github.com/freeraid/freeraid/internal/sshsvc"
@@ -29,6 +31,7 @@ import (
 	"github.com/freeraid/freeraid/internal/sysconf"
 	"github.com/freeraid/freeraid/internal/sysinfo"
 	"github.com/freeraid/freeraid/internal/tlscert"
+	"github.com/freeraid/freeraid/internal/update"
 	"github.com/freeraid/freeraid/internal/version"
 )
 
@@ -62,9 +65,19 @@ type Deps struct {
 	TLS *tlscert.Store
 	// System edits host name, time zone and NTP; nil hides the settings.
 	System *sysconf.Manager
+	// Notify records and sends notifications; nil serves the mock list.
+	Notify *notify.Manager
+	// Network lists the real interfaces; nil serves the mock list.
+	Network *netinfo.Sampler
+	// Update installs new OS images into the spare A/B slot; may be nil.
+	Update *update.Manager
+	// Reboot restarts the machine; nil disables the endpoint.
+	Reboot func()
 	// ConfigWarnings are config problems that did not stop the daemon
 	// (e.g. an invalid shares section), shown on the dashboard.
 	ConfigWarnings []string
+	// LiveWarnings are checked on every request (e.g. boot USB pulled out).
+	LiveWarnings func() []string
 	// OnAdminPassword is told every new admin password (the SSH admin
 	// account uses the same one). May be nil.
 	OnAdminPassword func(ctx context.Context, user, password string) error
@@ -88,8 +101,13 @@ type Server struct {
 
 	onAdminPassword func(ctx context.Context, user, password string) error
 	cfgWarnings     []string
+	liveWarnings    func() []string
 	tls             *tlscert.Store
 	sysconf         *sysconf.Manager
+	notify          *notify.Manager
+	network         *netinfo.Sampler
+	update          *update.Manager
+	reboot          func()
 	webDir          string
 	mux             *http.ServeMux
 }
@@ -101,7 +119,7 @@ func New(d Deps) *Server {
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
 		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares,
-		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, tls: d.TLS, sysconf: d.System,
+		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, liveWarnings: d.LiveWarnings, tls: d.TLS, sysconf: d.System, notify: d.Notify, network: d.Network, update: d.Update, reboot: d.Reboot,
 	}
 	if s.plans == nil {
 		s.plans = plan.NewStore()
@@ -118,10 +136,17 @@ func New(d Deps) *Server {
 	s.routeSSH()
 	s.routeTLS()
 	s.routeSysconf()
+	s.routeNotify()
+	s.routeUpdate()
 	s.mux.HandleFunc("GET /api/v1/apps", list(s.inv.Apps))
 	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
-	s.mux.HandleFunc("GET /api/v1/network", list(s.inv.Interfaces))
-	s.mux.HandleFunc("GET /api/v1/notifications", list(s.inv.Notifications))
+	s.mux.HandleFunc("GET /api/v1/network", func(w http.ResponseWriter, r *http.Request) {
+		if s.network != nil {
+			list(s.network.Interfaces)(w, r)
+			return
+		}
+		list(s.inv.Interfaces)(w, r)
+	})
 	s.mux.HandleFunc("POST /api/v1/storage/refresh", s.refreshStorage)
 	s.mux.HandleFunc("POST /api/v1/storage/sync", s.startSync)
 	s.mux.HandleFunc("POST /api/v1/storage/scrub", s.startScrub)
@@ -148,6 +173,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mux.ServeHTTP(w, r)
 	slog.Debug("request", "method", r.Method, "path", r.URL.Path, "dur", time.Since(start))
+}
+
+func (s *Server) warnings() []string {
+	w := append([]string{}, s.cfgWarnings...)
+	if s.liveWarnings != nil {
+		w = append(w, s.liveWarnings()...)
+	}
+	return w
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
@@ -186,7 +219,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		Arch:           runtime.GOARCH,
 		DaemonUptime:   int64(time.Since(s.started).Seconds()),
 		ConfigSource:   string(s.cfgSrc),
-		ConfigWarnings: append([]string{}, s.cfgWarnings...),
+		ConfigWarnings: s.warnings(),
 		Writable:       s.trusted(r) || s.loggedIn(r),
 		Backend:        s.store.Name(),
 		Snapshot:       snap,

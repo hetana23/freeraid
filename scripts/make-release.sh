@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Package a built slot (dist/slot from make-usb-image.sh) as a signed update:
+#   <out>/<serial>/{vmlinuz,initrd.img,rootfs.squashfs}
+#   <out>/index.json + index.json.sig     (ed25519 over index.json)
+# usage: scripts/make-release.sh <slot-dir> <out-dir> <signing.key> [notes]
+set -euo pipefail
+SLOT=$1
+OUT=$2
+KEY=$3
+NOTES=${4:-}
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+VERSION=$(cat "$SLOT/VERSION")
+SERIAL=$(cat "$SLOT/SERIAL")
+mkdir -p "$OUT/$SERIAL"
+cp "$SLOT/vmlinuz" "$SLOT/initrd.img" "$SLOT/rootfs.squashfs" "$OUT/$SERIAL/"
+file_json() { # <name>
+	printf '"%s":{"url":"%s/%s","sha256":"%s","size":%s}' "$1" "$SERIAL" "$1" \
+		"$(sha256sum "$OUT/$SERIAL/$1" | cut -d' ' -f1)" "$(stat -c %s "$OUT/$SERIAL/$1")"
+}
+cat > "$OUT/index.json" <<JSON
+{"releases":[{"version":"$VERSION","serial":$SERIAL,"date":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","notes":"$NOTES","security":false,"files":{$(file_json vmlinuz),$(file_json initrd.img),$(file_json rootfs.squashfs)}}]}
+JSON
+(cd "$ROOT" && "${GO:-$HOME/.local/go/bin/go}" run ./cmd/frsign sign "$KEY" "$OUT/index.json")
+echo "release $VERSION (serial $SERIAL) in $OUT"

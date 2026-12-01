@@ -1,0 +1,150 @@
+package notify
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/smtp"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type capture struct {
+	mu   sync.Mutex
+	reqs []string
+}
+
+func (c *capture) server(t *testing.T) *httptest.Server {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		c.mu.Lock()
+		c.reqs = append(c.reqs, r.URL.Path+" "+r.Header.Get("Title")+" "+r.Header.Get("Authorization")+" "+string(b))
+		c.mu.Unlock()
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func newManager(t *testing.T) *Manager {
+	m := New(filepath.Join(t.TempDir(), "notifications.yaml"), true)
+	m.Hostname = func() string { return "mynas" }
+	return m
+}
+
+func TestChannelsDeliver(t *testing.T) {
+	var cap capture
+	srv := cap.server(t)
+	m := newManager(t)
+	m.sender.http = srv.Client()
+	m.sender.telegramAPI = srv.URL
+	var mails []string
+	m.sender.smtpSend = func(addr, sec string, _ smtp.Auth, host, from string, to []string, msg []byte) error {
+		mails = append(mails, addr+" "+sec+" "+from+" "+strings.Join(to, ",")+"\n"+string(msg))
+		return nil
+	}
+	for _, c := range []Channel{
+		{Name: "tg", Type: "telegram", Enabled: true, Telegram: &Telegram{Token: "123:ABC", ChatID: "42"}},
+		{Name: "dc", Type: "discord", Enabled: true, Discord: &Discord{Webhook: srv.URL + "/api/webhooks/1/x"}},
+		{Name: "nt", Type: "ntfy", Enabled: true, Ntfy: &Ntfy{Server: srv.URL, Topic: "my-nas", Token: "tk"}},
+		{Name: "mail", Type: "email", Enabled: true, Email: &Email{Host: "smtp.example.com", Security: "starttls", From: "nas@example.com", To: []string{"me@example.com"}}},
+	} {
+		if err := m.Test(c); err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+	}
+	all := strings.Join(cap.reqs, "\n")
+	for _, want := range []string{"/bot123:ABC/sendMessage", `"chat_id":"42"`, "/api/webhooks/1/x", "**[mynas] 테스트 알림**", "/my-nas =?UTF-8?B?", "Bearer tk"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %q in:\n%s", want, all)
+		}
+	}
+	if len(mails) != 1 || !strings.HasPrefix(mails[0], "smtp.example.com:587 starttls nas@example.com me@example.com") ||
+		!strings.Contains(mails[0], "Subject: =?UTF-8?B?") {
+		t.Errorf("mail: %q", mails)
+	}
+}
+
+func TestNotifyLevelsAndLog(t *testing.T) {
+	var cap capture
+	srv := cap.server(t)
+	m := newManager(t)
+	m.sender.http = srv.Client()
+	if err := m.SetSettings(Settings{MinLevel: LevelWarning, Channels: []Channel{
+		{Name: "dc", Type: "discord", Enabled: true, Discord: &Discord{Webhook: srv.URL + "/hook"}},
+		{Name: "off", Type: "discord", Enabled: false, Discord: &Discord{Webhook: srv.URL + "/never"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	m.Notify(LevelInfo, "info", "below the level")
+	m.Notify(LevelError, "디스크 없음", "disk2 를 찾을 수 없음")
+	time.Sleep(200 * time.Millisecond)
+	cap.mu.Lock()
+	n := len(cap.reqs)
+	got := strings.Join(cap.reqs, "\n")
+	cap.mu.Unlock()
+	if n != 1 || !strings.Contains(got, "disk2") || strings.Contains(got, "/never") {
+		t.Errorf("sent: %s", got)
+	}
+	if ev := m.Events(); len(ev) != 2 || ev[0].Level != LevelError {
+		t.Errorf("log: %+v", ev)
+	}
+	// The log moves to the array and survives a restart.
+	logPath := filepath.Join(t.TempDir(), "system", "notifications.json")
+	m.SetLogPath(logPath)
+	m2 := newManager(t)
+	m2.SetLogPath(logPath)
+	if len(m2.Events()) != 2 {
+		t.Errorf("persisted log: %+v", m2.Events())
+	}
+}
+
+func TestSecretsMaskedAndKept(t *testing.T) {
+	m := newManager(t)
+	ch := Channel{Name: "tg", Type: "telegram", Enabled: true, Telegram: &Telegram{Token: "SECRET:TOKEN", ChatID: "1"}}
+	if err := m.SetSettings(Settings{Channels: []Channel{ch}}); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := m.Settings()
+	b, _ := json.Marshal(s)
+	if strings.Contains(string(b), "SECRET") {
+		t.Errorf("secret shown: %s", b)
+	}
+	// Saving the masked settings back keeps the real token.
+	if err := m.SetSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(m.SettingsPath)
+	if !strings.Contains(string(raw), "SECRET:TOKEN") {
+		t.Errorf("token lost: %s", raw)
+	}
+	if fi, _ := os.Stat(m.SettingsPath); fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", fi.Mode().Perm())
+	}
+	var r *RefusedError
+	if err := m.SetSettings(Settings{Channels: []Channel{{Name: "x", Type: "email", Email: &Email{Host: "h", Security: "starttls", From: "bad", To: []string{"a@b"}}}}}); !errors.As(err, &r) {
+		t.Errorf("bad address accepted: %v", err)
+	}
+}
+
+func TestObserveChanges(t *testing.T) {
+	m := newManager(t)
+	m.Observe(LevelWarning, []string{"old problem at boot"})
+	if len(m.Events()) != 0 {
+		t.Error("the first check only records")
+	}
+	m.Observe(LevelWarning, []string{"old problem at boot", "마지막 동기화가 7일 전입니다"})
+	m.Observe(LevelWarning, []string{"old problem at boot", "마지막 동기화가 8일 전입니다"}) // same problem, new number
+	if ev := m.Events(); len(ev) != 1 || !strings.Contains(ev[0].Message, "7일") {
+		t.Errorf("events: %+v", ev)
+	}
+	m.Observe(LevelWarning, nil)
+	if ev := m.Events(); len(ev) != 2 || ev[0].Title != "문제 해결됨" {
+		t.Errorf("resolved: %+v", ev)
+	}
+}
