@@ -41,6 +41,20 @@
 		password = confirm = recoveryKey = '';
 	}
 
+	// A new NAS runs on UTC; the person setting it up is almost always in the
+	// right time zone, so take the browser's (they can change it later).
+	async function adoptBrowserZone() {
+		try {
+			const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+			const cur = await api.systemSettings();
+			if (tz && cur.timezone === 'UTC' && tz !== 'UTC') {
+				await api.setSystemSettings({ hostname: cur.hostname, timezone: tz, ntpServers: cur.ntpServers });
+			}
+		} catch {
+			// not available (development) or failed: the system page can do it
+		}
+	}
+
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		error = '';
@@ -52,6 +66,7 @@
 		try {
 			if (mode === 'setup') {
 				shownKey = (await api.setupAdmin(username.trim(), password)).recoveryKey;
+				adoptBrowserZone();
 			} else if (mode === 'recover') {
 				shownKey = (await api.recover(username.trim(), recoveryKey, password)).recoveryKey;
 			} else {

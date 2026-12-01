@@ -26,7 +26,9 @@ import (
 	"github.com/freeraid/freeraid/internal/shares"
 	"github.com/freeraid/freeraid/internal/sshsvc"
 	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/freeraid/freeraid/internal/sysconf"
 	"github.com/freeraid/freeraid/internal/sysinfo"
+	"github.com/freeraid/freeraid/internal/tlscert"
 	"github.com/freeraid/freeraid/internal/version"
 )
 
@@ -56,6 +58,10 @@ type Deps struct {
 	Auth *auth.Store
 	// SSH switches the SSH server; nil hides the settings.
 	SSH *sshsvc.Manager
+	// TLS is the web UI certificate (shown on the system page); may be nil.
+	TLS *tlscert.Store
+	// System edits host name, time zone and NTP; nil hides the settings.
+	System *sysconf.Manager
 	// ConfigWarnings are config problems that did not stop the daemon
 	// (e.g. an invalid shares section), shown on the dashboard.
 	ConfigWarnings []string
@@ -82,6 +88,8 @@ type Server struct {
 
 	onAdminPassword func(ctx context.Context, user, password string) error
 	cfgWarnings     []string
+	tls             *tlscert.Store
+	sysconf         *sysconf.Manager
 	webDir          string
 	mux             *http.ServeMux
 }
@@ -93,7 +101,7 @@ func New(d Deps) *Server {
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
 		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares,
-		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings,
+		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, tls: d.TLS, sysconf: d.System,
 	}
 	if s.plans == nil {
 		s.plans = plan.NewStore()
@@ -108,6 +116,8 @@ func New(d Deps) *Server {
 	s.routeShares()
 	s.routeAuth()
 	s.routeSSH()
+	s.routeTLS()
+	s.routeSysconf()
 	s.mux.HandleFunc("GET /api/v1/apps", list(s.inv.Apps))
 	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
 	s.mux.HandleFunc("GET /api/v1/network", list(s.inv.Interfaces))

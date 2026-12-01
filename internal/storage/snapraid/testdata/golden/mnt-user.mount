@@ -8,4 +8,4 @@ After=mnt-disk1.mount mnt-disk3.mount
 What=/mnt/disk1:/mnt/disk3
 Where=/mnt/user
 Type=fuse.mergerfs
-Options=category.create=epmfs,minfreespace=4G,fsname=freeraid-pool,cache.files=off,moveonenospc=true,dropcacheonclose=true,allow_other
+Options=category.create=mspmfs,minfreespace=4G,fsname=freeraid-pool,cache.files=off,moveonenospc=true,dropcacheonclose=true,allow_other

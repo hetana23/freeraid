@@ -109,7 +109,7 @@ func (b *Backend) checkAddDisk(ctx context.Context, ap AddDiskParams) (addition,
 		}
 	}
 
-	sc := b.cfg
+	sc := b.editable()
 	sc.Parity = append([]string(nil), sc.Parity...)
 	sc.Data = append([]config.DataSlot(nil), sc.Data...)
 	a := addition{disk: d, role: ap.Role}

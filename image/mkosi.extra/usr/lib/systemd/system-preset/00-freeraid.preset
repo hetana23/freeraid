@@ -5,6 +5,7 @@ enable freeraid-persist.service
 enable boot.mount
 enable systemd-networkd.service
 enable systemd-resolved.service
+enable systemd-timesyncd.service
 # SSH is off until the user enables it (docs/ko/design-os-image.md §6.1).
 disable ssh.service
 disable ssh.socket
@@ -24,3 +25,5 @@ disable samba-ad-dc.service
 disable wsdd2.service
 disable avahi-daemon.service
 disable avahi-daemon.socket
+# freeraidd loads its own nftables table; the stock ruleset service stays off.
+disable nftables.service

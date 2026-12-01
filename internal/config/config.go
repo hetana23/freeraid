@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"os"
+	"regexp"
 
 	"gopkg.in/yaml.v3"
 )
@@ -42,15 +44,31 @@ type SSHConfig struct {
 // SystemConfig controls host metrics.
 type SystemConfig struct {
 	Metrics string `yaml:"metrics"` // host (read /proc) | mock (fixed sample values)
+	// Hostname shown on the network (SMB, Bonjour, DHCP). Default freeraid.
+	Hostname string `yaml:"hostname,omitempty"`
+	// Timezone, e.g. Asia/Seoul. Default UTC. Schedules follow it.
+	Timezone string `yaml:"timezone,omitempty"`
+	// NTPServers replace the Debian pool servers when set.
+	NTPServers []string `yaml:"ntp_servers,omitempty"`
 }
 
 // ServerConfig controls the HTTP daemon.
 type ServerConfig struct {
 	Listen string `yaml:"listen"`  // e.g. ":8080"
 	WebDir string `yaml:"web_dir"` // built web UI; empty disables static serving
-	// AllowRemoteChanges accepts state-changing API calls from other
-	// machines. Off by default until the web UI has a login.
+	// AllowRemoteChanges lets every client use the API without logging in.
+	// TEST VMs ONLY (the VM test scripts); never on a real install.
 	AllowRemoteChanges bool `yaml:"allow_remote_changes"`
+	// TLSListen serves the web UI over HTTPS (self-signed certificate on the
+	// boot USB), e.g. ":443". Plain HTTP then redirects there, except for
+	// this machine itself. Empty: HTTP only.
+	TLSListen string `yaml:"tls_listen,omitempty"`
+	// Firewall: "lan" (default) lets only the local network reach the NAS;
+	// "off" removes freeRaid's rules. Applied on the installed OS only.
+	Firewall string `yaml:"firewall,omitempty"`
+	// FirewallAllow replaces the default private ranges, e.g. for a LAN that
+	// uses public addresses. CIDR networks.
+	FirewallAllow []string `yaml:"firewall_allow,omitempty"`
 }
 
 // StorageConfig selects the array implementation.
@@ -58,6 +76,15 @@ type StorageConfig struct {
 	Backend  string          `yaml:"backend"` // mock | host | snapraid | nonraid
 	SnapRAID *SnapRAIDConfig `yaml:"snapraid"`
 }
+
+var (
+	// HostnameRE is one DNS label, lowercase.
+	HostnameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	// TimezoneRE matches IANA names (Asia/Seoul, America/Argentina/Buenos_Aires, UTC).
+	TimezoneRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$`)
+	// NTPServerRE matches host names and IP addresses.
+	NTPServerRE = regexp.MustCompile(`^[A-Za-z0-9.:-]{1,253}$`)
+)
 
 // Default returns a config suitable for local development.
 func Default() Config {
@@ -144,6 +171,16 @@ func (c Config) ValidateCore() error {
 	if c.Server.Listen == "" {
 		return errors.New("server.listen must not be empty")
 	}
+	switch c.Server.Firewall {
+	case "", "lan", "off":
+	default:
+		return fmt.Errorf("server.firewall %q is not one of lan, off", c.Server.Firewall)
+	}
+	for _, a := range c.Server.FirewallAllow {
+		if _, _, err := net.ParseCIDR(a); err != nil {
+			return fmt.Errorf("server.firewall_allow: %q is not a network like 192.168.0.0/16", a)
+		}
+	}
 	switch c.Storage.Backend {
 	case "mock", "host", "snapraid", "nonraid":
 	default:
@@ -159,6 +196,17 @@ func (c Config) ValidateCore() error {
 	}
 	if c.System.Metrics != "host" && c.System.Metrics != "mock" {
 		return fmt.Errorf("system.metrics %q is not one of host, mock", c.System.Metrics)
+	}
+	if h := c.System.Hostname; h != "" && !HostnameRE.MatchString(h) {
+		return fmt.Errorf("system.hostname %q: use lowercase letters, digits and - (1-63, not starting or ending with -)", h)
+	}
+	if tz := c.System.Timezone; tz != "" && !TimezoneRE.MatchString(tz) {
+		return fmt.Errorf("system.timezone %q is not a time zone name like Asia/Seoul", tz)
+	}
+	for _, n := range c.System.NTPServers {
+		if !NTPServerRE.MatchString(n) {
+			return fmt.Errorf("system.ntp_servers: %q is not a host name or address", n)
+		}
 	}
 	return nil
 }

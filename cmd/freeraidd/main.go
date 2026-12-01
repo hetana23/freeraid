@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/freeraid/freeraid/internal/api"
 	"github.com/freeraid/freeraid/internal/auth"
 	"github.com/freeraid/freeraid/internal/config"
+	"github.com/freeraid/freeraid/internal/firewall"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
 	"github.com/freeraid/freeraid/internal/schedule"
@@ -28,7 +30,10 @@ import (
 	"github.com/freeraid/freeraid/internal/storage/host"
 	"github.com/freeraid/freeraid/internal/storage/mock"
 	"github.com/freeraid/freeraid/internal/storage/snapraid"
+	"github.com/freeraid/freeraid/internal/sysconf"
+	"github.com/freeraid/freeraid/internal/sysexec"
 	"github.com/freeraid/freeraid/internal/sysinfo"
+	"github.com/freeraid/freeraid/internal/tlscert"
 	"github.com/freeraid/freeraid/internal/version"
 )
 
@@ -102,6 +107,17 @@ func run() error {
 			}
 		},
 	}
+	// Host name, time zone, NTP — before schedules (they follow the zone)
+	// and the certificate (it names the host). Installed OS only.
+	var sysMgr *sysconf.Manager
+	if *fallbackPath != "" {
+		sysMgr = sysconf.New(cfg, *cfgPath, layout.Writable)
+		sysMgr.Restart = layout.Restart
+		if err := sysMgr.Apply(ctx); err != nil {
+			slog.Error("system settings", "err", err)
+		}
+	}
+
 	switch b := store.(type) {
 	case *host.Backend:
 		b.EnableSetup(layout) // import / create
@@ -182,34 +198,87 @@ func run() error {
 		sys = sampler
 	}
 
-	srv := &http.Server{
-		Addr: cfg.Server.Listen,
-		Handler: api.New(api.Deps{
-			Storage:       store,
-			Inventory:     inventory.NewMock(), // TODO: real Samba/Docker/libvirt providers
-			Sys:           sys,
-			WebDir:        cfg.Server.WebDir,
-			ConfigSource:  source,
-			Jobs:          jobManager,
-			ScrubDefaults: scrubDefaults,
-			RemoteChanges: cfg.Server.AllowRemoteChanges,
-			Shares:        sharesMgr,
-			Auth:          authStore,
-			ConfigWarnings: func() []string {
-				if cfg.SharesProblem != nil {
-					return []string{"공유 폴더 설정에 오류가 있어 공유가 꺼져 있습니다: " + cfg.SharesProblem.Error()}
+	// HTTPS: self-signed certificate on the USB, re-checked every 10 minutes
+	// (the address may arrive by DHCP after the daemon starts).
+	var certs *tlscert.Store
+	if cfg.Server.TLSListen != "" {
+		certs = &tlscert.Store{Dir: filepath.Join(cfgDir, "tls")}
+		host, _ := os.Hostname()
+		if made, err := certs.Ensure(host, tlscert.LocalIPs()); err != nil {
+			return fmt.Errorf("TLS certificate: %w", err)
+		} else if made {
+			slog.Info("created a self-signed TLS certificate", "fingerprint", certs.Info().Fingerprint)
+		}
+		if sysMgr != nil {
+			sysMgr.OnHostname = func(ctx context.Context, name string) {
+				if _, err := certs.Ensure(name, tlscert.LocalIPs()); err != nil {
+					slog.Warn("TLS certificate after rename", "err", err)
 				}
+				// Bonjour and WS-Discovery announce the new name.
+				_, _ = sysexec.Run(ctx, "systemctl", "try-restart", "avahi-daemon.service", "wsdd2.service")
+			}
+		}
+		go func() {
+			t := time.NewTicker(10 * time.Minute)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					host, _ := os.Hostname()
+					if made, err := certs.Ensure(host, tlscert.LocalIPs()); err != nil {
+						slog.Warn("TLS certificate", "err", err)
+					} else if made {
+						slog.Info("renewed the TLS certificate (name, address or expiry)", "fingerprint", certs.Info().Fingerprint)
+					}
+				}
+			}
+		}()
+	}
+
+	// Firewall: LAN only, on the installed OS (in development it would
+	// change the developer's machine).
+	if *fallbackPath != "" {
+		on := cfg.Server.Firewall != "off"
+		if err := firewall.Apply(ctx, sysexec.RunInput, on, cfg.Server.FirewallAllow); err != nil {
+			slog.Error("firewall", "err", err)
+		}
+	}
+
+	handler := api.New(api.Deps{
+		Storage:       store,
+		Inventory:     inventory.NewMock(), // TODO: real Samba/Docker/libvirt providers
+		Sys:           sys,
+		WebDir:        cfg.Server.WebDir,
+		ConfigSource:  source,
+		Jobs:          jobManager,
+		ScrubDefaults: scrubDefaults,
+		RemoteChanges: cfg.Server.AllowRemoteChanges,
+		Shares:        sharesMgr,
+		Auth:          authStore,
+		ConfigWarnings: func() []string {
+			if cfg.SharesProblem != nil {
+				return []string{"공유 폴더 설정에 오류가 있어 공유가 꺼져 있습니다: " + cfg.SharesProblem.Error()}
+			}
+			return nil
+		}(),
+		SSH: sshMgr,
+		OnAdminPassword: func(ctx context.Context, user, password string) error {
+			if sshMgr == nil {
 				return nil
-			}(),
-			SSH: sshMgr,
-			OnAdminPassword: func(ctx context.Context, user, password string) error {
-				if sshMgr == nil {
-					return nil
-				}
-				return sshMgr.SetAdminPassword(ctx, user, password)
-			},
-		}),
-		ReadHeaderTimeout: 10 * time.Second,
+			}
+			return sshMgr.SetAdminPassword(ctx, user, password)
+		},
+		TLS:    certs,
+		System: sysMgr,
+	})
+	srv := &http.Server{Addr: cfg.Server.Listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	var srvTLS *http.Server
+	if certs != nil {
+		srv.Handler = api.RedirectToHTTPS(handler, cfg.Server.TLSListen)
+		srvTLS = &http.Server{Addr: cfg.Server.TLSListen, Handler: handler, ReadHeaderTimeout: 10 * time.Second,
+			TLSConfig: &tls.Config{GetCertificate: certs.GetCertificate, MinVersion: tls.VersionTLS12}}
 	}
 
 	errCh := make(chan error, 1)
@@ -218,6 +287,18 @@ func run() error {
 			"web", cfg.Server.WebDir, "version", version.Version)
 		errCh <- srv.ListenAndServe()
 	}()
+	if srvTLS != nil {
+		go func() {
+			slog.Info("freeraidd listening (HTTPS)", "addr", cfg.Server.TLSListen)
+			errCh <- srvTLS.ListenAndServeTLS("", "")
+		}()
+	}
+	shutdown := func(ctx context.Context) error {
+		if srvTLS != nil {
+			_ = srvTLS.Shutdown(ctx)
+		}
+		return srv.Shutdown(ctx)
+	}
 
 	select {
 	case err := <-errCh:
@@ -228,13 +309,13 @@ func run() error {
 		slog.Info("restarting to switch the storage backend")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = srv.Shutdown(shutdownCtx)
+		_ = shutdown(shutdownCtx)
 		return errRestart
 	case <-ctx.Done():
 		slog.Info("shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return srv.Shutdown(shutdownCtx)
+		return shutdown(shutdownCtx)
 	}
 	return nil
 }

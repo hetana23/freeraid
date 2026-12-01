@@ -34,7 +34,7 @@
 | 메타데이터 | content 파일 (파일 목록·체크섬) | 여러 디스크에 사본을 둬야 함 |
 | 주요 명령 | `sync`, `scrub`, `status`, `diff`, `fix`, `check`, `smart`, `up`/`down` | 각각 Job 또는 상태 조회로 매핑 |
 
-mergerfs는 여러 디스크의 폴더를 하나로 합쳐 보여 주는 FUSE 파일시스템이다. 새 파일을 어느 디스크에 쓸지는 **create 정책** 으로 정한다 (`epmfs`, `mfs`, `lfs`, `pfrd` 등).
+mergerfs는 여러 디스크의 폴더를 하나로 합쳐 보여 주는 FUSE 파일시스템이다. 새 파일을 어느 디스크에 쓸지는 **create 정책** 으로 정한다 (`mspmfs`, `epmfs`, `mfs`, `lfs`, `pfrd` 등).
 
 두 프로그램 모두 사용자 공간 도구라 커널 모듈이 필요 없고, 파일 단위로 동작하므로 **기존 데이터가 든 디스크도 포맷 없이 가져올 수 있다**(§7.1 가져오기).
 
@@ -95,7 +95,7 @@ storage:
     exclude: ["*.tmp", "/lost+found/", ".Trash-*/"]
     pool:
       mount: /mnt/user
-      create_policy: epmfs                 # epmfs | mfs | lfs | pfrd
+      create_policy: mspmfs                # mspmfs(기본) | epmfs | mfs | lfs | pfrd
       min_free: 4G                         # 이보다 여유가 적은 디스크엔 새 파일을 쓰지 않음 (모든 디스크가 미만이면 풀 쓰기 실패)
     schedule:
       sync: "0 3 * * *"                    # 매일 03:00
@@ -379,7 +379,7 @@ type Planner interface {
 |---|---|---|
 | Q1 | 데이터 디스크 기본 파일시스템 | XFS (ext4, btrfs 는 선택) |
 | Q2 | 풀 경로 | `/mnt/user` |
-| Q3 | 새 파일 배치 기본 정책 | `epmfs` (기존 폴더가 있는 디스크 중 여유가 가장 큰 곳 — 폴더가 디스크 사이에 덜 흩어짐) |
+| Q3 | 새 파일 배치 기본 정책 | `mspmfs` (2026-12 변경, 처음엔 `epmfs`). 폴더가 있는 디스크 중 여유가 가장 큰 곳 — 폴더가 디스크 사이에 덜 흩어짐. `epmfs` 는 폴더가 있는 디스크가 모두 `min_free` 아래로 차면 다른 디스크가 비어 있어도 그 폴더에 쓰기가 실패했다. `mspmfs` 는 그때 상위 폴더로 올라가 다른 디스크에 폴더를 만들고 계속 쓴다 |
 | Q4 | 자동 sync 기본 주기, 삭제 보호 임계값 | 매일 03:00, 삭제 50개 초과 시 중단 |
 | Q5 | 인증 전 변경 API 노출 방식 | localhost 전용 |
 | Q6 | 가져오기(import)를 생성(create)보다 먼저 만들지 | 예 — 포맷이 없어 위험이 낮고, 다른 NAS 사용자 유입에 중요 |

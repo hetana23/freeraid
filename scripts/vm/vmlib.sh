@@ -34,15 +34,23 @@ con() {
 
 vmip() { vps "(Get-VMNetworkAdapter $FR_VM).IPAddresses[0]"; }
 
+# FR_SCHEME=https talks to the VM over HTTPS (its self-signed certificate is
+# accepted — test helper only). Default http.
+vmbase() {
+	local scheme=${FR_SCHEME:-http}
+	echo "$scheme://$(vmip)"
+}
+tlsok() { [ "${FR_SCHEME:-http}" = https ] && echo '[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;'; }
+
 # api <path>: GET JSON. Uses .NET's UTF-8 decoding (Invoke-WebRequest in
 # Windows PowerShell 5.1 mis-decodes non-ASCII as Latin-1).
 api() {
-	vps "\$c=New-Object Net.WebClient; \$c.Encoding=[Text.Encoding]::UTF8; \$c.DownloadString('http://$(vmip)$1')"
+	vps "$(tlsok)\$c=New-Object Net.WebClient; \$c.Encoding=[Text.Encoding]::UTF8; \$c.DownloadString('$(vmbase)$1')"
 }
 
 # apipost <path> [json]: POST, prints the status code.
 apipost() {
-	vps "\$r=Invoke-WebRequest -Method Post -Uri 'http://$(vmip)$1' -Body '${2:-{\}}' -ContentType 'application/json' -UseBasicParsing; \$r.StatusCode"
+	vps "$(tlsok)\$r=Invoke-WebRequest -Method Post -Uri '$(vmbase)$1' -Body '${2:-{\}}' -ContentType 'application/json' -UseBasicParsing; \$r.StatusCode"
 }
 
 # push_file <local> <remote>: copy a small file over the console in base64
@@ -77,7 +85,7 @@ vm_update_boot() {
 # apijson <path> <json>: POST and print the response body; on HTTP errors
 # print "HTTP <code> <body>" instead of failing.
 apijson() {
-	vps "\$c=New-Object Net.WebClient; \$c.Encoding=[Text.Encoding]::UTF8; \$c.Headers.Add('Content-Type','application/json'); try { \$c.UploadString('http://$(vmip)$1','${2:-{\}}') } catch { \$r=\$_.Exception.InnerException.Response; 'HTTP ' + [int]\$r.StatusCode + ' ' + (New-Object IO.StreamReader(\$r.GetResponseStream())).ReadToEnd() }"
+	vps "$(tlsok)\$c=New-Object Net.WebClient; \$c.Encoding=[Text.Encoding]::UTF8; \$c.Headers.Add('Content-Type','application/json'); try { \$c.UploadString('$(vmbase)$1','${2:-{\}}') } catch { \$r=\$_.Exception.InnerException.Response; 'HTTP ' + [int]\$r.StatusCode + ' ' + (New-Object IO.StreamReader(\$r.GetResponseStream())).ReadToEnd() }"
 }
 
 # vm_wait_job: wait until no job is running; print the latest job.

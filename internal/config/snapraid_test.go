@@ -29,7 +29,7 @@ func TestSnapRAIDSectionParsesWithDefaults(t *testing.T) {
 	if s.Schedule.Sync != "0 3 * * *" || s.Schedule.ScrubPercent != 8 || s.Safety.MaxDeletedBeforeSync != 50 {
 		t.Errorf("schedule/safety defaults: %+v %+v", s.Schedule, s.Safety)
 	}
-	if s.Pool.Mount != "/mnt/user" || s.Pool.CreatePolicy != "epmfs" || s.Filesystem != "xfs" || !s.AutostartEnabled() {
+	if s.Pool.Mount != "/mnt/user" || s.Pool.CreatePolicy != "mspmfs" || s.Filesystem != "xfs" || !s.AutostartEnabled() {
 		t.Errorf("defaults not applied: %+v", s)
 	}
 }

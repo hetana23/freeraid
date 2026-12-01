@@ -3,6 +3,9 @@
 # Real disks are listed read-only; nothing is assigned or formatted.
 server:
   listen: ":80"
+  # HTTPS with a self-signed certificate (kept on the boot USB); plain HTTP
+  # from other machines is redirected here.
+  tls_listen: ":443"
   web_dir: "/usr/share/freeraid/web"
 
 storage:

@@ -156,3 +156,25 @@ func TestAddFirstParityToSingleDiskArray(t *testing.T) {
 		t.Errorf("saved parity: %+v", cfg.Storage.SnapRAID.Parity)
 	}
 }
+
+// Seen in the VM: saving WithDefaults() froze the default pool policy into
+// every config, so a better default never reached existing installs.
+func TestSavedLayoutHasNoFilledInDefaults(t *testing.T) {
+	e := newEnv(t)
+	cfgPath, _ := addEnv(t, e)
+	ctx := context.Background()
+	p, err := e.b.PlanOp(ctx, OpAddDisk, addParams("scsi-spare", "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Params = addParams("scsi-spare", "data")
+	if err := e.b.ApplyOp(ctx, p, func(storage.Progress) {}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(cfgPath)
+	for _, d := range []string{"create_policy", "min_free", "max_deleted_before_sync", "scrub_percent", "*.tmp"} {
+		if strings.Contains(string(raw), d) {
+			t.Errorf("default %q written into the config:\n%s", d, raw)
+		}
+	}
+}

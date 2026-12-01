@@ -42,6 +42,10 @@ var allowed = map[string]bool{
 	// web UI password, on stdin only.
 	"chpasswd": true,
 	"usermod":  true,
+	// Firewall rules (LAN only), loaded from stdin.
+	"nft": true,
+	// Clock status for the system page.
+	"timedatectl": true,
 }
 
 // Result is a finished command.

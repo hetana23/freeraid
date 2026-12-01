@@ -448,3 +448,26 @@ func TestSyncAgeProblems(t *testing.T) {
 		t.Errorf("problems = %v", a.Problems)
 	}
 }
+
+func TestContentDiskNearlyFull(t *testing.T) {
+	e := newEnv(t)
+	e.mountAll()
+	mustWrite(t, filepath.Join(e.root, "mnt/disk1/.snapraid.content"), strings.Repeat("x", 1000))
+	ctx := context.Background()
+	has := func() bool {
+		a, _ := e.b.Array(ctx)
+		return slices.ContainsFunc(a.Problems, func(p string) bool { return strings.Contains(p, "SnapRAID 기록 파일") })
+	}
+	if has() {
+		t.Error("plenty of space: no warning")
+	}
+	e.b.statfs = func(p string) (uint64, uint64, error) {
+		if p == "/mnt/disk1" {
+			return 8 << 30, 8<<30 - 100<<20, nil // 100 MiB free
+		}
+		return 8 << 30, 1 << 30, nil
+	}
+	if !has() {
+		t.Error("100 MiB free next to a content file must be reported")
+	}
+}

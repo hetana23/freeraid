@@ -274,7 +274,26 @@ export interface SSHStatus {
 	authorizedKeys: string;
 }
 
+export interface SystemSettings {
+	hostname: string;
+	timezone: string;
+	ntpServers: string[];
+}
+
+export interface SystemSettingsStatus extends SystemSettings {
+	ntpSynced: boolean;
+	now: string;
+}
+
+export interface TLSInfo {
+	enabled: boolean;
+	certificate?: { fingerprint: string; names: string[]; ips: string[]; notAfter: string };
+}
+
 export const api = {
+	systemSettings: () => get<SystemSettingsStatus>('/system/settings'),
+	setSystemSettings: (s: SystemSettings) => post<SystemSettingsStatus>('/system/settings', s, 'PUT'),
+	tls: () => get<TLSInfo>('/system/tls'),
 	ssh: () => get<SSHStatus>('/system/ssh'),
 	setSSH: (enabled: boolean, passwordLogin: boolean, authorizedKeys: string) =>
 		post<SSHStatus>('/system/ssh', { enabled, passwordLogin, authorizedKeys }, 'PUT'),

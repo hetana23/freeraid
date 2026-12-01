@@ -118,7 +118,7 @@ func (b *Backend) checkParitySwap(ctx context.Context, sp ParitySwapParams) (swa
 	}
 	s.label = "FR-PARITY" + strings.TrimPrefix(old.Name, "parity")
 
-	sc := b.cfg
+	sc := b.editable()
 	sc.Parity = slices.Clone(sc.Parity)
 	sc.Data = slices.Clone(sc.Data)
 	i, _ := strconv.Atoi(strings.TrimPrefix(old.Name, "parity"))

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,6 +36,7 @@ type Lister interface {
 type Backend struct {
 	layout Layout
 	cfg    config.SnapRAIDConfig // with defaults applied
+	raw    config.SnapRAIDConfig // as written in freeraid.yaml (saved back without filled-in defaults)
 
 	// Replaceable for tests.
 	lister    Lister
@@ -79,6 +81,7 @@ func New(s config.SnapRAIDConfig) *Backend {
 	return &Backend{
 		layout:    NewLayout(s),
 		cfg:       s.WithDefaults(),
+		raw:       s,
 		lister:    discovery.New(),
 		run:       sysexec.Run,
 		lineRun:   sysexec.Stream,
@@ -257,6 +260,38 @@ func (b *Backend) poolFullProblem(disks []storage.Disk, mounts map[string]mountI
 	return fmt.Sprintf("풀에 새 파일을 쓸 수 없습니다 — 모든 데이터 디스크의 여유 공간이 min_free(%s)보다 적습니다. 디스크를 추가하거나 min_free 를 낮추세요", b.layout.Pool.MinFree)
 }
 
+// contentMinFree is the least free space next to a content file.
+const contentMinFree = 512 << 20
+
+// contentSpaceProblems warns when a disk holding a SnapRAID content file is
+// nearly full: the next sync rewrites the file (a bit larger each time) and
+// fails with "No space left on device" when it does not fit (seen in the
+// VM). mergerfs min_free only guards writes through the pool, not direct
+// writes to a disk or SnapRAID itself.
+func (b *Backend) contentSpaceProblems(mounts map[string]mountInfo) []string {
+	var out []string
+	for _, c := range b.layout.Content {
+		dir := path.Dir(c)
+		if _, up := mounts[dir]; !up {
+			continue
+		}
+		size, used, err := b.statfs(dir)
+		if err != nil || size == 0 {
+			continue
+		}
+		var content uint64
+		if fi, err := os.Stat(b.contentPath(c)); err == nil {
+			content = uint64(fi.Size())
+		}
+		need := max(2*content, contentMinFree)
+		if free := size - used; free < need {
+			out = append(out, fmt.Sprintf("%s 의 여유 공간이 %s 뿐입니다 — 이 디스크에 SnapRAID 기록 파일(content)이 있어, 가득 차면 동기화가 실패합니다. 파일을 다른 디스크로 옮기거나 지우세요",
+				path.Base(dir), gbs(free)))
+		}
+	}
+	return out
+}
+
 // unitMountPoint reads Where= from a generated mount unit.
 func unitMountPoint(unit string) string {
 	for _, line := range strings.Split(unit, "\n") {
@@ -265,6 +300,20 @@ func unitMountPoint(unit string) string {
 		}
 	}
 	return ""
+}
+
+// editable returns the config to change and save: what the user wrote,
+// with the current disk layout. Defaults are not written back, so a better
+// default (e.g. the pool's create policy) reaches existing installs; saving
+// WithDefaults() had frozen epmfs into every config (seen in the VM).
+func (b *Backend) editable() config.SnapRAIDConfig {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	sc := b.raw
+	sc.Parity = slices.Clone(b.cfg.Parity)
+	sc.Data = slices.Clone(b.cfg.Data)
+	sc.Rebuild = slices.Clone(b.cfg.Rebuild)
+	return sc
 }
 
 // Protected reports whether the array has parity (it may start without).
@@ -455,6 +504,7 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 	if p := b.poolFullProblem(disks, mounts); p != "" {
 		problems = append(problems, p)
 	}
+	problems = append(problems, b.contentSpaceProblems(mounts)...)
 	rebuild := b.RebuildPending()
 	for _, r := range rebuild {
 		problems = append(problems, fmt.Sprintf("%s 디스크를 교체함 — 패리티로 복구가 끝나야 다시 보호됩니다 (복구 작업이 멈췄다면 '복구 다시 시작')", r))

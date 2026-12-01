@@ -23,7 +23,8 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] Missing data disk: keep `status` (still works), skip `diff`, report what a rebuild would restore (VM)
 - [x] Planned stop/start of the array (VM); stopping Docker/VMs first comes with those features
 - [x] Plan → preview → confirm → apply (explicit erase acknowledgement, state fingerprint, expiry), forced sync only via a plan (VM)
-- [ ] Warn when a disk holding a SnapRAID content file is nearly full (a full one makes sync fail — seen in the VM)
+- [x] Warn when a disk holding a SnapRAID content file is nearly full (a full one makes sync fail — seen in the VM)
+- [x] Pool placement policy `mspmfs`: a folder on a full disk continues on another disk instead of failing (`epmfs` did)
 - [x] Import existing disks without formatting: checks, safe config save, restart into the snapraid backend (VM)
 - [x] Create a new array: by-id wipefs/sgdisk/mkfs, re-check right before erasing, erase acknowledgement, restart into snapraid (VM)
 - [ ] Hide SnapRAID's `.snapraid.content.lock` from the pool root (cosmetic)
@@ -52,15 +53,15 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [ ] Detect a removed boot USB at runtime
 - [ ] Reproducible builds (pinned snapshot, SOURCE_DATE_EPOCH, CI double build)
 - [x] `create-usb.sh` for real USB sticks: USB/removable whole disks only, never the running system, preview + confirm, verify after writing, backs up an existing freeRaid config (not yet run on a real stick); docs/ko/install.md
-- [ ] Time zone, NTP, hostname settings
+- [x] Host name, time zone (taken from the browser at first setup; schedules follow it), NTP servers + sync status; systemd-timesyncd
 - [x] Release images have no root login (account locked); the console shows the web UI address; `make image-dev` adds root/freeraid for VM tests
 - [ ] Firmware and CPU microcode for real hardware (decision pending); Secure Boot
 - [ ] Measure image size and RAM use; update minimum specs
 
 ### Security
 - [x] Web UI login: first admin password from the LAN, argon2id hash + signed 7-day session cookies on the USB (survive daemon restarts), throttling, CSRF check, password change ends other sessions (VM: from the Windows host)
-- [ ] HTTPS with a self-signed certificate
-- [ ] Firewall defaults (LAN only)
+- [x] HTTPS with a self-signed certificate on the USB (renewed for new names/addresses/expiry, fingerprint on the system page); HTTP redirects except for the NAS itself
+- [x] Firewall (nftables): services reachable from private networks only; `firewall_allow` / `firewall: off` for unusual LANs
 - [x] SSH toggle (off by default): public keys for root, and optionally the admin's web UI password for `ssh <admin>@nas` + sudo, LAN only; root never by password (VM)
 - [x] Admin account with a user name; recovery key shown once at setup, "forgot password" on the login page resets with it (VM)
 - [x] An invalid shares section no longer stops the array (shares stay off, dashboard warning)

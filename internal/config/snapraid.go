@@ -16,12 +16,12 @@ import (
 type SnapRAIDConfig struct {
 	Parity     []string   `yaml:"parity"` // by-id names, parity1..parity6 in order
 	Data       []DataSlot `yaml:"data"`
-	Exclude    []string   `yaml:"exclude"`
-	Pool       PoolConfig `yaml:"pool"`
-	Autostart  *bool      `yaml:"autostart"`  // start the array when the daemon starts (default true)
-	Filesystem string     `yaml:"filesystem"` // for newly formatted data disks: xfs | ext4 | btrfs
-	Schedule   Schedule   `yaml:"schedule"`
-	Safety     Safety     `yaml:"safety"`
+	Exclude    []string   `yaml:"exclude,omitempty"`
+	Pool       PoolConfig `yaml:"pool,omitempty"`
+	Autostart  *bool      `yaml:"autostart,omitempty"`  // start the array when the daemon starts (default true)
+	Filesystem string     `yaml:"filesystem,omitempty"` // for newly formatted data disks: xfs | ext4 | btrfs
+	Schedule   Schedule   `yaml:"schedule,omitempty"`
+	Safety     Safety     `yaml:"safety,omitempty"`
 	// Rebuild lists slots (disk2, parity1) whose disk was replaced and still
 	// has to be rebuilt from parity. Kept on the boot USB so an interrupted
 	// rebuild resumes after a restart or reboot; cleared once it succeeds.
@@ -30,10 +30,10 @@ type SnapRAIDConfig struct {
 
 // Schedule of automatic maintenance (cron syntax, "off" disables).
 type Schedule struct {
-	Sync               string `yaml:"sync"`  // default "0 3 * * *" (daily 03:00)
-	Scrub              string `yaml:"scrub"` // default "0 5 * * 0" (Sundays 05:00)
-	ScrubPercent       int    `yaml:"scrub_percent"`
-	ScrubOlderThanDays int    `yaml:"scrub_older_than_days"`
+	Sync               string `yaml:"sync,omitempty"`  // default "0 3 * * *" (daily 03:00)
+	Scrub              string `yaml:"scrub,omitempty"` // default "0 5 * * 0" (Sundays 05:00)
+	ScrubPercent       int    `yaml:"scrub_percent,omitempty"`
+	ScrubOlderThanDays int    `yaml:"scrub_older_than_days,omitempty"`
 }
 
 // Safety limits for automatic and manual syncs.
@@ -41,7 +41,7 @@ type Safety struct {
 	// A sync is refused (until confirmed) when more files than this were
 	// deleted since the last sync: a missing disk or an accidental mass
 	// delete must not be written into parity (design §6.3).
-	MaxDeletedBeforeSync int `yaml:"max_deleted_before_sync"`
+	MaxDeletedBeforeSync int `yaml:"max_deleted_before_sync,omitempty"`
 }
 
 // ScheduleOff disables a scheduled task.
@@ -55,9 +55,9 @@ type DataSlot struct {
 
 // PoolConfig configures the mergerfs pool.
 type PoolConfig struct {
-	Mount        string `yaml:"mount"`         // default /mnt/user
-	CreatePolicy string `yaml:"create_policy"` // epmfs | mfs | lfs | pfrd
-	MinFree      string `yaml:"min_free"`      // mergerfs minfreespace, e.g. 4G
+	Mount        string `yaml:"mount,omitempty"`         // default /mnt/user
+	CreatePolicy string `yaml:"create_policy,omitempty"` // mspmfs (default) | epmfs | mfs | lfs | pfrd | ...
+	MinFree      string `yaml:"min_free,omitempty"`      // mergerfs minfreespace, e.g. 4G
 }
 
 // Protected reports whether the layout has parity at all.
@@ -72,7 +72,12 @@ func (s SnapRAIDConfig) WithDefaults() SnapRAIDConfig {
 		s.Pool.Mount = "/mnt/user"
 	}
 	if s.Pool.CreatePolicy == "" {
-		s.Pool.CreatePolicy = "epmfs"
+		// "Most shared path, most free space": a new file goes next to its
+		// folder, like epmfs — but when every disk holding that folder is
+		// below min_free, mergerfs walks up the path and creates the folder
+		// on another disk instead of failing. With epmfs a full disk made a
+		// folder unwritable while other disks were empty.
+		s.Pool.CreatePolicy = "mspmfs"
 	}
 	if s.Pool.MinFree == "" {
 		// mergerfs's own default. Larger values make the pool refuse new files
@@ -108,7 +113,7 @@ var (
 	slotRE    = regexp.MustCompile(`^disk[1-9][0-9]?$`)
 	byIDRE    = regexp.MustCompile(`^[A-Za-z0-9._:+-]+$`)
 	minFreeRE = regexp.MustCompile(`^[0-9]+[KMGT]?$`)
-	policies  = []string{"epmfs", "mfs", "lfs", "pfrd", "eplfs", "epff", "ff"}
+	policies  = []string{"mspmfs", "msplfs", "msppfrd", "msplus", "epmfs", "eplfs", "eppfrd", "epff", "mfs", "lfs", "pfrd", "ff"}
 	fsTypes   = []string{"xfs", "ext4", "btrfs"}
 )
 

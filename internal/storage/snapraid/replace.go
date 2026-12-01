@@ -205,7 +205,7 @@ func (b *Backend) checkReplace(ctx context.Context, rp ReplaceParams) (replaceme
 		r.warning = append(r.warning, fmt.Sprintf("SnapRAID가 오류 블록 %d개를 보고했습니다 — 일부 파일은 복구되지 않을 수 있습니다", st.Errors))
 	}
 
-	sc := b.cfg
+	sc := b.editable()
 	sc.Parity = slices.Clone(sc.Parity)
 	sc.Data = slices.Clone(sc.Data)
 	if r.parity {
@@ -405,7 +405,7 @@ func (b *Backend) runRebuild(ctx context.Context, pending []string, report func(
 // cannot re-run a finished rebuild over newer data... which would be
 // harmless anyway) and remounts the pool with the rebuilt data disks.
 func (b *Backend) finishRebuild(ctx context.Context, done []string, report func(storage.Progress)) error {
-	sc := b.cfg
+	sc := b.editable()
 	sc.Rebuild = slices.DeleteFunc(slices.Clone(sc.Rebuild), func(s string) bool { return slices.Contains(done, s) })
 	if len(sc.Rebuild) == 0 {
 		sc.Rebuild = nil
