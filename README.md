@@ -4,7 +4,23 @@ An open-source NAS operating system for mixed-size disks with parity protection,
 Docker apps and VMs — managed from a web browser.
 
 > **Status: early development.** Nothing here is ready to store real data.
-> The name is a placeholder and will change before the first public release.
+> Everything below has been tested in a virtual machine only; real-hardware
+> testing is the next step. The name is a placeholder and will change before
+> the first public release.
+
+## What works today (in a VM)
+
+- **Storage:** SnapRAID snapshot parity + mergerfs pool. Create an array or
+  import existing disks without formatting, start with a single disk, add
+  data/parity disks, replace a failed disk (automatic rebuild), move parity
+  to a bigger disk, scheduled sync/scrub with a safety guard.
+- **Migration:** copy files in from NTFS/exFAT/ext4/xfs/btrfs disks and from
+  Synology SHR/Basic disk sets, read-only.
+- **Shares:** SMB with share users, LAN-only, discoverable from Windows and macOS.
+- **System:** runs from RAM off a USB stick, A/B updates with automatic
+  fallback, web login with a recovery key, HTTPS, LAN-only firewall, SSH
+  (keys or the admin password), notifications (email, Telegram, Discord, ntfy).
+- **Planned:** SSD cache pool, Docker (Compose), VMs — see [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ![Dashboard (mock data)](docs/screenshot-dashboard.png)
 
@@ -27,14 +43,18 @@ Docker apps and VMs — managed from a web browser.
 ```
 cmd/freeraidd/      system daemon: REST API + serves the web UI
 cmd/freeraid/       command-line client
+cmd/frsign/         update signing keys and signatures
 internal/api/       HTTP handlers (/api/v1/...)
-internal/config/    freeraid.yaml loading and validation
-internal/storage/   storage backend interface (+ mock/ for development)
+internal/storage/   storage backends: snapraid/, host/ (no array), mock/
+internal/…          config, auth, shares, notify, update, firewall, tlscert, …
 web/                SvelteKit web UI (built to static files)
-configs/            example and development configs
-docs/               architecture, roadmap, development guide
-image/              OS image build (planned)
+image/              Debian OS image (mkosi) and USB boot layout
+scripts/            USB image, release, create-usb.sh, VM tests (scripts/vm/)
+docs/               architecture, roadmap, development; design docs in docs/ko/
 ```
+
+Installing on a real machine: [docs/ko/install.md](docs/ko/install.md) (Korean for now).
+Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Quick start (development)
 

@@ -124,8 +124,8 @@ FAT32 에는 파일 권한이 없어서 **USB를 손에 넣은 사람은 config/
 | 도구 | mkosi |
 | 베이스 | Debian 13 (Trixie), 패키지 버전은 snapshot.debian.org 날짜로 고정 |
 | 출력 | `vmlinuz`, `initrd.img`, `rootfs.squashfs` (zstd 압축), `SHA256SUMS`, `VERSION` |
-| 재현성 | `SOURCE_DATE_EPOCH` 고정, 패키지 스냅샷 고정 → CI 에서 두 번 빌드해 해시 비교 |
-| 크기 목표 | squashfs 1GB 이하 (실제 빌드 후 확정) |
+| 재현성 | `SOURCE_DATE_EPOCH` 고정(기본: 마지막 커밋 시각, 작업 트리가 깨끗할 때), 패키지 스냅샷 고정(`make image SNAPSHOT=20261130T000000Z`, snapshot.debian.org) → 슬롯 serial 도 이 시각. **확인 (2026-12, 같은 PC 에서 두 번):** vmlinuz·initrd·rootfs.squashfs 가 바이트 단위로 같음. 처음엔 squashfs 만 달랐고 원인은 4개 파일 — SvelteKit 버전(빌드 시각 → `SOURCE_DATE_EPOCH`), ldconfig 캐시·설치 로그(삭제). 다른 PC·CI 에서의 비교는 CI 를 만들 때 |
+| 크기 목표 | squashfs 1GB 이하. **측정 (2026-12, VM):** squashfs 253 MiB, initrd 40 MiB, 커널 12 MiB — USB 이미지 1 GiB (A/B 두 슬롯 + 여유) |
 
 포함할 패키지 (초안):
 
@@ -345,11 +345,22 @@ VM 에서 통과한 것은 **"VM 에서 확인됨"** 이지 실제 하드웨어�
 | Q3 | 매 부팅마다 squashfs SHA256 검증 | 하지 않음 (업데이트 시에만 검증, 부팅 시간 절약). USB 불량 의심 시 UI에서 수동 검사 |
 | Q4 | 업데이트 서명 키 관리 | 공개 배포 전에 결정 (오프라인 키 + CI 서명 등) |
 | Q5 | 시스템 데이터 경로 | `/mnt/user/system/` (작업 기록, 로그, 설정 백업) |
-| Q6 | 최소 RAM | 4GB |
+| Q6 | 최소 RAM | 4GB 권장 유지, **2GB 에서도 NAS 기능만은 동작할 것으로 봄** (측정: 부팅 직후 사용 685 MB = RAM 에 복사한 이미지 359 MB + 실행 약 330 MB, VM 4 GB). Docker·VM 을 쓰면 그만큼 더. 실제 하드웨어에서 확인 후 확정 |
 | Q7 | 보안 업데이트 적용 방식 (§6.1, §6.2) | **결정:** 기준은 항상 새 이미지 (자동 다운로드·스테이징). 커널 외 패치는 같은 패키지를 RAM 에 설치하고 서비스만 재시작해 재부팅 없이 적용, 커널 패치는 재부팅 필요 (기본은 사용자가 직접, 유지보수 시간대 자동 재부팅은 선택, kexec 빠른 재부팅) |
 | Q8 | 심각 취약점 패치 목표 시간 (§6.1) | **검토 대기** — 제안: Debian 공지 후 72시간 |
 
 ---
+
+## 10.1 측정값 (VM, 2026-12)
+
+| 항목 | 값 | 비고 |
+|---|---|---|
+| squashfs / initrd / 커널 | 253 / 40 / 12 MiB | zstd 15 |
+| 부팅 후 RAM 사용 | 685 MB | 이 중 359 MB 는 toram 으로 RAM 에 복사한 이미지 |
+| 실행 중 프로세스 (RSS) | smbd 26 MB, freeraidd 19 MB, systemd 계열 각 8–15 MB | SMB 공유 있음, Docker·VM 없음 |
+| 부팅 시간 | 커널 2.5 s + 사용자 공간 2.3 s = 4.8 s | 펌웨어(POST)·USB 읽기 제외. USB 2.0 이면 이미지 복사에 약 10 s 더 |
+
+실제 하드웨어에서 다시 재서 최소 사양을 확정한다 (§9.2).
 
 ## 11. 구현 순서
 

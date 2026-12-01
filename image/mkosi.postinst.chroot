@@ -34,3 +34,9 @@ update-initramfs -u -k all || update-initramfs -c -k all
 # Never ship SSH host keys inside the image: every install would share them.
 # freeraid-persist generates per-machine keys on first boot.
 rm -f /etc/ssh/ssh_host_*
+
+# Reproducible builds: drop files that differ from build to build and are
+# not needed (ldconfig regenerates its cache; install logs are useless in a
+# RAM-booted image).
+rm -f /var/cache/ldconfig/aux-cache /var/log/alternatives.log /var/log/dpkg.log /var/log/bootstrap.log
+rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/apt/eipp.log.xz

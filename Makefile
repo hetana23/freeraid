@@ -3,13 +3,20 @@
 GO      ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/go/bin/go)
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+# Reproducible builds (docs/ko/design-os-image.md §7): SOURCE_DATE_EPOCH pins
+# every timestamp (default: the last commit's time, when the tree is clean);
+# SNAPSHOT pins the Debian packages, e.g. SNAPSHOT=20261201T000000Z
+# (snapshot.debian.org). Same commit + same snapshot = same slot files.
+SOURCE_DATE_EPOCH ?= $(shell git diff --quiet HEAD 2>/dev/null && git log -1 --format=%ct 2>/dev/null)
+SNAPSHOT ?=
+export SOURCE_DATE_EPOCH
 # Developer update-signing key (never in the repo): make image-dev, make release-dev.
 DEV_KEY_DIR ?= $(HOME)/.config/freeraid/dev-signing
 LDFLAGS := -s -w \
 	-X github.com/freeraid/freeraid/internal/version.Version=$(VERSION) \
 	-X github.com/freeraid/freeraid/internal/version.Commit=$(COMMIT)
 
-.PHONY: help build build-go build-web run run-host dev-api dev-web test test-go test-web fmt clean image image-dev usb-img vhdx release-dev
+.PHONY: help build build-go build-web run run-host dev-api dev-web test test-go test-web fmt clean image image-dev usb-img vhdx release-dev test-vm
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -58,7 +65,7 @@ image: build-web ## Build the Debian root filesystem tarball with mkosi (release
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o image/mkosi.stage/usr/bin/ ./cmd/freeraidd ./cmd/freeraid
 	@# Release identity: the serial decides which A/B slot is newer.
 	mkdir -p image/mkosi.stage/usr/lib/freeraid
-	printf '{"version":"%s","serial":%s}\n' "$(VERSION)" "$$(date +%s)" > image/mkosi.stage/usr/lib/freeraid/release.json
+	printf '{"version":"%s","serial":%s}\n' "$(VERSION)" "$${SOURCE_DATE_EPOCH:-$$(date +%s)}" > image/mkosi.stage/usr/lib/freeraid/release.json
 	@# Update signing keys: dev images trust this machine's dev key
 	@# ($(DEV_KEY_DIR), made on first use); release images trust none yet.
 	mkdir -p image/mkosi.stage/usr/share/freeraid/update-keys
@@ -68,7 +75,7 @@ image: build-web ## Build the Debian root filesystem tarball with mkosi (release
 	rm -rf image/mkosi.stage/usr/share/freeraid/web
 	mkdir -p image/mkosi.stage/usr/share/freeraid
 	cp -r web/build image/mkosi.stage/usr/share/freeraid/web
-	cd image && mkosi $(if $(DEV),--profile dev) --force build
+	cd image && mkosi $(if $(DEV),--profile dev) $(if $(SOURCE_DATE_EPOCH),--source-date-epoch $(SOURCE_DATE_EPOCH)) $(if $(SNAPSHOT),--snapshot $(SNAPSHOT)) --force build
 
 image-dev: ## Like image, plus the dev console login (root/freeraid) for VM tests
 	$(MAKE) image DEV=1
@@ -77,6 +84,9 @@ usb-img: ## Turn the rootfs tarball into a bootable FREERAID disk image (dist/fr
 	@test -f image/mkosi.output/freeraid-rootfs.tar || { echo "run 'make image' first"; exit 1; }
 	mkdir -p dist
 	VERSION=$(VERSION) scripts/make-usb-image.sh image/mkosi.output/freeraid-rootfs.tar dist/freeraid-usb.img
+
+test-vm: ## Run the VM end-to-end tests (DESTROYS the test VM's disks); TESTS="shares auth" for a subset
+	scripts/vm/run-all.sh $(TESTS)
 
 release-dev: ## Sign the last usb-img's slot as an update (dist/release/), with the dev key
 	@test -d dist/slot || { echo "run 'make image-dev usb-img' first"; exit 1; }

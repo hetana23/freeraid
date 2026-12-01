@@ -51,12 +51,12 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [ ] Security update pipeline (daily CI rebuild, signing, update check, staged A/B image); non-kernel fixes applied live without reboot, kexec fast reboot for kernel fixes — Q7 decided, Q8 open
 - [x] Safe config writes (temp → fsync → .bak → replace), used by the import
 - [x] Detect a removed boot USB at runtime (dashboard + notification)
-- [ ] Reproducible builds (pinned snapshot, SOURCE_DATE_EPOCH, CI double build)
+- [x] Reproducible builds: SOURCE_DATE_EPOCH (commit time) + `SNAPSHOT=` Debian snapshot → identical kernel, initrd and squashfs in two builds on one machine; CI double build still to do
 - [x] `create-usb.sh` for real USB sticks: USB/removable whole disks only, never the running system, preview + confirm, verify after writing, backs up an existing freeRaid config (not yet run on a real stick); docs/ko/install.md
 - [x] Host name, time zone (taken from the browser at first setup; schedules follow it), NTP servers + sync status; systemd-timesyncd
 - [x] Release images have no root login (account locked); the console shows the web UI address; `make image-dev` adds root/freeraid for VM tests
 - [ ] Firmware and CPU microcode for real hardware (decision pending); Secure Boot
-- [ ] Measure image size and RAM use; update minimum specs
+- [x] Measure image size and RAM use in the VM (squashfs 253 MiB, 685 MB used after boot, 4.8 s kernel+userspace); real-hardware numbers still to come
 
 ### Security
 - [x] Web UI login: first admin password from the LAN, argon2id hash + signed 7-day session cookies on the USB (survive daemon restarts), throttling, CSRF check, password change ends other sessions (VM: from the Windows host)
@@ -76,7 +76,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 
 ### Release readiness
 - [ ] Real-hardware checklist (design-os-image.md §9.2)
-- [ ] VM test scripts in the repo (helpers done: `scripts/vm/vmlib.sh`) + `make test-vm`
+- [x] VM test scripts in the repo (`scripts/vm/e2e-*.sh`) + `make test-vm` (runs them in order, logs to dist/vm-logs, summary)
 - [ ] Frontend unit tests; generated Go ↔ TypeScript API types
 - [ ] GitHub repository, CONTRIBUTING.md, issue templates, project website
 - [ ] English versions of the design documents; drop references to the local design guide

@@ -62,6 +62,8 @@ BOOTEFI=$WORK/x/usr/lib/systemd/boot/efi/systemd-bootx64.efi
 
 # --- 2. root filesystem as squashfs (live-boot mounts every *.squashfs) -------
 echo ">> building rootfs.squashfs"
+# With SOURCE_DATE_EPOCH set (make does), sqfstar uses it for the filesystem
+# and file times: the same tar gives the same squashfs.
 sqfstar -comp zstd -Xcompression-level 15 -no-progress "$WORK/rootfs.squashfs" < "$TAR" >/dev/null
 
 mkdir -p "$WORK/slot"
