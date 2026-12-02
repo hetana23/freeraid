@@ -1,15 +1,18 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/freeraid/freeraid/internal/apps"
 	"github.com/freeraid/freeraid/internal/inventory"
+	"github.com/freeraid/freeraid/internal/storage"
 )
 
 // Docker apps — docs/ko/design-docker.md. Without an app manager
@@ -26,6 +29,49 @@ func (s *Server) routeApps() {
 	s.mux.HandleFunc("PUT /api/v1/apps/{name}", s.withApps(s.updateApp))
 	s.mux.HandleFunc("DELETE /api/v1/apps/{name}", s.withApps(s.deleteApp))
 	s.mux.HandleFunc("GET /api/v1/apps/{name}/logs", s.withApps(s.appLogs))
+	s.mux.HandleFunc("GET /api/v1/apps/catalog", s.appCatalog)
+	s.mux.HandleFunc("POST /api/v1/apps/check-updates", s.withApps(s.checkAppUpdates))
+	s.mux.HandleFunc("POST /api/v1/apps/{name}/update", s.withApps(s.updateAppImages))
+	s.mux.HandleFunc("POST /api/v1/apps/backup", s.withApps(s.backupApps))
+}
+
+func (s *Server) appCatalog(w http.ResponseWriter, _ *http.Request) {
+	cat, err := apps.Catalog()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, cat)
+}
+
+// checkAppUpdates compares the apps' images with their registries (no
+// download); the list then shows updateAvailable.
+func (s *Server) checkAppUpdates(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	err := s.apps.CheckUpdates(ctx)
+	var refused *apps.RefusedError
+	if errors.As(err, &refused) {
+		writeError(w, http.StatusConflict, refused.Reason)
+		return
+	}
+	resp := map[string]string{"checkedAt": s.apps.UpdateCheckedAt().Format(time.RFC3339)}
+	if err != nil {
+		resp["error"] = err.Error() // some registries did not answer; the rest is valid
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) updateAppImages(w http.ResponseWriter, r *http.Request) {
+	appError(w, s.apps.ApplyUpdate(r.Context(), r.PathValue("name")), http.StatusAccepted)
+}
+
+func (s *Server) backupApps(w http.ResponseWriter, _ *http.Request) {
+	s.runJob(w, "app-backup", func(ctx context.Context, report func(storage.Progress)) error {
+		return s.apps.Backup(ctx, 0, func(line string) {
+			report(storage.Progress{Indefinite: true, Message: line, LogLine: line})
+		})
+	})
 }
 
 func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {

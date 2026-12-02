@@ -1,0 +1,133 @@
+# Built-in app catalog (docs/ko/design-docker.md §2 "카탈로그"). Each entry
+# is a ready compose file: relative paths (./config) are the app's appdata
+# folder, ${PUID}/${PGID}/${TZ} are filled in by freeRaid. Shares the apps
+# use (/mnt/user/media, /mnt/user/downloads) must exist; the description
+# says which. Ports avoid the web UI (80/443/8080), SMB and SSH.
+- id: jellyfin
+  name: Jellyfin
+  category: 미디어
+  description: 영화·드라마·음악을 TV, 휴대폰, 브라우저로 보는 미디어 서버. 공유 media 의 파일을 읽습니다.
+  port: 8096
+  compose: |
+    services:
+      jellyfin:
+        image: jellyfin/jellyfin:latest
+        user: "${PUID}:${PGID}"
+        ports:
+          - "8096:8096"
+        volumes:
+          - ./config:/config
+          - ./cache:/cache
+          - /mnt/user/media:/media:ro
+        restart: unless-stopped
+- id: plex
+  name: Plex
+  category: 미디어
+  description: 미디어 서버 (Plex 계정 필요). 공유 media 의 파일을 읽습니다.
+  port: 32400
+  path: /web
+  compose: |
+    services:
+      plex:
+        image: lscr.io/linuxserver/plex:latest
+        environment:
+          - PUID=${PUID}
+          - PGID=${PGID}
+          - TZ=${TZ}
+          - VERSION=docker
+        ports:
+          - "32400:32400"
+        volumes:
+          - ./config:/config
+          - /mnt/user/media:/media:ro
+        restart: unless-stopped
+- id: syncthing
+  name: Syncthing
+  category: 동기화
+  description: PC·휴대폰과 폴더를 서로 동기화. 동기화 폴더는 이 앱의 appdata 안 data 폴더입니다.
+  port: 8384
+  compose: |
+    services:
+      syncthing:
+        image: syncthing/syncthing:latest
+        environment:
+          - PUID=${PUID}
+          - PGID=${PGID}
+        ports:
+          - "8384:8384"
+          - "22000:22000/tcp"
+          - "22000:22000/udp"
+          - "21027:21027/udp"
+        volumes:
+          - ./data:/var/syncthing
+        restart: unless-stopped
+- id: qbittorrent
+  name: qBittorrent
+  category: 다운로드
+  description: 토렌트 클라이언트. 받은 파일은 공유 downloads 에 저장됩니다. 처음 비밀번호는 앱 로그에 나옵니다.
+  port: 8090
+  compose: |
+    services:
+      qbittorrent:
+        image: lscr.io/linuxserver/qbittorrent:latest
+        environment:
+          - PUID=${PUID}
+          - PGID=${PGID}
+          - TZ=${TZ}
+          - WEBUI_PORT=8090
+        ports:
+          - "8090:8090"
+          - "6881:6881"
+          - "6881:6881/udp"
+        volumes:
+          - ./config:/config
+          - /mnt/user/downloads:/downloads
+        restart: unless-stopped
+- id: vaultwarden
+  name: Vaultwarden
+  category: 보안
+  description: Bitwarden 호환 비밀번호 관리자. 브라우저 확장·앱을 쓰려면 HTTPS 가 필요합니다 (역방향 프록시 등).
+  port: 8222
+  compose: |
+    services:
+      vaultwarden:
+        image: vaultwarden/server:latest
+        ports:
+          - "8222:80"
+        volumes:
+          - ./data:/data
+        restart: unless-stopped
+- id: uptime-kuma
+  name: Uptime Kuma
+  category: 도구
+  description: 웹사이트·서비스가 살아 있는지 확인하고 알려 주는 모니터링 도구.
+  port: 3001
+  compose: |
+    services:
+      uptime-kuma:
+        image: louislam/uptime-kuma:1
+        ports:
+          - "3001:3001"
+        volumes:
+          - ./data:/app/data
+        restart: unless-stopped
+- id: nextcloud
+  name: Nextcloud
+  category: 동기화
+  description: 파일·사진·일정 동기화 클라우드. 처음 접속할 때 관리자 계정을 만듭니다 (SQLite, 소규모용).
+  port: 8443
+  scheme: https
+  compose: |
+    services:
+      nextcloud:
+        image: lscr.io/linuxserver/nextcloud:latest
+        environment:
+          - PUID=${PUID}
+          - PGID=${PGID}
+          - TZ=${TZ}
+        ports:
+          - "8443:443"
+        volumes:
+          - ./config:/config
+          - ./data:/data
+        restart: unless-stopped

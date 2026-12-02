@@ -71,3 +71,89 @@ func (e *SocketEngine) Containers(ctx context.Context) ([]Container, error) {
 	err := e.get(ctx, "/containers/json?all=1&filters="+filters, &out)
 	return out, err
 }
+
+func (e *SocketEngine) post(ctx context.Context, path string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://docker"+path, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := e.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("docker %s: %s", path, resp.Status)
+	}
+	return nil
+}
+
+// ImageInfo is the part of an image inspect freeRaid uses.
+type ImageInfo struct {
+	ID          string   `json:"Id"`
+	RepoDigests []string `json:"RepoDigests"`
+}
+
+// Image implements Engine.
+func (e *SocketEngine) Image(ctx context.Context, ref string) (ImageInfo, error) {
+	var out ImageInfo
+	err := e.get(ctx, "/images/"+ref+"/json", &out)
+	return out, err
+}
+
+// RemoteDigest implements Engine: the registry's current digest for ref,
+// looked up by dockerd (which handles registry logins and tokens).
+func (e *SocketEngine) RemoteDigest(ctx context.Context, ref string) (string, error) {
+	var out struct {
+		Descriptor struct {
+			Digest string `json:"digest"`
+		} `json:"Descriptor"`
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	err := e.get(ctx, "/distribution/"+ref+"/json", &out)
+	return out.Descriptor.Digest, err
+}
+
+// Tag implements Engine: give image id the name repo:tag (rollback).
+func (e *SocketEngine) Tag(ctx context.Context, id, repo, tag string) error {
+	return e.post(ctx, "/images/"+id+"/tag?repo="+url.QueryEscape(repo)+"&tag="+url.QueryEscape(tag))
+}
+
+// Stats implements Engine: one sample with the previous one, so CPU can be
+// computed (takes about a second inside dockerd).
+func (e *SocketEngine) Stats(ctx context.Context, id string) (Usage, error) {
+	type cpu struct {
+		Usage struct {
+			Total uint64 `json:"total_usage"`
+		} `json:"cpu_usage"`
+		System uint64 `json:"system_cpu_usage"`
+	}
+	var st struct {
+		CPU    cpu `json:"cpu_stats"`
+		PreCPU cpu `json:"precpu_stats"`
+		Memory struct {
+			Usage uint64            `json:"usage"`
+			Stats map[string]uint64 `json:"stats"`
+		} `json:"memory_stats"`
+	}
+	if err := e.get(ctx, "/containers/"+id+"/stats?stream=false", &st); err != nil {
+		return Usage{}, err
+	}
+	u := Usage{MemBytes: st.Memory.Usage}
+	// Page cache is not the app's memory (docker stats subtracts it too).
+	if c := st.Memory.Stats["inactive_file"]; c < u.MemBytes {
+		u.MemBytes -= c
+	}
+	c, p := st.CPU, st.PreCPU
+	if c.System > p.System && c.Usage.Total >= p.Usage.Total {
+		u.CPUPercent = float64(c.Usage.Total-p.Usage.Total) / float64(c.System-p.System) * 100
+	}
+	return u, nil
+}
+
+// Usage is a container's resource use.
+type Usage struct {
+	CPUPercent float64 // share of the whole machine
+	MemBytes   uint64
+}

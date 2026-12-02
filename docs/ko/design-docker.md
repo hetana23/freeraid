@@ -1,6 +1,6 @@
 # Docker 앱 (Docker + Compose)
 
-- 상태: **구현 중** — 엔진·compose 앱 만들기/편집/시작/정지/삭제/로그 구현 (2026-12-02, VM 시험). 간단 폼·카탈로그·업데이트 확인·백업은 아직
+- 상태: **구현됨** (2026-12-02, VM 시험) — 엔진, compose 앱 만들기/편집/시작/정지/삭제/로그, 간단 폼, 내장 카탈로그, CPU·메모리, 이미지 업데이트 확인·적용(실패 시 되돌리기), appdata 백업. 남은 것은 §8
 - 관련: [design-cache-pool.md](design-cache-pool.md) (저장 위치, SSD 수명, 백업), [design-snapraid-backend.md](design-snapraid-backend.md) (패리티와 자주 바뀌는 파일), [design-shares.md](design-shares.md) (nobody:users 소유권), [design-os-image.md](design-os-image.md) (RAM OS, 가볍고 빠르게)
 
 ## 1. 목표
@@ -68,11 +68,27 @@
 
 1. ~~캐시 풀(SSD 1개 또는 btrfs RAID1 2개) — 선행~~ 완료
 2. ~~엔진: 패키지, daemon.json, data-root 위치, 앱이 있을 때만 켜기, 어레이 시작/정지 순서~~ 완료
-3. ~~Engine API 로 목록·상태 (mock 대체), 로그(compose logs)~~ 완료 — CPU·메모리는 아직
-4. ~~compose 앱 만들기·편집·삭제, 포트 충돌·위험 항목 검사~~ 완료 — 이미지 업데이트 확인·적용은 아직
-5. 간단 폼 → compose 생성
-6. appdata 백업 스케줄, SnapRAID 제외 경로 자동 추가
-7. 카탈로그
+3. ~~Engine API 로 목록·상태·CPU·메모리 (mock 대체), 로그(compose logs)~~ 완료
+4. ~~compose 앱 만들기·편집·삭제, 포트 충돌·위험 항목 검사, 이미지 업데이트 확인·적용~~ 완료
+5. ~~간단 폼 → compose 생성~~ 완료 (브라우저에서 compose 를 만들어 편집기에 넣음 — 사용자가 결과를 보고 고칠 수 있게)
+6. ~~appdata 백업 스케줄~~ 완료. SnapRAID 제외는 처음부터 `system/` 이라 따로 추가할 것 없음
+7. ~~카탈로그~~ 내장 7개 완료 (커뮤니티 저장소·Unraid 템플릿 가져오기는 §8)
+
+## 7a. 구현 메모
+
+- **CPU·메모리:** Engine API stats 는 컨테이너마다 1초쯤 걸려, 목록은 마지막 값을 보여 주고 10초보다 오래되면 뒤에서 다시 잰다. CPU 는 서버 전체 대비 %, 메모리는 page cache(`inactive_file`) 를 뺀 값 (docker stats 와 같음)
+- **업데이트 확인:** 매일 03:30 과 "업데이트 확인" 버튼. dockerd 의 `/distribution/<이미지>/json` 으로 레지스트리의 digest 만 받아 로컬 이미지의 RepoDigests 와 비교 (내려받지 않음, 레지스트리 로그인도 dockerd 가 처리). `@sha256:` 고정 이미지와 `${변수}` 이미지는 건너뜀
+- **업데이트 적용:** 이전 이미지 ID 기억 → `pull` → `up -d` → 15초 뒤 모든 컨테이너가 running 인지 확인. 아니면 이전 ID 에 원래 이름(tag)을 다시 붙이고 `up -d` 로 되돌림. 받기 실패면 앱은 그대로
+- **백업:** 기본 매주 월 04:00 (`apps.backup`, cron 또는 off), 앱마다 4개 보관 (`apps.backup_keep`). 작업(Job)으로 실행 — 하단 상태 바에 보이고, 동기화 중이면 건너뜀. 실행 중인 앱은 잠깐 멈추고(DB 를 쓰는 중에 복사하지 않게) `rsync -a --delete` 로 `/mnt/user/backups/appdata/<앱>/<날짜-시각>/` 에 복사한 뒤 다시 시작. 실패한 복사본은 지움. 증분(하드링크) 백업은 mergerfs 에서 디스크를 넘나들면 안 돼 쓰지 않음
+- **카탈로그에서 뺀 것:** host 네트워크가 필요한 앱(Home Assistant 등)은 freeRaid 방화벽의 input 체인이 앱 포트를 모르므로 지금은 LAN 에서도 막힌다. 53/80/443 을 쓰는 앱(AdGuard, 역방향 프록시)은 시스템 포트와 겹친다 — §8
+
+## 8. 남은 것
+
+- host 네트워크 앱의 포트를 방화벽(lan 체인)에 자동으로 여는 방법
+- 커뮤니티 카탈로그 저장소, Unraid 템플릿(XML) 가져오기
+- 캐시를 나중에 만들었을 때 기존 appdata 를 캐시로 옮기는 마법사
+- 앱별 자동 업데이트 선택, 백업에서 되돌리기 화면
+- Docker 를 systemd-sysext 로 분리 (이미지 크기)
 
 ## 7. 확인할 것 (구현 때)
 

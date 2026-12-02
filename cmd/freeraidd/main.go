@@ -163,9 +163,6 @@ func run() error {
 			// Nothing to sync without a parity disk.
 			syncSpec, scrubSpec = schedule.Off, schedule.Off
 		}
-		if err := startSchedules(ctx, jobManager, b, syncSpec, scrubSpec, scrubDefaults); err != nil {
-			return err
-		}
 		shareCfg := cfg
 		if cfg.SharesProblem != nil {
 			// The array still starts; shares stay off until the section is fixed.
@@ -178,6 +175,13 @@ func run() error {
 			return apps.Paths{DataRoot: dr, AppData: ad}, err
 		}, apps.NewSocketEngine("/run/docker.sock"))
 		appsMgr.Chown = shares.ChownNobodyUsers
+		appsMgr.BackupKeep = cfg.Apps.Keep()
+		appsMgr.BackupRoot = func() (string, error) {
+			if !isMountPoint(b.PoolMount()) {
+				return "", errors.New("어레이가 시작되지 않았습니다")
+			}
+			return filepath.Join(b.PoolMount(), "backups", "appdata"), nil
+		}
 		appsMgr.TZ = func() string {
 			if cfg.System.Timezone != "" {
 				return cfg.System.Timezone
@@ -190,6 +194,37 @@ func run() error {
 					appsMgr.Reserved[n] = "관리 화면"
 				}
 			}
+		}
+		// App maintenance: weekly appdata backup (a job, like sync) and a
+		// daily image update check (digests only, nothing downloaded).
+		appEntries := []schedule.Entry{
+			{Name: "app-backup", Spec: cfg.Apps.BackupSpec(), Run: func() {
+				if len(appsMgr.Names()) == 0 {
+					return
+				}
+				_, err := jobManager.Start("app-backup", "schedule", func(ctx context.Context, report func(storage.Progress), log func(string)) error {
+					return appsMgr.Backup(ctx, 0, func(line string) {
+						log(line)
+						report(storage.Progress{Indefinite: true, Message: line})
+					})
+				})
+				if err != nil {
+					slog.Warn("scheduled app backup skipped", "err", err)
+				}
+			}},
+			{Name: "app-update-check", Spec: "30 3 * * *", Run: func() {
+				if len(appsMgr.Names()) == 0 {
+					return
+				}
+				ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+				defer cancel()
+				if err := appsMgr.CheckUpdates(ctx); err != nil {
+					slog.Warn("app update check", "err", err)
+				}
+			}},
+		}
+		if err := startSchedules(ctx, jobManager, b, syncSpec, scrubSpec, scrubDefaults, appEntries...); err != nil {
+			return err
 		}
 		b.AfterStart = func(ctx context.Context) {
 			notifier.SetLogPath(filepath.Join(b.SystemDir(), "notifications.json"))
@@ -410,7 +445,7 @@ func run() error {
 // startSchedules runs automatic sync/scrub as jobs. A scheduled sync goes
 // through the same guard as a manual one and is recorded as "refused" when
 // the guard stops it — it never forces.
-func startSchedules(ctx context.Context, jm *jobs.Manager, m storage.Maintainer, syncSpec, scrubSpec string, scrubOpts storage.ScrubOptions) error {
+func startSchedules(ctx context.Context, jm *jobs.Manager, m storage.Maintainer, syncSpec, scrubSpec string, scrubOpts storage.ScrubOptions, extra ...schedule.Entry) error {
 	run := func(kind string, op func(context.Context, func(storage.Progress)) error) func() {
 		return func() {
 			_, err := jm.Start(kind, "schedule", func(ctx context.Context, report func(storage.Progress), log func(string)) error {
@@ -426,14 +461,14 @@ func startSchedules(ctx context.Context, jm *jobs.Manager, m storage.Maintainer,
 			}
 		}
 	}
-	return schedule.Start(ctx, []schedule.Entry{
+	return schedule.Start(ctx, append([]schedule.Entry{
 		{Name: "sync", Spec: syncSpec, Run: run("sync", func(ctx context.Context, r func(storage.Progress)) error {
 			return m.Sync(ctx, storage.SyncOptions{}, r)
 		})},
 		{Name: "scrub", Spec: scrubSpec, Run: run("scrub", func(ctx context.Context, r func(storage.Progress)) error {
 			return m.Scrub(ctx, scrubOpts, r)
 		})},
-	})
+	}, extra...))
 }
 
 // bootUSBProblems notices a boot USB that was pulled out while running: the

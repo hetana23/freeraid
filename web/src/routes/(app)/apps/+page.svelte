@@ -1,9 +1,11 @@
 <script lang="ts">
 	// Docker apps — docs/ko/design-docker.md. Every app is a Compose project;
 	// "simple" apps are a compose file with one service.
-	import { api, type App, type AppReport } from '#lib/api.ts';
+	import { api, type App, type AppReport, type AppTemplate } from '#lib/api.ts';
 	import { useApps, useArray, useSystem } from '#lib/live.svelte.ts';
 	import { statusOf } from '#lib/status.ts';
+	import { ago, bytes } from '#lib/format.ts';
+	import { toCompose, type FolderRow, type PortRow } from '#lib/compose.ts';
 	import Card from '#lib/ui/Card.svelte';
 	import DataTable from '#lib/ui/DataTable.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -45,8 +47,53 @@
 		update: '업데이트 중',
 		start: '시작 중',
 		stop: '정지 중',
-		remove: '지우는 중'
+		remove: '지우는 중',
+		backup: '백업 중'
 	};
+
+	// Catalog.
+	let catalog = $state<AppTemplate[]>([]);
+	$effect(() => {
+		if (real) api.appCatalog().then((c) => (catalog = c)).catch(() => {});
+	});
+	let tab = $state<'catalog' | 'simple' | 'compose'>('catalog');
+	function useTemplate(t: AppTemplate) {
+		resetForm();
+		form = { name: t.id, compose: t.compose, env: '' };
+		tab = 'compose';
+		notice = `${t.name}: 포트·폴더를 확인하고 "검사"를 누르세요` + (t.description ? ` — ${t.description}` : '');
+	}
+
+	// Simple form → compose.
+	let simple = $state({
+		image: '',
+		ports: [{ host: '', container: '', proto: 'tcp' }] as PortRow[],
+		folders: [{ host: './config', container: '/config', readOnly: false }] as FolderRow[],
+		env: '',
+		nobodyUser: true
+	});
+	function simpleToCompose() {
+		form.compose = toCompose({ name: form.name.trim(), ...simple });
+		tab = 'compose';
+	}
+
+	// Updates and backups.
+	let checkingUpdates = $state(false);
+	async function checkUpdates() {
+		checkingUpdates = true;
+		error = notice = '';
+		try {
+			const r = await api.checkAppUpdates();
+			await useApps.refresh();
+			const n = (apps.data ?? []).filter((a) => a.updateAvailable).length;
+			notice = n ? `업데이트가 있는 앱 ${n}개` : '모든 앱이 최신입니다';
+			if (r.error) error = `일부 이미지는 확인하지 못했습니다: ${r.error}`;
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		} finally {
+			checkingUpdates = false;
+		}
+	}
 
 	// Add / edit form.
 	const example = `services:
@@ -67,6 +114,7 @@
 
 	function resetForm() {
 		editing = null;
+		tab = 'catalog';
 		form = { name: '', compose: '', env: '' };
 		report = null;
 		acknowledged = false;
@@ -153,7 +201,13 @@
 
 <div class="grid">
 	<Card title="Apps">
-		<DataTable caption="앱 목록" columns={[{ label: '상태' }, { label: '이름' }, { label: '이미지' }, { label: '포트' }, { label: '작업', hideLabel: true }]} rows={apps.data ?? []} key={(a) => a.name}>
+		{#if real && (apps.data ?? []).length > 0}
+			<div class="toolbar">
+				<Button disabled={checkingUpdates} onclick={checkUpdates}>{checkingUpdates ? '확인 중…' : '업데이트 확인'}</Button>
+				<Button disabled={!writable} title={!writable ? disabledTitle : '앱을 잠깐 멈추고 appdata 를 어레이(/mnt/user/backups/appdata)로 복사합니다'} onclick={() => run(() => api.backupApps(), '앱 데이터 백업을 시작했습니다 (하단 상태 바)')}>지금 백업</Button>
+			</div>
+		{/if}
+		<DataTable caption="앱 목록" columns={[{ label: '상태' }, { label: '이름' }, { label: '이미지' }, { label: '포트' }, { label: 'CPU', numeric: true }, { label: '메모리', numeric: true }, { label: '작업', hideLabel: true }]} rows={apps.data ?? []} key={(a) => a.name}>
 			{#snippet row(a)}
 				<td>
 					<StatusBadge status={statusOf(a.state)} label={a.op ? (opLabel[a.op] ?? a.op) : (stateLabel[a.state] ?? a.state)} />
@@ -162,15 +216,21 @@
 					<strong>{a.name}</strong>
 					{#if (a.services ?? 0) > 1}<span class="muted">{` · 서비스 ${a.running}/${a.services}`}</span>{/if}
 					{#if a.error}<div class="caption danger" title={a.error}>{a.error.split('\n').at(-1)}</div>{/if}
+					<div class="caption muted">{a.lastBackup ? `백업 ${ago(a.lastBackup)}` : '백업 없음'}</div>
 				</td>
-				<td class="mono">{a.image}</td>
+				<td class="mono">{a.image}{#if a.updateAvailable}<span class="update">{' · 업데이트 있음'}</span>{/if}</td>
 				<td>
 					{#each a.ports ?? [] as p (p)}
 						<a class="port" href={`http://${host}:${p}`} target="_blank" rel="noopener">{p}</a>
 					{/each}
 				</td>
+				<td class="num">{a.state === 'running' || a.state === 'partial' ? `${a.cpuPercent.toFixed(1)}%` : '—'}</td>
+				<td class="num">{a.memBytes ? bytes(a.memBytes) : '—'}</td>
 				<td class="actions">
 					{#if real}
+						{#if a.updateAvailable}
+							<Button variant="primary" disabled={!writable || !!a.op} title={!writable ? disabledTitle : '새 이미지를 받아 다시 만듭니다. 시작되지 않으면 이전 버전으로 되돌립니다'} onclick={() => run(() => api.updateAppImages(a.name), `앱 ${a.name}을(를) 업데이트하는 중입니다`)}>업데이트</Button>
+						{/if}
 						{#if a.state === 'running' || a.state === 'partial'}
 							<Button disabled={!writable || !!a.op} title={!writable ? disabledTitle : undefined} onclick={() => run(() => api.stopApp(a.name), `앱 ${a.name}을(를) 멈추는 중입니다`)}>정지</Button>
 						{:else}
@@ -212,6 +272,71 @@
 
 	{#if real}
 		<Card title={editing ? `Edit app: ${editing}` : 'New app'}>
+			{#if !editing}
+				<div class="tabs" role="tablist">
+					<button type="button" role="tab" aria-selected={tab === 'catalog'} class:on={tab === 'catalog'} onclick={() => (tab = 'catalog')}>카탈로그</button>
+					<button type="button" role="tab" aria-selected={tab === 'simple'} class:on={tab === 'simple'} onclick={() => (tab = 'simple')}>간단 폼</button>
+					<button type="button" role="tab" aria-selected={tab === 'compose'} class:on={tab === 'compose'} onclick={() => (tab = 'compose')}>compose 붙여넣기</button>
+				</div>
+			{/if}
+			{#if tab === 'catalog' && !editing}
+				<ul class="catalog">
+					{#each catalog as t (t.id)}
+						<li>
+							<div>
+								<strong>{t.name}</strong> <span class="caption muted">{t.category} · 포트 {t.port}</span>
+								<p class="caption muted">{t.description}</p>
+							</div>
+							<Button disabled={!writable || (apps.data ?? []).some((a) => a.name === t.id)} title={!writable ? disabledTitle : undefined} onclick={() => useTemplate(t)}>{(apps.data ?? []).some((a) => a.name === t.id) ? '설치됨' : '고르기'}</Button>
+						</li>
+					{/each}
+				</ul>
+			{:else if tab === 'simple' && !editing}
+				<form class="form" onsubmit={(e) => { e.preventDefault(); simpleToCompose(); }}>
+					<label>
+						<span class="caption muted">이름 (영문 소문자·숫자·-)</span>
+						<input bind:value={form.name} disabled={!writable} placeholder="myapp" maxlength="63" />
+					</label>
+					<label>
+						<span class="caption muted">이미지 (Docker Hub 이름, 예: nginx:latest)</span>
+						<input bind:value={simple.image} disabled={!writable} placeholder="nginx:latest" />
+					</label>
+					<fieldset>
+						<legend class="caption muted">포트 (서버 포트 → 컨테이너 포트)</legend>
+						{#each simple.ports as p, i (i)}
+							<div class="row">
+								<input aria-label="서버 포트" bind:value={p.host} placeholder="8081" inputmode="numeric" />
+								<span>→</span>
+								<input aria-label="컨테이너 포트" bind:value={p.container} placeholder="80" inputmode="numeric" />
+								<select aria-label="프로토콜" bind:value={p.proto}><option value="tcp">TCP</option><option value="udp">UDP</option></select>
+								<button type="button" class="link caption" onclick={() => simple.ports.splice(i, 1)}>빼기</button>
+							</div>
+						{/each}
+						<button type="button" class="link caption" onclick={() => simple.ports.push({ host: '', container: '', proto: 'tcp' })}>포트 추가</button>
+					</fieldset>
+					<fieldset>
+						<legend class="caption muted">폴더 (./이름 = 이 앱의 appdata, 공유는 /mnt/user/공유이름)</legend>
+						{#each simple.folders as f, i (i)}
+							<div class="row">
+								<input aria-label="서버 폴더" bind:value={f.host} placeholder="./config" />
+								<span>→</span>
+								<input aria-label="컨테이너 폴더" bind:value={f.container} placeholder="/config" />
+								<label class="caption inline"><input type="checkbox" bind:checked={f.readOnly} /> 읽기 전용</label>
+								<button type="button" class="link caption" onclick={() => simple.folders.splice(i, 1)}>빼기</button>
+							</div>
+						{/each}
+						<button type="button" class="link caption" onclick={() => simple.folders.push({ host: '', container: '', readOnly: false })}>폴더 추가</button>
+					</fieldset>
+					<label>
+						<span class="caption muted">환경 변수 (한 줄에 이름=값, 선택)</span>
+						<textarea class="code" rows="3" bind:value={simple.env} spellcheck="false"></textarea>
+					</label>
+					<label class="caption inline"><input type="checkbox" bind:checked={simple.nobodyUser} /> PUID·PGID·TZ 넣기 (linuxserver.io 이미지 등 — 공유와 같은 소유자로 파일을 씀)</label>
+					<div class="row-actions">
+						<Button type="submit" disabled={!writable || !form.name.trim() || !simple.image.trim()}>compose 만들기 →</Button>
+					</div>
+				</form>
+			{:else}
 			<form class="form" onsubmit={(e) => { e.preventDefault(); if (canSave) save(); else check(); }}>
 				<label>
 					<span class="caption muted">이름 (영문 소문자·숫자·-)</span>
@@ -252,6 +377,7 @@
 					{/if}
 				</div>
 			</form>
+			{/if}
 		</Card>
 	{/if}
 </div>
@@ -306,6 +432,87 @@
 		font-family: ui-monospace, monospace;
 		font-size: var(--fs-caption);
 		word-break: break-all;
+	}
+
+	.toolbar {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: var(--sp-2);
+		margin-bottom: var(--sp-3);
+	}
+
+	.update {
+		color: var(--warn);
+		font-family: inherit;
+	}
+
+	.tabs {
+		display: flex;
+		gap: var(--sp-1);
+		margin-bottom: var(--sp-3);
+		border-bottom: 1px solid var(--border);
+	}
+
+	.tabs button {
+		background: none;
+		border: 0;
+		border-bottom: 2px solid transparent;
+		padding: var(--sp-2) var(--sp-3);
+		color: var(--text-muted);
+		cursor: pointer;
+	}
+
+	.tabs button.on {
+		color: inherit;
+		border-bottom-color: var(--accent-start);
+	}
+
+	.catalog {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: var(--sp-2);
+	}
+
+	.catalog li {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--sp-3);
+		padding: var(--sp-2) 0;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.catalog p {
+		margin: var(--sp-1) 0 0;
+	}
+
+	fieldset {
+		border: 1px solid var(--border);
+		border-radius: var(--r-control);
+		padding: var(--sp-2) var(--sp-3);
+		display: grid;
+		gap: var(--sp-2);
+	}
+
+	.row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--sp-2);
+	}
+
+	.row input:not([type='checkbox']) {
+		flex: 1;
+		min-width: 5rem;
+	}
+
+	.form label.inline {
+		display: flex;
+		align-items: center;
+		gap: var(--sp-1);
 	}
 
 	.port {

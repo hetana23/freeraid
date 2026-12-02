@@ -170,8 +170,20 @@ export interface App {
 	ports?: number[];
 	services?: number;
 	running?: number;
-	op?: 'install' | 'update' | 'start' | 'stop' | 'remove';
+	op?: 'install' | 'update' | 'start' | 'stop' | 'remove' | 'backup';
 	error?: string;
+	lastBackup?: string; // RFC 3339
+}
+
+export interface AppTemplate {
+	id: string;
+	name: string;
+	category: string;
+	description: string;
+	port: number;
+	path?: string;
+	scheme?: string;
+	compose: string;
 }
 
 export interface AppInput {
@@ -434,6 +446,10 @@ export const api = {
 	deleteApp: (name: string, removeData: boolean) =>
 		post(`/apps/${encodeURIComponent(name)}${removeData ? '?data=1' : ''}`, undefined, 'DELETE'),
 	appLogs: (name: string, tail = 200) => get<{ log: string }>(`/apps/${encodeURIComponent(name)}/logs?tail=${tail}`),
+	appCatalog: () => get<AppTemplate[]>('/apps/catalog'),
+	checkAppUpdates: () => post<{ checkedAt: string; error?: string }>('/apps/check-updates'),
+	updateAppImages: (name: string) => post(`/apps/${encodeURIComponent(name)}/update`),
+	backupApps: () => post<Job>('/apps/backup'),
 	startApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/start`),
 	stopApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/stop`)
 };

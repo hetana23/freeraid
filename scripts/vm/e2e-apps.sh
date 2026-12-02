@@ -34,7 +34,7 @@ apps() { api /api/v1/apps | python3 -c "
 import sys,json
 l=json.load(sys.stdin)
 if not l: print('  apps: (none)')
-for a in l: print('  app:', a['name'], a['state'], a.get('op') or '-', a['image'], a.get('ports'), (a.get('error') or '')[-160:])"; }
+for a in l: print('  app:', a['name'], a['state'], a.get('op') or '-', a['image'], a.get('ports'), 'UPDATE' if a.get('updateAvailable') else '', (a.get('error') or '')[-160:])"; }
 waitstate() { # <app> <state>: wait up to 5 min
 	for i in $(seq 1 100); do
 		api /api/v1/apps | python3 -c "import sys,json; sys.exit(0 if any(a['name']=='$1' and a['state']=='$2' and not a.get('op') for a in json.load(sys.stdin)) else 1)" && return 0
@@ -97,6 +97,25 @@ planapply start '{}'
 waitstate whoami running
 apps
 echo "  web: $(web 8081)"
+
+echo "===== 4b. CPU/memory, catalog, update check and apply, backup"
+api /api/v1/apps >/dev/null; sleep 4
+api /api/v1/apps | python3 -c "
+import sys,json
+for a in json.load(sys.stdin): print('  usage:', a['name'], round(a['cpuPercent'],2), '%', a['memBytes'], 'bytes')"
+api /api/v1/apps/catalog | python3 -c "import sys,json; print('  catalog:', [t['id'] for t in json.load(sys.stdin)])"
+api_call POST /api/v1/apps/check-updates | cut -c1-200
+apps
+api_call POST /api/v1/apps/whoami/update | cut -c1-60
+sleep 5; waitstate whoami running
+apps
+echo "  web: $(web 8081)"
+api_call POST /api/v1/apps/backup | cut -c1-80
+vm_wait_job
+api /api/v1/jobs | python3 -c "import sys,json; [print('   log:', l[:160]) for l in (json.load(sys.stdin)[0].get('log') or [])[-5:]]"
+con 'ls -R /mnt/user/backups/appdata | head -8' | tail -8
+api /api/v1/apps | python3 -c "import sys,json; print('  lastBackup:', [a.get('lastBackup') for a in json.load(sys.stdin)])"
+echo "  web after backup: $(web 8081)"
 
 echo "===== 5. with an SSD cache: data-root on the cache"
 vps "Get-VMHardDiskDrive $FR_VM | Where-Object Path -eq '$C1' | Remove-VMHardDiskDrive; if (Test-Path '$C1') { Remove-Item '$C1' }; New-VHD -Path '$C1' -SizeBytes 4GB -Dynamic | Out-Null; Add-VMHardDiskDrive -VMName $FR_VM -Path '$C1'; Start-Sleep 30" >/dev/null

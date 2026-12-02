@@ -61,6 +61,10 @@ type Paths struct {
 type Engine interface {
 	Ping(ctx context.Context) error
 	Containers(ctx context.Context) ([]Container, error)
+	Image(ctx context.Context, ref string) (ImageInfo, error)
+	RemoteDigest(ctx context.Context, ref string) (string, error)
+	Tag(ctx context.Context, id, repo, tag string) error
+	Stats(ctx context.Context, id string) (Usage, error)
 }
 
 // App is one app as the API shows it.
@@ -77,6 +81,8 @@ type App struct {
 	// remove) and Error the last one's failure.
 	Op    string `json:"op,omitempty"`
 	Error string `json:"error,omitempty"`
+	// LastBackup of the appdata (RFC 3339), "" if never.
+	LastBackup string `json:"lastBackup,omitempty"`
 
 	CPUPercent      float64 `json:"cpuPercent"`
 	MemBytes        uint64  `json:"memBytes"`
@@ -101,6 +107,15 @@ type Manager struct {
 	Chown  func(path string) error // nobody:users for appdata folders
 	// Async runs background operations; tests make it synchronous.
 	Async func(func())
+	// BackupRoot is where appdata backups go (on the parity-protected
+	// pool); an error means the pool is not up.
+	BackupRoot func() (string, error)
+	BackupKeep int // backups kept per app (Backup with keep 0)
+	now        func() time.Time
+
+	usageC    usageCache
+	updates   map[string]bool // app -> newer image in the registry
+	checkedAt time.Time
 
 	mu      sync.Mutex
 	ops     map[string]string // app -> operation in progress
@@ -117,6 +132,7 @@ func New(dir string, writable bool, locate func() (Paths, error), engine Engine)
 		Reserved: map[int]string{22: "SSH", 80: "관리 화면", 443: "관리 화면", 445: "SMB"},
 		Run:      sysexec.Run,
 		Async:    func(f func()) { go f() },
+		now:      time.Now,
 	}
 }
 
@@ -395,11 +411,23 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 			byProject[p] = append(byProject[p], c)
 		}
 	}
+	var all []Container
+	for _, cs := range byProject {
+		all = append(all, cs...)
+	}
+	usage := m.usage(all)
+	backupAt := map[string]time.Time{}
+	for _, n := range names {
+		backupAt[n] = m.lastBackup(n)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make([]App, 0, len(names))
 	for _, n := range names {
-		a := App{Name: n, Ports: []int{}, Op: m.ops[n], Error: m.errs[n]}
+		a := App{Name: n, Ports: []int{}, Op: m.ops[n], Error: m.errs[n], UpdateAvailable: m.updates[n]}
+		if t := backupAt[n]; !t.IsZero() {
+			a.LastBackup = t.Format(time.RFC3339)
+		}
 		cs := byProject[n]
 		slices.SortFunc(cs, func(x, y Container) int {
 			return strings.Compare(x.Labels["com.docker.compose.service"], y.Labels["com.docker.compose.service"])
@@ -408,8 +436,12 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 			a.Services++
 			if c.State == "running" {
 				a.Running++
+				a.CPUPercent += usage[c.ID].CPUPercent
+				a.MemBytes += usage[c.ID].MemBytes
 			}
-			if a.Image == "" {
+			// After a pull moved the tag, Docker shows the old container's
+			// image as a bare ID; the compose file's name reads better.
+			if a.Image == "" && !strings.HasPrefix(c.Image, "sha256:") {
 				a.Image = c.Image
 			}
 			for _, pt := range c.Ports {

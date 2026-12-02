@@ -31,6 +31,8 @@ type Config struct {
 	// SSH: off by default, key-only (keys in ssh/authorized_keys next to
 	// this file).
 	SSH SSHConfig `yaml:"ssh,omitempty"`
+	// Docker apps: backup schedule.
+	Apps AppsConfig `yaml:"apps,omitempty"`
 }
 
 // SSHConfig switches the SSH server.
@@ -187,6 +189,9 @@ func (c Config) sharesProblem() error {
 func (c Config) ValidateCore() error {
 	if c.Server.Listen == "" {
 		return errors.New("server.listen must not be empty")
+	}
+	if err := c.Apps.Validate(); err != nil {
+		return err
 	}
 	switch c.Server.Firewall {
 	case "", "lan", "off":

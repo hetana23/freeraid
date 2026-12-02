@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/freeraid/freeraid/internal/sysexec"
 )
@@ -16,6 +17,10 @@ import (
 type fakeEngine struct {
 	up         bool
 	containers []Container
+	images     map[string]ImageInfo // ref -> local image
+	remote     map[string]string    // ref -> registry digest
+	tags       []string
+	usage      map[string]Usage
 }
 
 func (f *fakeEngine) Ping(context.Context) error {
@@ -26,6 +31,24 @@ func (f *fakeEngine) Ping(context.Context) error {
 }
 
 func (f *fakeEngine) Containers(context.Context) ([]Container, error) { return f.containers, nil }
+
+func (f *fakeEngine) Image(_ context.Context, ref string) (ImageInfo, error) {
+	if i, ok := f.images[ref]; ok {
+		return i, nil
+	}
+	return ImageInfo{}, errors.New("no such image")
+}
+
+func (f *fakeEngine) RemoteDigest(_ context.Context, ref string) (string, error) {
+	return f.remote[ref], nil
+}
+
+func (f *fakeEngine) Tag(_ context.Context, id, repo, tag string) error {
+	f.tags = append(f.tags, id+" "+repo+":"+tag)
+	return nil
+}
+
+func (f *fakeEngine) Stats(_ context.Context, id string) (Usage, error) { return f.usage[id], nil }
 
 type env struct {
 	m     *Manager
@@ -287,5 +310,151 @@ func TestLogsStripEscapes(t *testing.T) {
 	}
 	if got, err := e.m.Logs(ctx, "a", 10); err != nil || got != "web-1  | started\n" {
 		t.Errorf("logs %q %v", got, err)
+	}
+}
+
+func running(project, id, state string) Container {
+	return Container{ID: id, Image: "traefik/whoami", State: state, Labels: map[string]string{"com.docker.compose.project": project, "com.docker.compose.service": "web"}}
+}
+
+func TestSplitRef(t *testing.T) {
+	for ref, want := range map[string]string{
+		"traefik/whoami":       "traefik/whoami latest",
+		"nginx:1.27":           "nginx 1.27",
+		"localhost:5000/app":   "localhost:5000/app latest",
+		"ghcr.io/x/y:stable":   "ghcr.io/x/y stable",
+		"localhost:5000/app:2": "localhost:5000/app 2",
+	} {
+		r, tg, ok := splitRef(ref)
+		if !ok || r+" "+tg != want {
+			t.Errorf("%s: %s %s", ref, r, tg)
+		}
+	}
+	if _, _, ok := splitRef("nginx@sha256:abc"); ok {
+		t.Error("digest-pinned images are not updated")
+	}
+}
+
+func TestUsageAndUpdateCheck(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.m.Create(ctx, Input{Name: "a", Compose: whoami}, false)
+	e.eng.containers = []Container{running("a", "c1", "running")}
+	e.eng.usage = map[string]Usage{"c1": {CPUPercent: 1.5, MemBytes: 42 << 20}}
+	e.eng.images = map[string]ImageInfo{"traefik/whoami": {ID: "sha256:old", RepoDigests: []string{"traefik/whoami@sha256:aaa"}}}
+	e.eng.remote = map[string]string{"traefik/whoami": "sha256:aaa"}
+	l, _ := e.m.List(ctx) // first call samples in the "background" (sync in tests)
+	l, _ = e.m.List(ctx)
+	if l[0].MemBytes != 42<<20 || l[0].CPUPercent != 1.5 {
+		t.Errorf("usage: %+v", l[0])
+	}
+	if err := e.m.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ = e.m.List(ctx); l[0].UpdateAvailable {
+		t.Error("same digest: no update")
+	}
+	e.eng.remote["traefik/whoami"] = "sha256:bbb"
+	e.m.CheckUpdates(ctx)
+	if l, _ = e.m.List(ctx); !l[0].UpdateAvailable {
+		t.Error("new digest: update available")
+	}
+}
+
+func TestApplyUpdateRollsBack(t *testing.T) {
+	settle = 0
+	e := newEnv(t)
+	ctx := context.Background()
+	e.m.Create(ctx, Input{Name: "a", Compose: whoami}, false)
+	e.eng.images = map[string]ImageInfo{"traefik/whoami": {ID: "sha256:old"}}
+	// The new image crashes.
+	e.eng.containers = []Container{running("a", "c1", "restarting")}
+	e.calls = nil
+	if err := e.m.ApplyUpdate(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	l, _ := e.m.List(ctx)
+	if !strings.Contains(l[0].Error, "되돌렸습니다") || len(e.eng.tags) != 1 || e.eng.tags[0] != "sha256:old traefik/whoami:latest" {
+		t.Errorf("error %q tags %v", l[0].Error, e.eng.tags)
+	}
+	ups := 0
+	for _, c := range e.calls {
+		if strings.HasSuffix(c, " up -d --remove-orphans") {
+			ups++
+		}
+	}
+	if !strings.Contains(e.joined(), " pull") || ups != 2 {
+		t.Errorf("calls:\n%s", e.joined())
+	}
+	// A good update: no rollback, the flag clears.
+	e.eng.containers = []Container{running("a", "c1", "running")}
+	e.eng.tags = nil
+	e.m.updates = map[string]bool{"a": true}
+	e.m.ApplyUpdate(ctx, "a")
+	if l, _ = e.m.List(ctx); l[0].Error != "" || l[0].UpdateAvailable || len(e.eng.tags) != 0 {
+		t.Errorf("app %+v tags %v", l[0], e.eng.tags)
+	}
+}
+
+func TestBackupStopsCopiesAndPrunes(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	root := filepath.Join(t.TempDir(), "mnt/user/backups/appdata")
+	e.m.BackupRoot = func() (string, error) { return root, nil }
+	e.m.Create(ctx, Input{Name: "a", Compose: whoami}, false)
+	e.eng.containers = []Container{running("a", "c1", "running")}
+	// Three old backups, keep 3: the oldest goes.
+	for _, s := range []string{"20260101-040000", "20260108-040000", "20260115-040000"} {
+		os.MkdirAll(filepath.Join(root, "a", s), 0o755)
+	}
+	e.m.now = func() time.Time { return time.Date(2026, 1, 22, 4, 0, 0, 0, time.Local) }
+	var rsync string
+	run := e.m.Run
+	e.m.Run = func(ctx context.Context, name string, args ...string) (sysexec.Result, error) {
+		if name == "rsync" {
+			rsync = strings.Join(args, " ")
+			os.MkdirAll(strings.TrimSuffix(args[len(args)-1], "/"), 0o755)
+		}
+		return run(ctx, name, args...)
+	}
+	e.calls = nil
+	var log []string
+	if err := e.m.Backup(ctx, 3, func(s string) { log = append(log, s) }); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(e.paths.AppData, "a")
+	if rsync != "-a --delete "+src+"/ "+filepath.Join(root, "a", "20260122-040000")+"/" {
+		t.Errorf("rsync %s", rsync)
+	}
+	all := e.joined()
+	stop, start := strings.Index(all, " stop"), strings.LastIndex(all, " start")
+	if stop < 0 || start < stop || !strings.Contains(all, "rsync") {
+		t.Errorf("a running app is stopped for the copy and started again:\n%s", all)
+	}
+	if got := backups(filepath.Join(root, "a")); len(got) != 3 || got[0] != "20260108-040000" {
+		t.Errorf("kept %v", got)
+	}
+	l, _ := e.m.List(ctx)
+	if !strings.HasPrefix(l[0].LastBackup, "2026-01-22T04:00:00") {
+		t.Errorf("last backup %q", l[0].LastBackup)
+	}
+}
+
+// Every catalog entry passes freeRaid's own check without errors or
+// warnings, and its web port is one it publishes.
+func TestCatalogEntriesAreClean(t *testing.T) {
+	cat, err := Catalog()
+	if err != nil || len(cat) < 5 {
+		t.Fatalf("catalog: %v %d", err, len(cat))
+	}
+	e := newEnv(t)
+	for _, tp := range cat {
+		r, err := e.m.Check(context.Background(), Input{Name: tp.ID, Compose: tp.Compose}, false)
+		if err != nil || len(r.Errors) > 0 || len(r.Warnings) > 0 {
+			t.Errorf("%s: %v %v %v", tp.ID, err, r.Errors, r.Warnings)
+		}
+		if !slices.Contains(r.Ports, tp.Port) {
+			t.Errorf("%s: web port %d not published (%v)", tp.ID, tp.Port, r.Ports)
+		}
 	}
 }
