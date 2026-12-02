@@ -43,7 +43,7 @@
 
 <PlanDialog bind:op={planOp} {params} onapplied={(_j: Job) => (applied = lastOp)} />
 
-<Card title="Add disk">
+<Card title="디스크 추가">
 	{#if !isProtected}
 		<p class="caption warn intro">이 어레이에는 패리티 디스크가 없습니다. 가장 큰 데이터 디스크 이상인 디스크를 패리티로 추가하면 보호가 시작됩니다.</p>
 	{/if}

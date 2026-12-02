@@ -41,7 +41,7 @@ func newManager(t *testing.T) (*Manager, *[]string, *string, *int) {
 	host := ""
 	m.SetHost = func(n string) error { host = n; return nil }
 	restarts := 0
-	m.Restart = func() { restarts++ }
+	m.OnTimezone = func() { restarts++ }
 	t.Cleanup(func() { time.Local = time.UTC })
 	return m, &calls, &host, &restarts
 }

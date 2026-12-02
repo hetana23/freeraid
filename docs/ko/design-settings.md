@@ -81,6 +81,10 @@
 
 <img src="mockups/settings-mobile.png" alt="모바일 네트워크 설정" width="300">
 
+### 3.2 재시작 없이 적용 (구현됨)
+
+설정 화면에서 바꾸는 것은 freeraidd 를 다시 시작하지 않는다. 일정(동기화·검사·앱 백업·업데이트 확인)은 바꿀 수 있는 스케줄러로 다시 등록하고, 시간대는 `time.Local` 을 바꾼 뒤 다시 등록, 디스크 대기는 hdparm 즉시, 풀의 새 파일 위치·최소 여유 공간은 mergerfs 런타임 설정(`/mnt/user/.mergerfs` 의 xattr) + 유닛 파일도 같이 고쳐 다음 시작 때 풀을 다시 마운트하지 않게, HTTPS 인증서는 TLS 서버가 요청마다 지금 인증서를 읽으므로 즉시. 어레이 구성(디스크 추가·교체·캐시 만들기)만 재시작.
+
 ## 4. 잠김 방지: 적용 → 확인 → 자동 되돌리기
 
 대상: IP 주소·게이트웨이, 관리 화면 포트·HTTPS, 방화벽 켜기·허용 대역.
@@ -153,7 +157,7 @@ system:
 | `GET/PUT /api/v1/system/network` | 인터페이스 상태 + 설정. PUT 은 §4 흐름: 응답에 `confirmToken`, `newURL`, `deadline` |
 | `POST /api/v1/system/confirm` `{token}` | 확인 (로그인 없이, 토큰 1회용) |
 | `GET/PUT /api/v1/system/security` | 방화벽(켜기, 허용 대역), 관리 화면 포트·HTTPS 이동, 열린 포트 목록(읽기 전용) |
-| `POST /api/v1/system/tls` | 인증서 다시 만들기 / 올리기 |
+| `PUT /api/v1/system/tls` `{cert,key}` · `DELETE` · `POST .../regenerate` | 내 인증서 올리기 / 자체 서명으로 / 다시 만들기 (구현됨) |
 | `GET/PUT /api/v1/storage/settings` | 스케줄, 안전장치, 자동 시작, 풀, FS, 대기 시간 |
 | `GET/PUT /api/v1/apps/settings` | 백업 스케줄·보관, 업데이트 확인 시각 |
 | `POST /api/v1/system/shutdown` | 종료 |

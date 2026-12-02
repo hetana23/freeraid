@@ -130,7 +130,7 @@
 {/if}
 
 <div class="grid">
-	<Card title="Shares">
+	<Card title="공유 목록">
 		<DataTable caption="공유 목록" columns={[{ label: '이름' }, { label: '접근' }, { label: '사용자' }, { label: '상태' }, { label: '작업', hideLabel: true }]} rows={shares.data ?? []} key={(s) => s.name}>
 			{#snippet row(s)}
 				<td>
@@ -159,7 +159,7 @@
 	</Card>
 
 	{#if real}
-		<Card title={editing ? `Edit share: ${editing}` : 'New share'}>
+		<Card title={editing ? `공유 편집: ${editing}` : '새 공유'}>
 			<form class="form" onsubmit={(e) => { e.preventDefault(); saveShare(); }}>
 				<label>
 					<span class="caption muted">이름 (폴더 {form.storage === 'cache' ? '/mnt/cache' : '/mnt/user'}/이름)</span>
@@ -213,7 +213,7 @@
 			</form>
 		</Card>
 
-		<Card title="Users">
+		<Card title="공유 사용자">
 			<DataTable caption="공유 사용자" columns={[{ label: '이름' }, { label: '비밀번호' }, { label: '열 수 있는 공유' }, { label: '작업', hideLabel: true }]} rows={users} key={(u) => u.name}>
 				{#snippet row(u)}
 					<td><strong>{u.name}</strong></td>

@@ -50,7 +50,7 @@
 
 <PlanDialog bind:op={planOp} {params} onapplied={onApplied} />
 
-<Card title="Set up array">
+<Card title="어레이 만들기">
 	<div class="modes" role="radiogroup" aria-label="설정 방식">
 		<label class:active={mode === 'import'}>
 			<input type="radio" bind:group={mode} value="import" />

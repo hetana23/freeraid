@@ -38,7 +38,7 @@
 		{ id: 'network', label: '네트워크', icon: Network, lead: '이 서버의 주소.' },
 		{ id: 'security', label: '보안', icon: Shield, lead: '관리자 계정과 HTTPS 인증서. 방화벽은 LAN(집·사무실 네트워크)에서 오는 연결만 받습니다.' },
 		{ id: 'terminal', label: '터미널', icon: Terminal, lead: 'SSH 로 접속하기.' },
-		{ id: 'storage', label: '저장소', icon: HardDrive, lead: '패리티 동기화·검사 일정과 디스크 동작. 저장하면 freeraidd 가 몇 초 다시 시작합니다 (어레이·공유는 그대로).' },
+		{ id: 'storage', label: '저장소', icon: HardDrive, lead: '패리티 동기화·검사 일정과 디스크 동작. 저장하면 바로 적용됩니다 (재시작 없음).' },
 		{ id: 'apps', label: '앱', icon: Box, lead: 'Docker 앱 데이터 백업.' },
 		{ id: 'notify', label: '알림', icon: Bell, lead: '문제가 생기면 알려 줄 곳.' },
 		{ id: 'power', label: '전원', icon: Power, lead: '다시 시작과 종료.' },
@@ -94,7 +94,7 @@
 			<div class="grid"><UpdateCard /></div>
 		{:else if current === 'backup'}
 			<div class="grid">
-				<Card title="Config backup">
+				<Card title="설정 백업">
 					<p class="muted">설정 백업·복원은 다음 단계에서 추가됩니다 (공유·사용자·앱·알림·어레이 구성을 파일 하나로).</p>
 				</Card>
 			</div>

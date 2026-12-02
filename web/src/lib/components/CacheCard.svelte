@@ -55,7 +55,7 @@
 
 <PlanDialog bind:op={planOp} {params} onapplied={(_j: Job) => ((applied = lastOp), (picked = []))} />
 
-<Card title="SSD cache">
+<Card title="SSD 캐시">
 	{#if applied === 'create'}
 		<p class="notice" role="status">SSD를 포맷하고 캐시 풀을 저장했습니다. freeraidd가 재시작하면 /mnt/cache에 연결됩니다.</p>
 	{:else if applied === 'remove'}

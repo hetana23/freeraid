@@ -61,6 +61,45 @@ show /api/v1/apps/settings
 api_call PUT /api/v1/apps/settings '{"backup":"0 4 * * 1","keep":4}' | cut -c1-60
 restarted
 
+echo "===== 3. settings apply without a restart"
+pid() { con 'systemctl show -p MainPID --value freeraidd' | tail -1 | tr -d '\r'; }
+P0=$(pid)
+ORIG=$(api /api/v1/storage/settings)
+LIVE=$(echo "$ORIG" | python3 -c "
+import sys,json; s=json.load(sys.stdin)
+s.update(sync='30 2 * * 1', createPolicy='mfs', minFree='2G', spindownMinutes=10)
+print(json.dumps(s))")
+api_call PUT /api/v1/storage/settings "$LIVE" | cut -c1-90
+sleep 2
+con 'python3 -c "import os; print(\"  pool now:\", os.getxattr(\"/mnt/user/.mergerfs\",\"user.mergerfs.category.create\").decode(), os.getxattr(\"/mnt/user/.mergerfs\",\"user.mergerfs.minfreespace\").decode())"; grep -o "category.create=[a-z]*,minfreespace=[0-9A-Z]*" /run/systemd/system/mnt-user.mount; journalctl -u freeraidd -n 30 --no-pager | grep "task=sync" | tail -1 | sed "s/.*msg=//"' | tail -3
+api_call PUT /api/v1/apps/settings '{"backup":"0 6 * * 2","keep":3}' | cut -c1-40
+api_call PUT /api/v1/storage/settings "$ORIG" | cut -c1-40
+api_call PUT /api/v1/apps/settings '{"backup":"0 4 * * 1","keep":4}' | cut -c1-40
+P1=$(pid)
+echo "  freeraidd pid before $P0, after $P1 ($( [ "$P0" = "$P1" ] && echo 'no restart' || echo 'RESTARTED' ))"
+
+echo "===== 3b. HTTPS: the user's own certificate"
+CT=${TMPDIR:-/tmp}/own-cert
+mkdir -p "$CT"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 90 -subj "/CN=nas.example.com" \
+	-addext "subjectAltName=DNS:nas.example.com" -addext "extendedKeyUsage=serverAuth" \
+	-keyout "$CT/key.pem" -out "$CT/cert.pem" 2>/dev/null
+BODY=$(python3 -c "import json; print(json.dumps({'cert': open('$CT/cert.pem').read(), 'key': open('$CT/key.pem').read()}))")
+SELF=$(api /api/v1/system/tls | python3 -c "import sys,json; print(json.load(sys.stdin)['certificate']['fingerprint'])")
+api_call PUT /api/v1/system/tls '{"cert":"junk","key":"junk"}' | cut -c1-120
+api_call PUT /api/v1/system/tls "$BODY" | python3 -c "
+import sys; t=sys.stdin.read(); import json; j=json.loads(t.split(' ',2)[2]); c=j['certificate']
+print('  ', t.split(' ')[1], 'custom' if c['custom'] else 'self', c['names'], c['issuer'], c.get('warnings'))"
+push_file "$CT/cert.pem" /root/own.pem >/dev/null
+con 'python3 -c "
+import ssl; served = ssl.get_server_certificate((\"127.0.0.1\", 443))
+own = open(\"/root/own.pem\").read()
+print(\"  served certificate is the uploaded one:\", ssl.PEM_cert_to_DER_cert(served) == ssl.PEM_cert_to_DER_cert(own))"; ls /boot/config/tls/' | tail -2
+api_call DELETE /api/v1/system/tls | python3 -c "
+import sys,json; t=sys.stdin.read(); c=json.loads(t.split(' ',2)[2])['certificate']; print('   back:', 'custom' if c['custom'] else 'self-signed', 'same as before' if c['fingerprint']=='$SELF' else 'DIFFERENT')"
+P2=$(pid)
+echo "  freeraidd pid $P2 ($( [ "$P0" = "$P2" ] && echo 'no restart' || echo 'RESTARTED' ))"
+
 echo "===== 4. shutdown, then power on again"
 api_call POST /api/v1/system/shutdown | cut -c1-80
 for i in $(seq 1 40); do

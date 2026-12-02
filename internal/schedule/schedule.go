@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -54,4 +55,53 @@ func mustNext(spec string) time.Time {
 		return time.Time{}
 	}
 	return s.Next(time.Now())
+}
+
+// Scheduler runs a set of entries that can be replaced while running —
+// settings changes apply without restarting the daemon.
+type Scheduler struct {
+	mu sync.Mutex
+	c  *cron.Cron
+}
+
+// NewScheduler stops its entries when ctx ends.
+func NewScheduler(ctx context.Context) *Scheduler {
+	s := &Scheduler{}
+	go func() {
+		<-ctx.Done()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.c != nil {
+			<-s.c.Stop().Done()
+		}
+	}()
+	return s
+}
+
+// Set replaces all entries (in time.Local as it is now). Invalid specs
+// leave the running set unchanged.
+func (s *Scheduler) Set(entries []Entry) error {
+	c := cron.New(cron.WithLocation(time.Local))
+	for _, e := range entries {
+		if e.Spec == Off || e.Spec == "" {
+			slog.Info("schedule disabled", "task", e.Name)
+			continue
+		}
+		e := e
+		if _, err := c.AddFunc(e.Spec, func() {
+			slog.Info("scheduled task starting", "task", e.Name)
+			e.Run()
+		}); err != nil {
+			return fmt.Errorf("schedule %s %q: %w", e.Name, e.Spec, err)
+		}
+		slog.Info("scheduled", "task", e.Name, "spec", e.Spec, "next", mustNext(e.Spec).Format(time.RFC3339))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.c != nil {
+		s.c.Stop() // a running task finishes on its own
+	}
+	s.c = c
+	c.Start()
+	return nil
 }

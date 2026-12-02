@@ -37,9 +37,12 @@ type Store struct {
 	Dir string // e.g. /boot/config/tls
 	Now func() time.Time
 
-	mu   sync.Mutex
-	cert *tls.Certificate
-	leaf *x509.Certificate
+	mu     sync.Mutex
+	cert   *tls.Certificate
+	leaf   *x509.Certificate
+	custom bool // the user's own certificate is in use
+	host   string
+	ips    []net.IP
 }
 
 // Info describes the certificate for the UI.
@@ -48,10 +51,97 @@ type Info struct {
 	Names       []string  `json:"names"`
 	IPs         []string  `json:"ips"`
 	NotAfter    time.Time `json:"notAfter"`
+	// Custom: the user's own certificate (not renewed automatically).
+	Custom   bool     `json:"custom"`
+	Issuer   string   `json:"issuer"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
-func (s *Store) certPath() string { return filepath.Join(s.Dir, "cert.pem") }
-func (s *Store) keyPath() string  { return filepath.Join(s.Dir, "key.pem") }
+func (s *Store) certPath() string       { return filepath.Join(s.Dir, "cert.pem") }
+func (s *Store) keyPath() string        { return filepath.Join(s.Dir, "key.pem") }
+func (s *Store) customCertPath() string { return filepath.Join(s.Dir, "custom-cert.pem") }
+func (s *Store) customKeyPath() string  { return filepath.Join(s.Dir, "custom-key.pem") }
+
+// loadCustom uses the user's certificate when there is one that loads.
+func (s *Store) loadCustom() bool {
+	c, err := tls.LoadX509KeyPair(s.customCertPath(), s.customKeyPath())
+	if err != nil {
+		return false
+	}
+	leaf, err := x509.ParseCertificate(c.Certificate[0])
+	if err != nil {
+		return false
+	}
+	s.set(&c, leaf)
+	s.mu.Lock()
+	s.custom = true
+	s.mu.Unlock()
+	return true
+}
+
+// Install replaces the certificate with the user's own (PEM: certificate,
+// optionally followed by its chain, and the matching private key). It is
+// served at once and kept on the boot USB; it is not renewed.
+func (s *Store) Install(certPEM, keyPEM []byte) error {
+	c, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return fmt.Errorf("인증서와 개인 키가 맞지 않거나 PEM 형식이 아닙니다: %v", err)
+	}
+	leaf, err := x509.ParseCertificate(c.Certificate[0])
+	if err != nil {
+		return fmt.Errorf("인증서를 읽을 수 없습니다: %v", err)
+	}
+	if s.Now == nil {
+		s.Now = time.Now
+	}
+	if now := s.Now(); now.After(leaf.NotAfter) || now.Before(leaf.NotBefore) {
+		return fmt.Errorf("인증서 유효 기간이 아닙니다 (%s ~ %s)", leaf.NotBefore.Format("2006-01-02"), leaf.NotAfter.Format("2006-01-02"))
+	}
+	if len(leaf.ExtKeyUsage) > 0 && !slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageServerAuth) {
+		return fmt.Errorf("웹 서버용(serverAuth) 인증서가 아닙니다")
+	}
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return err
+	}
+	if err := writeFile(s.customKeyPath(), keyPEM, 0o600); err != nil {
+		return err
+	}
+	if err := writeFile(s.customCertPath(), certPEM, 0o644); err != nil {
+		return err
+	}
+	s.set(&c, leaf)
+	s.mu.Lock()
+	s.custom = true
+	s.mu.Unlock()
+	return nil
+}
+
+// RemoveCustom goes back to the self-signed certificate.
+func (s *Store) RemoveCustom() error {
+	_ = os.Remove(s.customCertPath())
+	_ = os.Remove(s.customKeyPath())
+	s.mu.Lock()
+	s.custom = false
+	host, ips := s.host, s.ips
+	s.mu.Unlock()
+	_, err := s.Ensure(host, ips)
+	return err
+}
+
+// Regenerate makes a new self-signed certificate (refused while the
+// user's own certificate is in use).
+func (s *Store) Regenerate() error {
+	s.mu.Lock()
+	custom, host, ips := s.custom, s.host, s.ips
+	s.mu.Unlock()
+	if custom {
+		return fmt.Errorf("내 인증서를 쓰는 중입니다 — 먼저 자체 서명으로 돌아가세요")
+	}
+	_ = os.Remove(s.certPath())
+	_ = os.Remove(s.keyPath())
+	_, err := s.Ensure(host, ips)
+	return err
+}
 
 // Ensure loads the certificate, replacing it when it is missing, does not
 // cover hostname or ips, or expires soon. It reports whether it made a new one.
@@ -59,6 +149,15 @@ func (s *Store) Ensure(hostname string, ips []net.IP) (bool, error) {
 	if s.Now == nil {
 		s.Now = time.Now
 	}
+	s.mu.Lock()
+	s.host, s.ips = hostname, slices.Clone(ips)
+	s.mu.Unlock()
+	if s.loadCustom() {
+		return false, nil // the user's certificate is used as it is
+	}
+	s.mu.Lock()
+	s.custom = false
+	s.mu.Unlock()
 	names := wantNames(hostname)
 	if c, err := tls.LoadX509KeyPair(s.certPath(), s.keyPath()); err == nil {
 		leaf, perr := x509.ParseCertificate(c.Certificate[0])
@@ -122,9 +221,28 @@ func (s *Store) Info() Info {
 	for i := 0; i < len(h); i += 2 {
 		parts = append(parts, h[i:i+2])
 	}
-	in := Info{Fingerprint: strings.Join(parts, ":"), Names: slices.Clone(s.leaf.DNSNames), NotAfter: s.leaf.NotAfter}
+	in := Info{Fingerprint: strings.Join(parts, ":"), Names: slices.Clone(s.leaf.DNSNames), NotAfter: s.leaf.NotAfter,
+		Custom: s.custom, Issuer: s.leaf.Issuer.CommonName}
+	if in.Issuer == "" && len(s.leaf.Issuer.Organization) > 0 {
+		in.Issuer = s.leaf.Issuer.Organization[0]
+	}
 	for _, ip := range s.leaf.IPAddresses {
 		in.IPs = append(in.IPs, ip.String())
+	}
+	if s.custom {
+		now := time.Now()
+		if s.Now != nil {
+			now = s.Now()
+		}
+		switch {
+		case now.After(s.leaf.NotAfter):
+			in.Warnings = append(in.Warnings, "인증서가 만료됐습니다 — 새 인증서를 올리세요")
+		case now.Add(renewBefore).After(s.leaf.NotAfter):
+			in.Warnings = append(in.Warnings, "인증서가 30일 안에 만료됩니다 — 새 인증서를 올리세요 (자동으로 갱신되지 않음)")
+		}
+		if s.host != "" && s.leaf.VerifyHostname(s.host) != nil && s.leaf.VerifyHostname(s.host+".local") != nil {
+			in.Warnings = append(in.Warnings, fmt.Sprintf("인증서에 이 NAS 이름(%s)이 없습니다 — 인증서에 있는 이름(도메인)으로 접속해야 경고가 없습니다", s.host))
+		}
 	}
 	return in
 }

@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/storage/arrayconf"
@@ -73,6 +75,10 @@ type Backend struct {
 	// array is up, stopped before it is unmounted.
 	AfterStart func(ctx context.Context)
 	BeforeStop func(ctx context.Context) error
+	// OnSettings runs after the settings page changed the behaviour
+	// (the daemon reschedules sync/scrub).
+	OnSettings func()
+	setxattr   func(path, name, value string) error
 }
 
 type mountInfo struct {
@@ -97,6 +103,7 @@ func New(s config.SnapRAIDConfig) *Backend {
 		discTTL:   30 * time.Second,
 		statusTTL: 24 * time.Hour,
 		rebuild:   slices.Clone(s.Rebuild),
+		setxattr:  func(p, n, v string) error { return unix.Setxattr(p, n, []byte(v), 0) },
 	}
 }
 

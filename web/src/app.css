@@ -82,3 +82,26 @@ svg.lucide-icon {
 		animation: none !important;
 	}
 }
+
+/* Form controls never grow wider than their container (a <select> is as
+   wide as its longest option otherwise, and pushed cards' content out). */
+input:not([type='checkbox']):not([type='radio']),
+select,
+textarea {
+	max-width: 100%;
+	min-width: 0;
+}
+
+select {
+	text-overflow: ellipsis;
+}
+
+/* Card content shrinks with the card instead of overflowing it. */
+.card,
+.card__body {
+	min-width: 0;
+}
+
+.card__body {
+	overflow-wrap: anywhere;
+}

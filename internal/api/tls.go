@@ -1,6 +1,9 @@
 package api
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -39,4 +42,43 @@ func (s *Server) routeTLS() {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "certificate": s.tls.Info()})
 	})
+	// The user's own certificate (PEM certificate [+ chain] and key). The
+	// key is written to the boot USB and never sent back.
+	s.mux.HandleFunc("PUT /api/v1/system/tls", s.withTLS(func(w http.ResponseWriter, r *http.Request) error {
+		var body struct {
+			Cert string `json:"cert"`
+			Key  string `json:"key"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&body); err != nil {
+			return errBadRequest
+		}
+		return s.tls.Install([]byte(body.Cert), []byte(body.Key))
+	}))
+	s.mux.HandleFunc("DELETE /api/v1/system/tls", s.withTLS(func(http.ResponseWriter, *http.Request) error {
+		return s.tls.RemoveCustom()
+	}))
+	s.mux.HandleFunc("POST /api/v1/system/tls/regenerate", s.withTLS(func(http.ResponseWriter, *http.Request) error {
+		return s.tls.Regenerate()
+	}))
+}
+
+var errBadRequest = errors.New("invalid JSON body")
+
+// withTLS runs a certificate change and answers with the new certificate.
+func (s *Server) withTLS(h func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.tls == nil {
+			writeError(w, http.StatusNotImplemented, "HTTPS is not enabled")
+			return
+		}
+		if err := h(w, r); err != nil {
+			code := http.StatusConflict
+			if errors.Is(err, errBadRequest) {
+				code = http.StatusBadRequest
+			}
+			writeError(w, code, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "certificate": s.tls.Info()})
+	}
 }

@@ -1,8 +1,6 @@
 package apps
 
 import (
-	"time"
-
 	"github.com/freeraid/freeraid/internal/config"
 )
 
@@ -18,13 +16,13 @@ func (m *Manager) Settings() Settings {
 }
 
 // SetConfig records the apps section the daemon started with.
-func (m *Manager) SetConfig(c config.AppsConfig, configPath string, restart func()) {
-	m.cfg, m.configPath, m.restart = c, configPath, restart
+func (m *Manager) SetConfig(c config.AppsConfig, configPath string) {
+	m.cfg, m.configPath = c, configPath
 	m.BackupKeep = c.Keep()
 }
 
-// SaveSettings writes the apps section to the boot USB and restarts the
-// daemon (the schedule is set up at start). Defaults are stored as unset.
+// SaveSettings writes the apps section to the boot USB and reschedules
+// the backup (no restart). Defaults are stored as unset.
 func (m *Manager) SaveSettings(s Settings) error {
 	if err := m.checkWritable(); err != nil {
 		return err
@@ -51,11 +49,9 @@ func (m *Manager) SaveSettings(s Settings) error {
 		return err
 	}
 	m.cfg = c
-	if m.restart != nil {
-		go func() {
-			time.Sleep(time.Second)
-			m.restart()
-		}()
+	m.BackupKeep = c.Keep()
+	if m.OnSettings != nil {
+		m.OnSettings() // reschedule the backup
 	}
 	return nil
 }

@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/storage"
@@ -74,7 +77,65 @@ func (b *Backend) SaveSettings(s storage.Settings) error {
 	if err := sc.Validate(); err != nil {
 		return &storage.RefusedError{Reason: err.Error()}
 	}
-	return b.layoutOpt.Commit(sc, func(storage.Progress) {})
+	if err := b.layoutOpt.Save(sc, func(storage.Progress) {}); err != nil {
+		return err
+	}
+	// Apply without restarting: everything here is read from b.cfg when
+	// used, except the pool options (mergerfs runtime settings) and the
+	// spin down timer (hdparm now).
+	b.mu.Lock()
+	old := b.cfg
+	b.raw, b.cfg = sc, sc.WithDefaults()
+	newCfg := b.cfg
+	b.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if old.Pool.CreatePolicy != newCfg.Pool.CreatePolicy || old.Pool.MinFree != newCfg.Pool.MinFree {
+		b.layout.Pool = newCfg.WithDefaults().Pool
+		b.applyPoolLive(ctx)
+	}
+	if old.Spindown() != newCfg.Spindown() {
+		if found, err := b.lister.List(ctx); err == nil {
+			b.applySpindown(ctx, found)
+		}
+	}
+	if b.OnSettings != nil {
+		b.OnSettings() // schedules
+	}
+	return nil
+}
+
+// applyPoolLive changes the running pool's create policy and minimum free
+// space through mergerfs's runtime settings (xattrs on <pool>/.mergerfs)
+// and rewrites its unit to match, so a later start does not see a changed
+// unit and remount the pool.
+func (b *Backend) applyPoolLive(ctx context.Context) {
+	mounts, _ := b.mounts()
+	var present []Disk
+	for _, d := range b.layout.Data {
+		if _, up := mounts[d.Dir]; up {
+			present = append(present, d)
+		}
+	}
+	f := b.layout.PoolUnit(present)
+	p := filepath.Join(b.unitDir, strings.TrimPrefix(f.Path, UnitDir))
+	if err := writeFileAtomic(p, []byte(f.Content)); err != nil {
+		slog.Warn("pool unit", "err", err)
+		return
+	}
+	_ = b.systemctl(ctx, "daemon-reload")
+	if _, up := mounts[b.layout.Pool.Mount]; !up {
+		return // applied at the next start
+	}
+	ctl := filepath.Join(b.root+b.layout.Pool.Mount, ".mergerfs")
+	for k, v := range map[string]string{
+		"user.mergerfs.category.create": b.layout.Pool.CreatePolicy,
+		"user.mergerfs.minfreespace":    b.layout.Pool.MinFree,
+	} {
+		if err := b.setxattr(ctl, k, v); err != nil {
+			slog.Warn("pool setting not applied now (next array start)", "key", k, "err", err)
+		}
+	}
 }
 
 // hdparmStandby converts minutes to hdparm -S's encoding: 1–240 are units

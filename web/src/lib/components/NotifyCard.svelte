@@ -90,7 +90,7 @@
 </script>
 
 {#if !unavailable && settings}
-	<Card title="Notifications">
+	<Card title="알림">
 		<div class="body">
 			<p class="caption muted">디스크가 없어지거나 동기화가 실패하면 알려줍니다. 휴대폰으로 받으려면 텔레그램이 가장 간단합니다.</p>
 			<label class="row">

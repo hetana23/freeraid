@@ -363,7 +363,7 @@ export interface SystemSettingsStatus extends SystemSettings {
 
 export interface TLSInfo {
 	enabled: boolean;
-	certificate?: { fingerprint: string; names: string[]; ips: string[]; notAfter: string };
+	certificate?: { fingerprint: string; names: string[]; ips: string[]; notAfter: string; custom?: boolean; issuer?: string; warnings?: string[] };
 }
 
 export type NotifyType = 'email' | 'telegram' | 'discord';
@@ -423,6 +423,9 @@ export const api = {
 	systemSettings: () => get<SystemSettingsStatus>('/system/settings'),
 	setSystemSettings: (s: SystemSettings) => post<SystemSettingsStatus>('/system/settings', s, 'PUT'),
 	tls: () => get<TLSInfo>('/system/tls'),
+	installTLS: (cert: string, key: string) => post<TLSInfo>('/system/tls', { cert, key }, 'PUT'),
+	removeCustomTLS: () => post<TLSInfo>('/system/tls', undefined, 'DELETE'),
+	regenerateTLS: () => post<TLSInfo>('/system/tls/regenerate'),
 	ssh: () => get<SSHStatus>('/system/ssh'),
 	setSSH: (enabled: boolean, passwordLogin: boolean, authorizedKeys: string) =>
 		post<SSHStatus>('/system/ssh', { enabled, passwordLogin, authorizedKeys }, 'PUT'),
@@ -472,7 +475,7 @@ export const api = {
 	appSettings: () => get<AppSettings>('/apps/settings'),
 	setAppSettings: (v: AppSettings) => post('/apps/settings', v, 'PUT'),
 	storageSettings: () => get<StorageSettings>('/storage/settings'),
-	setStorageSettings: (v: StorageSettings) => post('/storage/settings', v, 'PUT'),
+	setStorageSettings: (v: StorageSettings) => post<StorageSettings>('/storage/settings', v, 'PUT'),
 	shutdown: () => post('/system/shutdown'),
 	startApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/start`),
 	stopApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/stop`)

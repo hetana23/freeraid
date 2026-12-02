@@ -466,8 +466,9 @@ func TestSettingsSave(t *testing.T) {
 	if err := config.Save(cfgPath, config.Default()); err != nil {
 		t.Fatal(err)
 	}
-	restarted := make(chan bool, 1)
-	e.m.SetConfig(config.AppsConfig{}, cfgPath, func() { restarted <- true })
+	rescheduled := 0
+	e.m.SetConfig(config.AppsConfig{}, cfgPath)
+	e.m.OnSettings = func() { rescheduled++ }
 	if s := e.m.Settings(); s.Backup != "0 4 * * 1" || s.Keep != 4 {
 		t.Fatalf("defaults %+v", s)
 	}
@@ -478,7 +479,9 @@ func TestSettingsSave(t *testing.T) {
 	if c.Apps.Backup != "off" || c.Apps.BackupKeep != 0 {
 		t.Errorf("saved %+v", c.Apps)
 	}
-	<-restarted
+	if rescheduled != 1 {
+		t.Errorf("rescheduled %d", rescheduled)
+	}
 	var r *RefusedError
 	if err := e.m.SaveSettings(Settings{Backup: "weekly", Keep: 4}); !errors.As(err, &r) {
 		t.Errorf("bad cron: %v", err)

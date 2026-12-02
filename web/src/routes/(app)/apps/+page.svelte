@@ -200,7 +200,7 @@
 {/if}
 
 <div class="grid">
-	<Card title="Apps">
+	<Card title="앱 목록">
 		{#if real && (apps.data ?? []).length > 0}
 			<div class="toolbar">
 				<Button disabled={checkingUpdates} onclick={checkUpdates}>{checkingUpdates ? '확인 중…' : '업데이트 확인'}</Button>
@@ -271,7 +271,7 @@
 	</Card>
 
 	{#if real}
-		<Card title={editing ? `Edit app: ${editing}` : 'New app'}>
+		<Card title={editing ? `앱 편집: ${editing}` : '새 앱'}>
 			{#if !editing}
 				<div class="tabs" role="tablist">
 					<button type="button" role="tab" aria-selected={tab === 'catalog'} class:on={tab === 'catalog'} onclick={() => (tab = 'catalog')}>카탈로그</button>

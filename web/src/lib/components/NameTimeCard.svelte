@@ -38,7 +38,7 @@
 		const zoneChanged = timezone !== st?.timezone;
 		try {
 			load(await api.setSystemSettings({ hostname, timezone, ntpServers: ntp.split(/[\s,]+/).filter(Boolean) }));
-			notice = zoneChanged ? '저장했습니다. 예약 작업에 새 시간대를 적용하려고 잠시 다시 시작합니다.' : '저장했습니다.';
+			notice = zoneChanged ? '저장했습니다. 예약 작업도 새 시간대를 따릅니다.' : '저장했습니다.';
 		} catch (err) {
 			error = err instanceof Error ? err.message : String(err);
 		}
@@ -48,7 +48,7 @@
 </script>
 
 {#if !unavailable}
-	<Card title="Name & time">
+	<Card title="이름과 시간">
 		<form class="form" onsubmit={save}>
 			<label>
 				<span class="caption muted">NAS 이름 (네트워크·탐색기에 보이는 이름)</span>

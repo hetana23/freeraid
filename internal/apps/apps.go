@@ -115,7 +115,8 @@ type Manager struct {
 
 	cfg        config.AppsConfig
 	configPath string
-	restart    func()
+	// OnSettings runs after the app settings changed (reschedule).
+	OnSettings func()
 
 	usageC    usageCache
 	updates   map[string]bool // app -> newer image in the registry

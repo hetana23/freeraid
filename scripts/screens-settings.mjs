@@ -29,6 +29,7 @@ const shots = [
 	['01-general', 'general'],
 	['02-network', 'network'],
 	['03-security', 'security'],
+	['03b-security-upload', 'security', `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('내 인증서 올리기'))?.click()`],
 	['04-terminal', 'terminal'],
 	['05-storage', 'storage'],
 	['06-storage-advanced', 'storage', `[...document.querySelectorAll('button.link')].find(b=>b.textContent.includes('새 파일 위치'))?.click()`],

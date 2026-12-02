@@ -36,7 +36,7 @@
 	}
 </script>
 
-<Card title="Power">
+<Card title="전원">
 	<div class="form">
 		<div class="row">
 			<Button disabled={!writable || !!running} onclick={() => ask('reboot')}>다시 시작…</Button>

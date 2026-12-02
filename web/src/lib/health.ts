@@ -18,7 +18,7 @@ export function health(
 	configSource?: SystemInfo['configSource'],
 	configWarnings: string[] = []
 ): Health {
-	if (!array || !disks) return { status: 'unknown', label: 'Unknown', issues: [] };
+	if (!array || !disks) return { status: 'unknown', label: '알 수 없음', issues: [] };
 
 	const danger: string[] = [];
 	const warn: string[] = [];
@@ -57,10 +57,10 @@ export function health(
 			warn.push(`${d.name} 공간 부족`);
 	}
 
-	if (danger.length) return { status: 'danger', label: 'Error', issues: [...danger, ...warn] };
-	if (warn.length) return { status: 'warn', label: 'Warning', issues: warn };
+	if (danger.length) return { status: 'danger', label: '오류', issues: [...danger, ...warn] };
+	if (warn.length) return { status: 'warn', label: '경고', issues: warn };
 	// No array yet (e.g. the read-only "host" backend): nothing is wrong, but
 	// nothing is protected either, so don't claim "Healthy".
 	if (!configured) return { status: 'unknown', label: 'Not configured', issues: ['어레이가 구성되지 않았습니다'] };
-	return { status: 'ok', label: 'Healthy', issues: [] };
+	return { status: 'ok', label: '정상', issues: [] };
 }

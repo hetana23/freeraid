@@ -9,7 +9,7 @@
 	let ifs = $derived((net.data ?? []).filter((i) => i.name !== 'lo'));
 </script>
 
-<Card title="Network interfaces">
+<Card title="네트워크 인터페이스">
 	{#each ifs as i (i.name)}
 		<div class="iface">
 			<div class="row">

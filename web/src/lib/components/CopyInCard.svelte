@@ -60,7 +60,7 @@
 
 <PlanDialog bind:op={planOp} {params} onapplied={(_j: Job) => (applied = true)} />
 
-<Card title="Import files">
+<Card title="파일 가져오기">
 	<p class="caption muted intro">
 		Windows·외장 디스크·다른 PC의 디스크에 있는 파일을 풀로 복사합니다. 원본 디스크는 읽기만 하고 바꾸지 않습니다. 복사한 뒤 원본을 확인하고, 원하면 그 디스크를 어레이에 추가하세요.
 	</p>

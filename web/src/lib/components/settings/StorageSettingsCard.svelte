@@ -41,12 +41,12 @@
 		[180, '3시간 뒤'],
 		[330, '5시간 30분 뒤']
 	] as const;
-	const policies: [string, string][] = [
-		['mspmfs', '한 디스크에 모으기 (권장) — 같은 폴더는 같은 디스크, 다른 디스크는 쉬게 둠'],
-		['epmfs', '폴더가 있는 디스크에만 — 그 디스크가 차면 실패'],
-		['mfs', '항상 가장 빈 디스크에 — 디스크가 골고루 깨어남'],
-		['lfs', '가장 덜 빈 디스크부터 채우기'],
-		['pfrd', '빈 공간 비율로 무작위']
+	const policies: [string, string, string][] = [
+		['mspmfs', '한 디스크에 모으기 (권장)', '같은 폴더는 같은 디스크에 두고, 다른 디스크는 쉬게 둡니다. 그 디스크가 차면 다른 디스크로 넘어갑니다.'],
+		['epmfs', '폴더가 있는 디스크에만', '폴더가 있는 디스크에만 씁니다. 그 디스크가 차면 저장에 실패합니다.'],
+		['mfs', '가장 빈 디스크에', '항상 가장 빈 디스크에 씁니다. 디스크가 골고루 깨어납니다.'],
+		['lfs', '덜 빈 디스크부터 채우기', '가장 덜 빈 디스크부터 채웁니다.'],
+		['pfrd', '빈 공간 비율로 무작위', '빈 공간이 많은 디스크일수록 자주 고릅니다.']
 	];
 	let hdds = $derived((disks.data ?? []).filter((d) => d.role !== 'unassigned' && d.role !== 'cache' && d.rotational));
 	let noCache = $derived(!!array.data && !array.data.cache);
@@ -56,9 +56,8 @@
 		error = notice = '';
 		busy = true;
 		try {
-			await api.setStorageSettings(st);
-			saved = JSON.stringify(st);
-			notice = '저장했습니다. freeraidd 가 몇 초 동안 다시 시작합니다 (어레이·공유는 그대로).';
+			load(await api.setStorageSettings(st));
+			notice = '저장했습니다. 바로 적용됩니다.';
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		} finally {
@@ -69,7 +68,7 @@
 
 {#if !unavailable && st}
 	<div class="cards">
-		<Card title="Parity sync">
+		<Card title="패리티 동기화">
 			<div class="form">
 				<ScheduleInput label="동기화 일정" bind:value={st.sync} disabled={!writable} />
 				<p class="caption muted">바뀐 파일을 패리티에 반영합니다. 매일을 권장합니다 — 동기화 전에 바뀐 파일은 디스크가 고장 나면 복구되지 않습니다.</p>
@@ -84,7 +83,7 @@
 			</div>
 		</Card>
 
-		<Card title="Parity check">
+		<Card title="패리티 검사">
 			<div class="form">
 				<ScheduleInput label="검사 일정" bind:value={st.scrub} disabled={!writable} />
 				<div class="row caption">
@@ -95,7 +94,7 @@
 			</div>
 		</Card>
 
-		<Card title="Disk spin down">
+		<Card title="디스크 대기">
 			<div class="form">
 				<label class="row">
 					<span>사용하지 않으면</span>
@@ -117,7 +116,7 @@
 			</div>
 		</Card>
 
-		<Card title="Advanced">
+		<Card title="고급">
 			{#if !showAdvanced}
 				<button type="button" class="link caption" onclick={() => (showAdvanced = true)}>새 파일 위치·최소 여유 공간·새 디스크 파일 시스템·자동 시작 보기</button>
 			{:else}
@@ -128,6 +127,7 @@
 							{#if !policies.some(([p]) => p === st?.createPolicy)}<option value={st.createPolicy}>{st.createPolicy}</option>{/if}
 							{#each policies as [p, text] (p)}<option value={p}>{text}</option>{/each}
 						</select>
+						<span class="caption muted">{policies.find(([p]) => p === st?.createPolicy)?.[2] ?? ''}</span>
 					</label>
 					<label>
 						<span class="caption muted">디스크마다 남길 최소 여유 공간 (예: 4G, 500M)</span>
@@ -151,7 +151,7 @@
 		{#if notice}<p class="caption ok" role="status">{notice}</p>{/if}
 		<span class="caption muted">{dirty ? '저장하지 않은 변경이 있습니다' : ''}</span>
 		<Button onclick={() => st && load(JSON.parse(saved))} disabled={!dirty || busy}>되돌리기</Button>
-		<Button variant="primary" onclick={save} disabled={!writable || !dirty || busy}>저장 (재시작)</Button>
+		<Button variant="primary" onclick={save} disabled={!writable || !dirty || busy}>저장</Button>
 	</div>
 {:else if unavailable}
 	<p class="muted">저장소 설정은 어레이가 있을 때 바꿀 수 있습니다.</p>
@@ -167,11 +167,13 @@
 
 	.form {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--sp-3);
 	}
 
 	.form label:not(.check):not(.row) {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--sp-1);
 	}
 

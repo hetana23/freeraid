@@ -26,8 +26,8 @@ func (s *Server) routeStorageSettings() {
 		case err != nil:
 			writeError(w, http.StatusInternalServerError, err.Error())
 		default:
-			// The daemon restarts into the new settings in a moment.
-			writeJSON(w, http.StatusAccepted, map[string]string{"status": "restarting"})
+			// Applied at once (schedules, pool, spin down); no restart.
+			writeJSON(w, http.StatusOK, st.Settings())
 		}
 	}))
 }

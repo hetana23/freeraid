@@ -73,12 +73,12 @@
 	let snap = $derived(array.data?.snapshot ?? null);
 	// Badge for snapshot parity: never synced and stale/unprotected are different stories.
 	let parityBadge = $derived.by((): { status: 'ok' | 'warn' | 'danger'; label: string } => {
-		if (parityHealthy) return { status: 'ok', label: 'Healthy' };
+		if (parityHealthy) return { status: 'ok', label: '정상' };
 		if (array.data?.parityMode === 'none') return { status: 'warn', label: 'Unprotected' };
-		if (array.data?.stoppedByUser) return { status: 'warn', label: 'Stopped' };
-		if (snap && (snap.errors > 0 || array.data?.state === 'stopped')) return { status: 'danger', label: 'Error' };
+		if (array.data?.stoppedByUser) return { status: 'warn', label: '정지' };
+		if (snap && (snap.errors > 0 || array.data?.state === 'stopped')) return { status: 'danger', label: '오류' };
 		if (snap && !snap.lastSync) return { status: 'warn', label: 'Not synced' };
-		return array.data?.parityMode === 'snapshot' ? { status: 'warn', label: 'Warning' } : { status: 'danger', label: 'Error' };
+		return array.data?.parityMode === 'snapshot' ? { status: 'warn', label: '경고' } : { status: 'danger', label: '오류' };
 	});
 
 	let configured = $derived((array.data?.dataDisks ?? 0) > 0);
@@ -99,19 +99,19 @@
 		}
 	}
 
-	const vmLabel = { running: 'Running', paused: 'Paused', stopped: 'Stopped' } as const;
+	const vmLabel = { running: '실행 중', paused: '일시 정지', stopped: '정지' } as const;
 </script>
 
 {#if array.error}
 	<p class="banner" role="alert">
-		<StatusBadge status="danger" label="Error" /> freeraidd에 연결할 수 없습니다 ({array.error})
+		<StatusBadge status="danger" label="오류" /> freeraidd에 연결할 수 없습니다 ({array.error})
 	</p>
 {/if}
 
 <PlanDialog bind:op={planOp} onapplied={afterPlan} />
 
 <div class="grid">
-	<Card title="System" storageKey="system">
+	<Card title="시스템" storageKey="system">
 		{#if system.data}
 			<div class="stack">
 				<UsageBar label="CPU" value={system.data.cpuPercent} />
@@ -132,13 +132,13 @@
 		{/if}
 	</Card>
 
-	<Card title="Array" storageKey="array">
+	<Card title="어레이" storageKey="array">
 		{#snippet actions()}
 			{#if array.data && configured}
 				<span class="caption muted">패리티</span>
 				<StatusBadge status={parityBadge.status} label={parityBadge.label} />
 			{:else if array.data}
-				<StatusBadge status="unknown" label="Not configured" />
+				<StatusBadge status="unknown" label="구성 안 됨" />
 			{/if}
 		{/snippet}
 		{#if array.data && !configured}
@@ -273,7 +273,7 @@
 						<span class="name">{app.name}</span>
 						<span class="caption muted">{running ? bytes(app.memBytes) : app.image}</span>
 					</span>
-					<StatusBadge status={statusOf(app.state)} label={running ? 'Running' : 'Stopped'} />
+					<StatusBadge status={statusOf(app.state)} label={running ? '실행 중' : '정지'} />
 					<button
 						type="button"
 						class="icon-btn"
@@ -288,7 +288,7 @@
 		</ul>
 	</Card>
 
-	<Card title="VMs" storageKey="vms">
+	<Card title="가상 머신" storageKey="vms">
 		<ul class="list">
 			{#each vms.data ?? [] as vm (vm.name)}
 				<li>
@@ -304,7 +304,7 @@
 		</ul>
 	</Card>
 
-	<Card title="Network" storageKey="network">
+	<Card title="네트워크" storageKey="network">
 		{#each network.data ?? [] as nic (nic.name)}
 			<div class="nic">
 				<div class="nic__head">
@@ -326,7 +326,7 @@
 		{/each}
 	</Card>
 
-	<Card title="Notifications" storageKey="notifications">
+	<Card title="알림" storageKey="notifications">
 		<ul class="list">
 			{#each notifications.data ?? [] as n (n.id)}
 				<li class="notice">

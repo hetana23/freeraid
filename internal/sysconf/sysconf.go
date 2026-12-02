@@ -52,8 +52,8 @@ type Manager struct {
 	Now        func() time.Time
 	// OnHostname runs after the host name changed (certificate, services).
 	OnHostname func(ctx context.Context, name string)
-	// Restart asks the daemon to restart (schedules follow the time zone).
-	Restart func()
+	// OnTimezone runs after the time zone changed (schedules follow it).
+	OnTimezone func()
 
 	mu  sync.Mutex
 	cur Settings
@@ -227,8 +227,8 @@ func (m *Manager) Set(ctx context.Context, s Settings) error {
 		if err := m.applyTimezone(s.Timezone); err != nil {
 			return err
 		}
-		if m.Restart != nil {
-			m.Restart() // cron schedules were created in the old zone
+		if m.OnTimezone != nil {
+			m.OnTimezone() // cron schedules were created in the old zone
 		}
 	}
 	return nil

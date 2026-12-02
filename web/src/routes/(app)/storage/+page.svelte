@@ -56,7 +56,7 @@
 	<div class="import"><CacheCard disks={disks.data} cache={array.data?.cache ?? null} writable={!!system.data?.writable} /></div>
 {/if}
 
-<Card title="All disks">
+<Card title="전체 디스크">
 	<DataTable
 		caption="전체 디스크"
 		columns={[
@@ -97,11 +97,11 @@
 			<td class="mono">{d.serial}</td>
 			<td>
 				{#if !d.smartKnown}
-					<StatusBadge status="unknown" label="Unknown" />
+					<StatusBadge status="unknown" label="알 수 없음" />
 				{:else if d.smartOk}
-					<StatusBadge status="ok" label="Healthy" />
+					<StatusBadge status="ok" label="정상" />
 				{:else}
-					<span title={(d.warnings ?? []).join('\n')}><StatusBadge status="warn" label="Warning" /></span>
+					<span title={(d.warnings ?? []).join('\n')}><StatusBadge status="warn" label="경고" /></span>
 				{/if}
 			</td>
 			<td class="num">

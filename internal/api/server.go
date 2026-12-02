@@ -336,6 +336,10 @@ func (s *Server) startScrub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	opts := s.scrub
+	if st, ok := s.store.(storage.SettingsStore); ok { // the settings page changes these live
+		set := st.Settings()
+		opts = storage.ScrubOptions{Percent: set.ScrubPercent, OlderThanDays: set.ScrubOlderThanDays}
+	}
 	if r.ContentLength != 0 {
 		var body struct {
 			Percent       *int `json:"percent"`

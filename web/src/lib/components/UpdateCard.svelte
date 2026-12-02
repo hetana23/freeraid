@@ -59,7 +59,7 @@
 </script>
 
 {#if !unavailable && st}
-	<Card title="Update">
+	<Card title="OS 업데이트">
 		<div class="body caption">
 			<div class="row">
 				<span>지금 버전: <strong>{st.running.version || '알 수 없음'}</strong> (슬롯 {st.running.slot.toUpperCase()})</span>

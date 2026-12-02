@@ -17,6 +17,16 @@
 		s = { ...s, ...patch };
 		last = value = toCron(s);
 	}
+	// 24-hour selects instead of <input type="time">, whose AM/PM display
+	// follows the browser's language, not the page's.
+	const pad = (n: number) => String(n).padStart(2, '0');
+	const hours = Array.from({ length: 24 }, (_, i) => pad(i));
+	let hour = $derived(s.time.split(':')[0] ?? '03');
+	let minute = $derived(s.time.split(':')[1] ?? '00');
+	let minutes = $derived.by(() => {
+		const list = Array.from({ length: 12 }, (_, i) => pad(i * 5));
+		return list.includes(minute) ? list : [...list, minute].sort();
+	});
 	const modes: [ScheduleMode, string][] = [
 		['daily', '매일'],
 		['weekly', '매주'],
@@ -44,7 +54,12 @@
 					{#each Array.from({ length: 28 }, (_, i) => i + 1) as d (d)}<option value={d}>{d}일</option>{/each}
 				</select>
 			{/if}
-			<input type="time" aria-label="시각" value={s.time} {disabled} onchange={(e) => update({ time: e.currentTarget.value || '03:00' })} />
+			<select aria-label="시" value={hour} {disabled} onchange={(e) => update({ time: `${e.currentTarget.value}:${minute}` })}>
+				{#each hours as h (h)}<option value={h}>{h}시</option>{/each}
+			</select>
+			<select aria-label="분" value={minute} {disabled} onchange={(e) => update({ time: `${hour}:${e.currentTarget.value}` })}>
+				{#each minutes as m (m)}<option value={m}>{m}분</option>{/each}
+			</select>
 		</div>
 	{/if}
 </div>

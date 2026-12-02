@@ -46,7 +46,7 @@
 	}
 </script>
 
-<Card title="Admin account">
+<Card title="관리자 계정">
 	<form class="form" onsubmit={submit}>
 		<p class="caption muted">관리자 아이디: <strong>{username || '—'}</strong>. 비밀번호를 바꾸면 다른 기기의 로그인은 모두 끝나고, SSH 비밀번호도 같이 바뀝니다.</p>
 		<input type="password" bind:value={current} placeholder="현재 비밀번호" autocomplete="current-password" aria-label="현재 비밀번호" />

@@ -18,7 +18,18 @@ const statusWords: Record<string, Status> = {
 	stopped: 'danger',
 	error: 'danger',
 	failed: 'danger',
-	missing: 'danger'
+	missing: 'danger',
+	// Korean badge words (the UI is Korean)
+	정상: 'ok',
+	'실행 중': 'ok',
+	경고: 'warn',
+	'일시 정지': 'warn',
+	'동기화 중': 'warn',
+	'성능 저하': 'warn',
+	대기: 'unknown',
+	'알 수 없음': 'unknown',
+	정지: 'danger',
+	오류: 'danger'
 };
 
 // Badge word for a disk: problems first, then spin state, then SMART result.
@@ -28,10 +39,10 @@ export function diskWord(d: {
 	smartOk: boolean;
 	tempC: number | null;
 }): string {
-	if (d.state === 'failed' || d.state === 'missing') return 'Error';
-	if ((d.smartKnown && !d.smartOk) || (d.tempC ?? 0) >= TEMP_DANGER) return 'Warning';
-	if (d.state === 'standby') return 'Standby';
-	return d.smartKnown ? 'Healthy' : 'Unknown';
+	if (d.state === 'failed' || d.state === 'missing') return '오류';
+	if ((d.smartKnown && !d.smartOk) || (d.tempC ?? 0) >= TEMP_DANGER) return '경고';
+	if (d.state === 'standby') return '대기';
+	return d.smartKnown ? '정상' : '알 수 없음';
 }
 
 export function statusOf(word: string): Status {

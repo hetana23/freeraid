@@ -76,3 +76,37 @@ func TestSpindownOnlyHDDs(t *testing.T) {
 		t.Errorf("hdparm calls: %v", got)
 	}
 }
+
+func TestSettingsApplyLive(t *testing.T) {
+	e := newEnv(t)
+	addEnv(t, e)
+	e.mountAll()
+	var xattrs []string
+	e.b.setxattr = func(p, n, v string) error { xattrs = append(xattrs, n+"="+v); return nil }
+	called := 0
+	e.b.OnSettings = func() { called++ }
+	l := e.b.lister.(*fakeLister)
+	for i := range l.disks {
+		l.disks[i].Rotational = true
+	}
+	s := e.b.Settings()
+	s.CreatePolicy, s.MinFree, s.SpindownMinutes, s.MaxDeleted = "mfs", "10G", 10, 7
+	e.run.calls = nil
+	if err := e.b.SaveSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	if called != 1 || e.b.cfg.Safety.MaxDeletedBeforeSync != 7 {
+		t.Errorf("callback %d, in-memory cfg %+v", called, e.b.cfg.Safety)
+	}
+	all := strings.Join(xattrs, " ")
+	if !strings.Contains(all, "user.mergerfs.category.create=mfs") || !strings.Contains(all, "user.mergerfs.minfreespace=10G") {
+		t.Errorf("xattrs %v", xattrs)
+	}
+	unit, _ := os.ReadFile(e.b.unitDir + "/mnt-user.mount")
+	if !strings.Contains(string(unit), "category.create=mfs,minfreespace=10G") {
+		t.Errorf("pool unit not rewritten:\n%s", unit)
+	}
+	if !strings.Contains(strings.Join(e.run.calls, "\n"), "hdparm -S 120") {
+		t.Errorf("spin down not applied now: %v", e.run.calls)
+	}
+}
