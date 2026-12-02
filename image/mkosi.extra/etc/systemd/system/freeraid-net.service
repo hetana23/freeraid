@@ -1,0 +1,18 @@
+[Unit]
+Description=Network settings from the boot USB (static addresses)
+# RAM OS: /run is empty at boot; write the networkd files before networkd
+# reads them. Without the USB (or settings) the image's DHCP default stays.
+DefaultDependencies=no
+After=boot.mount local-fs.target
+Before=systemd-networkd.service network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/freeraid network render
+# Never block networking: a failure means DHCP.
+SuccessExitStatus=1
+
+[Install]
+WantedBy=systemd-networkd.service

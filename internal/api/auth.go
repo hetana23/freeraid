@@ -26,6 +26,11 @@ var publicAPI = map[string]bool{
 	"POST /api/v1/auth/logout": true,
 	// Password reset with the recovery key (throttled like login).
 	"POST /api/v1/auth/recover": true,
+	// A pending network change, by its one-time token (the new address has
+	// no session yet).
+	"GET /api/v1/system/network/pending":  true,
+	"POST /api/v1/system/network/confirm": true,
+	"POST /api/v1/system/network/cancel":  true,
 }
 
 func (s *Server) routeAuth() {

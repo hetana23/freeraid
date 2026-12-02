@@ -175,6 +175,39 @@ export interface App {
 	lastBackup?: string; // RFC 3339
 }
 
+// Network addressing (docs/ko/design-settings.md §5).
+export interface InterfaceConfig {
+	mac: string;
+	mode: 'dhcp' | 'static';
+	address: string; // 192.168.0.50/24
+	gateway: string;
+	dns: string[] | null;
+	mtu: number;
+}
+
+export interface NetLink {
+	name: string;
+	mac: string;
+	up: boolean;
+	speedMbps: number;
+	addrs: string[];
+	gateway: string;
+	config: InterfaceConfig;
+}
+
+export interface NetworkStatus {
+	links: NetLink[];
+	dns: string[];
+	pending?: string; // RFC 3339: a change waits for its confirmation until then
+	warnings?: string[]; // e.g. two ports in one subnet
+}
+
+export interface NetworkPending {
+	token: string;
+	deadline: string;
+	urls: string[];
+}
+
 export interface AppSettings {
 	backup: string; // cron or "off"
 	keep: number;
@@ -477,6 +510,11 @@ export const api = {
 	storageSettings: () => get<StorageSettings>('/storage/settings'),
 	setStorageSettings: (v: StorageSettings) => post<StorageSettings>('/storage/settings', v, 'PUT'),
 	shutdown: () => post('/system/shutdown'),
+	networkStatus: () => get<NetworkStatus>('/system/network'),
+	setNetwork: (c: InterfaceConfig) => post<NetworkPending>('/system/network', c, 'PUT'),
+	networkPending: (token: string) => get<{ deadline: string; secondsLeft: number }>(`/system/network/pending?token=${encodeURIComponent(token)}`),
+	confirmNetwork: (token: string) => post('/system/network/confirm', { token }),
+	cancelNetwork: (token: string) => post('/system/network/cancel', { token }),
 	startApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/start`),
 	stopApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/stop`)
 };

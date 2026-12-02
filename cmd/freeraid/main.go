@@ -23,6 +23,10 @@ Commands:
   status    show system and array summary
   disks     list disks
   version   print client version
+
+Local (on the NAS itself, no API):
+  network render            write the network files from the boot USB
+  console [action]          monitor menu; actions: reset-network, firewall-off, reset-ports
 `
 
 func main() {
@@ -30,6 +34,23 @@ func main() {
 	flag.Usage = func() { fmt.Fprint(os.Stderr, usage); flag.PrintDefaults() }
 	flag.Parse()
 
+	if flag.NArg() < 1 {
+		flag.Usage()
+		os.Exit(2)
+	}
+	switch flag.Arg(0) {
+	case "network":
+		if flag.Arg(1) != "render" {
+			flag.Usage()
+			os.Exit(2)
+		}
+		exit(networkRender(envOr("FREERAID_CONFIG", usbConfig)))
+	case "console":
+		if flag.NArg() > 1 {
+			exit(consoleAction(envOr("FREERAID_CONFIG", usbConfig), flag.Arg(1)))
+		}
+		exit(console(envOr("FREERAID_CONFIG", usbConfig), os.Stdin, os.Stdout))
+	}
 	if flag.NArg() != 1 {
 		flag.Usage()
 		os.Exit(2)
@@ -144,4 +165,12 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+func exit(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+	os.Exit(0)
 }

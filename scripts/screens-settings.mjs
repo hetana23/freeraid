@@ -22,12 +22,20 @@ const fakes = {
 		staged: false
 	},
 	'/api/v1/system/tls': { enabled: true, certificate: { fingerprint: 'SHA256:3F:A1:9C:…:7E', names: ['mynas', 'mynas.local'], ips: ['192.168.0.23'], notAfter: '2027-12-01T00:00:00Z' } },
-	'/api/v1/apps/settings': { backup: '0 4 * * 1', keep: 4 }
+	'/api/v1/apps/settings': { backup: '0 4 * * 1', keep: 4 },
+	'/api/v1/system/network': {
+		links: [{ name: 'enp3s0', mac: '00:15:5d:01:02:03', up: true, speedMbps: 1000, addrs: ['192.168.0.23/24'], gateway: '192.168.0.1', config: { mac: '00:15:5d:01:02:03', mode: 'dhcp', address: '', gateway: '', dns: null, mtu: 0 } }],
+		dns: ['192.168.0.1']
+	},
+	'/api/v1/system/network/pending': { deadline: now, secondsLeft: 62 }
 };
 
 const shots = [
 	['01-general', 'general'],
 	['02-network', 'network'],
+	['02b-network-static', 'network', `[...document.querySelectorAll('.seg button')].find(b=>b.textContent==='고정 IP')?.click()`],
+	['02c-network-apply', 'network', `(async()=>{[...document.querySelectorAll('.seg button')].find(b=>b.textContent==='고정 IP')?.click(); await new Promise(r=>setTimeout(r,200)); const i=document.querySelector('input[inputmode=decimal]'); i.value='192.168.0.50'; i.dispatchEvent(new Event('input',{bubbles:true})); await new Promise(r=>setTimeout(r,200)); [...document.querySelectorAll('button')].find(b=>b.textContent.includes('적용…'))?.click();})()`],
+	['02d-confirm-page', '__confirm'],
 	['03-security', 'security'],
 	['03b-security-upload', 'security', `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('내 인증서 올리기'))?.click()`],
 	['04-terminal', 'terminal'],
@@ -95,7 +103,7 @@ await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/system', request
 await send('Emulation.setLocaleOverride', { locale: 'ko-KR' });
 for (const [name, sec, click, width = 1280] of shots) {
 	await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 500 });
-	await send('Page.navigate', { url: `${BASE}/system#${sec}` });
+	await send('Page.navigate', { url: sec === '__confirm' ? `${BASE}/confirm?token=abc` : `${BASE}/system#${sec}` });
 	await sleep(400);
 	await send('Page.reload', {}); // hash-only navigation keeps the old page
 	await sleep(2500);

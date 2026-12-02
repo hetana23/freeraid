@@ -23,6 +23,7 @@ import (
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
+	"github.com/freeraid/freeraid/internal/netconf"
 	"github.com/freeraid/freeraid/internal/netinfo"
 	"github.com/freeraid/freeraid/internal/notify"
 	"github.com/freeraid/freeraid/internal/plan"
@@ -59,6 +60,8 @@ type Deps struct {
 	Shares *shares.Manager
 	// Apps manages Docker apps; nil serves the mock inventory.
 	Apps *apps.Manager
+	// Netconf changes network addressing; nil on development machines.
+	Netconf *netconf.Manager
 	// Auth is the web UI login. Nil (tests, development) keeps the old
 	// rule: reads open, writes only from this machine.
 	Auth *auth.Store
@@ -102,6 +105,7 @@ type Server struct {
 	remote  bool
 	shares  *shares.Manager
 	apps    *apps.Manager
+	netconf *netconf.Manager
 	auth    *auth.Store
 	limiter *auth.Limiter
 	ssh     *sshsvc.Manager
@@ -126,7 +130,7 @@ func New(d Deps) *Server {
 	s := &Server{
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
-		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps,
+		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps, netconf: d.Netconf,
 		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, liveWarnings: d.LiveWarnings, tls: d.TLS, sysconf: d.System, notify: d.Notify, network: d.Network, update: d.Update, reboot: d.Reboot, shutdown: d.Shutdown,
 	}
 	if s.plans == nil {
@@ -148,6 +152,7 @@ func New(d Deps) *Server {
 	s.routeUpdate()
 	s.routeApps()
 	s.routeStorageSettings()
+	s.routeNetconf()
 	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
 	s.mux.HandleFunc("GET /api/v1/network", func(w http.ResponseWriter, r *http.Request) {
 		if s.network != nil {

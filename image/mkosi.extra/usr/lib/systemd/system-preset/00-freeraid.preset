@@ -35,3 +35,7 @@ enable fstrim.timer
 disable docker.service
 disable docker.socket
 disable containerd.service
+# Network settings before networkd; the monitor shows addresses and the
+# recovery menu instead of a login prompt (docs/ko/design-settings.md §4).
+enable freeraid-net.service
+enable freeraid-console.service

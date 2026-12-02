@@ -50,6 +50,10 @@ var allowed = map[string]bool{
 	"docker-compose": true,
 	// HDD idle (spin down) timer.
 	"hdparm": true,
+	// Network settings: networkd reload/reconfigure, and a ping to see
+	// whether a chosen static address is already taken.
+	"networkctl": true,
+	"ping":       true,
 }
 
 // Result is a finished command.

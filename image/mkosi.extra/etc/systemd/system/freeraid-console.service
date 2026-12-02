@@ -1,0 +1,21 @@
+[Unit]
+Description=freeRaid console: addresses and recovery menu on the monitor
+# docs/ko/design-settings.md §4: someone at the server can undo network,
+# firewall and port settings that lock them out of the web UI.
+After=systemd-user-sessions.service freeraid-persist.service
+Conflicts=getty@tty1.service autovt@tty1.service
+Before=getty.target
+
+[Service]
+ExecStart=/usr/bin/freeraid console
+StandardInput=tty
+StandardOutput=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

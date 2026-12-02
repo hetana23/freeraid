@@ -55,6 +55,8 @@ type SystemConfig struct {
 	// UpdateURL is the signed update index (https://…/index.json, or
 	// file:///… for an update on a local disk). Empty: no update source.
 	UpdateURL string `yaml:"update_url,omitempty"`
+	// Network addressing; interfaces not listed use DHCP.
+	Network NetworkConfig `yaml:"network,omitempty"`
 }
 
 // ServerConfig controls the HTTP daemon.
@@ -191,6 +193,9 @@ func (c Config) ValidateCore() error {
 		return errors.New("server.listen must not be empty")
 	}
 	if err := c.Apps.Validate(); err != nil {
+		return err
+	}
+	if err := c.System.Network.Validate(); err != nil {
 		return err
 	}
 	switch c.Server.Firewall {

@@ -26,6 +26,7 @@ import (
 	"github.com/freeraid/freeraid/internal/firewall"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
+	"github.com/freeraid/freeraid/internal/netconf"
 	"github.com/freeraid/freeraid/internal/netinfo"
 	"github.com/freeraid/freeraid/internal/notify"
 	"github.com/freeraid/freeraid/internal/schedule"
@@ -274,6 +275,16 @@ func run() error {
 		go network.Run(ctx, 3*time.Second)
 	}
 
+	// Network addressing from the settings page (installed OS only).
+	var netMgr *netconf.Manager
+	if *fallbackPath != "" {
+		netMgr = netconf.New(cfg.System.Network, *cfgPath, layout.Writable)
+		if _, port, err := net.SplitHostPort(cfg.Server.TLSListen); err == nil {
+			netMgr.HTTPSPort = port
+		}
+		netMgr.Notify = func(title, msg string) { notifier.Notify(notify.LevelWarning, title, msg) }
+	}
+
 	// HTTPS: self-signed certificate on the USB, re-checked every 10 minutes
 	// (the address may arrive by DHCP after the daemon starts).
 	var certs *tlscert.Store
@@ -292,6 +303,14 @@ func run() error {
 				}
 				// Bonjour and WS-Discovery announce the new name.
 				_, _ = sysexec.Run(ctx, "systemctl", "try-restart", "avahi-daemon.service", "wsdd2.service")
+			}
+		}
+		if netMgr != nil {
+			netMgr.OnActivated = func() {
+				host, _ := os.Hostname()
+				if _, err := certs.Ensure(host, tlscert.LocalIPs()); err != nil {
+					slog.Warn("TLS certificate", "err", err)
+				}
 			}
 		}
 		go func() {
@@ -333,6 +352,7 @@ func run() error {
 		RemoteChanges: cfg.Server.AllowRemoteChanges,
 		Shares:        sharesMgr,
 		Apps:          appsMgr,
+		Netconf:       netMgr,
 		Auth:          authStore,
 		ConfigWarnings: func() []string {
 			if cfg.SharesProblem != nil {
