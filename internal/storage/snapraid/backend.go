@@ -227,6 +227,7 @@ func (b *Backend) start(ctx context.Context) error {
 			return fmt.Errorf("remount after layout change (is something using the pool?): %w", err)
 		}
 	}
+	b.applySpindown(ctx, found)
 	err = b.startCache(ctx)
 	b.mu.Lock()
 	b.cacheErr = err

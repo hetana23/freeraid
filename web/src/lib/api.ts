@@ -175,6 +175,25 @@ export interface App {
 	lastBackup?: string; // RFC 3339
 }
 
+export interface AppSettings {
+	backup: string; // cron or "off"
+	keep: number;
+}
+
+// Array behaviour (docs/ko/design-settings.md §7); effective values.
+export interface StorageSettings {
+	sync: string;
+	scrub: string;
+	scrubPercent: number;
+	scrubOlderThanDays: number;
+	maxDeleted: number;
+	autostart: boolean;
+	createPolicy: string;
+	minFree: string;
+	filesystem: string;
+	spindownMinutes: number;
+}
+
 export interface AppTemplate {
 	id: string;
 	name: string;
@@ -450,6 +469,11 @@ export const api = {
 	checkAppUpdates: () => post<{ checkedAt: string; error?: string }>('/apps/check-updates'),
 	updateAppImages: (name: string) => post(`/apps/${encodeURIComponent(name)}/update`),
 	backupApps: () => post<Job>('/apps/backup'),
+	appSettings: () => get<AppSettings>('/apps/settings'),
+	setAppSettings: (v: AppSettings) => post('/apps/settings', v, 'PUT'),
+	storageSettings: () => get<StorageSettings>('/storage/settings'),
+	setStorageSettings: (v: StorageSettings) => post('/storage/settings', v, 'PUT'),
+	shutdown: () => post('/system/shutdown'),
 	startApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/start`),
 	stopApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/stop`)
 };

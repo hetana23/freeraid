@@ -44,23 +44,31 @@ func (s *Server) routeUpdate() {
 		}
 		writeJSON(w, http.StatusOK, s.update.Status())
 	}))
-	s.mux.HandleFunc("POST /api/v1/system/reboot", func(w http.ResponseWriter, _ *http.Request) {
-		if s.reboot == nil {
-			writeError(w, http.StatusNotImplemented, "reboot is not available")
+	s.mux.HandleFunc("POST /api/v1/system/reboot", s.power(func() func() { return s.reboot }, "rebooting", "다시 시작하세요"))
+	s.mux.HandleFunc("POST /api/v1/system/shutdown", s.power(func() func() { return s.shutdown }, "shutting down", "종료하세요"))
+}
+
+// power answers first, then reboots or powers off; refused while a job
+// (sync, rebuild, ...) runs.
+func (s *Server) power(fn func() func(), status, verb string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		f := fn()
+		if f == nil {
+			writeError(w, http.StatusNotImplemented, status+" is not available")
 			return
 		}
 		if s.jobs != nil {
 			if j, running := s.jobs.Current(); running {
-				writeError(w, http.StatusConflict, "작업("+j.Kind+")이 실행 중입니다 — 끝난 뒤에 다시 시작하세요")
+				writeError(w, http.StatusConflict, "작업("+j.Kind+")이 실행 중입니다 — 끝난 뒤에 "+verb)
 				return
 			}
 		}
-		writeJSON(w, http.StatusAccepted, map[string]string{"status": "rebooting"})
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": status})
 		go func() {
 			time.Sleep(time.Second) // let the answer reach the browser
-			s.reboot()
+			f()
 		}()
-	})
+	}
 }
 
 func (s *Server) withUpdate(h http.HandlerFunc) http.HandlerFunc {

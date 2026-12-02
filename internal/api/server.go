@@ -76,6 +76,9 @@ type Deps struct {
 	Update *update.Manager
 	// Reboot restarts the machine; nil disables the endpoint.
 	Reboot func()
+	// Shutdown powers the machine off (after stopping the array); nil
+	// disables the endpoint.
+	Shutdown func()
 	// ConfigWarnings are config problems that did not stop the daemon
 	// (e.g. an invalid shares section), shown on the dashboard.
 	ConfigWarnings []string
@@ -112,6 +115,7 @@ type Server struct {
 	network         *netinfo.Sampler
 	update          *update.Manager
 	reboot          func()
+	shutdown        func()
 	webDir          string
 	mux             *http.ServeMux
 }
@@ -123,7 +127,7 @@ func New(d Deps) *Server {
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
 		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps,
-		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, liveWarnings: d.LiveWarnings, tls: d.TLS, sysconf: d.System, notify: d.Notify, network: d.Network, update: d.Update, reboot: d.Reboot,
+		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, liveWarnings: d.LiveWarnings, tls: d.TLS, sysconf: d.System, notify: d.Notify, network: d.Network, update: d.Update, reboot: d.Reboot, shutdown: d.Shutdown,
 	}
 	if s.plans == nil {
 		s.plans = plan.NewStore()
@@ -143,6 +147,7 @@ func New(d Deps) *Server {
 	s.routeNotify()
 	s.routeUpdate()
 	s.routeApps()
+	s.routeStorageSettings()
 	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
 	s.mux.HandleFunc("GET /api/v1/network", func(w http.ResponseWriter, r *http.Request) {
 		if s.network != nil {

@@ -48,6 +48,8 @@ var allowed = map[string]bool{
 	"timedatectl": true,
 	// Docker apps: Compose v2 (standalone) runs each app's project.
 	"docker-compose": true,
+	// HDD idle (spin down) timer.
+	"hdparm": true,
 }
 
 // Result is a finished command.

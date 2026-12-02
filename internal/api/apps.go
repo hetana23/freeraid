@@ -33,6 +33,16 @@ func (s *Server) routeApps() {
 	s.mux.HandleFunc("POST /api/v1/apps/check-updates", s.withApps(s.checkAppUpdates))
 	s.mux.HandleFunc("POST /api/v1/apps/{name}/update", s.withApps(s.updateAppImages))
 	s.mux.HandleFunc("POST /api/v1/apps/backup", s.withApps(s.backupApps))
+	s.mux.HandleFunc("GET /api/v1/apps/settings", s.withApps(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, s.apps.Settings())
+	}))
+	s.mux.HandleFunc("PUT /api/v1/apps/settings", s.withApps(func(w http.ResponseWriter, r *http.Request) {
+		var body apps.Settings
+		if !decode(w, r, &body) {
+			return
+		}
+		appError(w, s.apps.SaveSettings(body), http.StatusNoContent)
+	}))
 }
 
 func (s *Server) appCatalog(w http.ResponseWriter, _ *http.Request) {

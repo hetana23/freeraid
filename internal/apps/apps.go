@@ -113,6 +113,10 @@ type Manager struct {
 	BackupKeep int // backups kept per app (Backup with keep 0)
 	now        func() time.Time
 
+	cfg        config.AppsConfig
+	configPath string
+	restart    func()
+
 	usageC    usageCache
 	updates   map[string]bool // app -> newer image in the registry
 	checkedAt time.Time

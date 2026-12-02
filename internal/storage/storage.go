@@ -209,3 +209,27 @@ func (d Disk) Clone() Disk {
 	}
 	return d
 }
+
+// Settings is how the array behaves, as the settings page edits it
+// (docs/ko/design-settings.md §7). Values are effective ones (defaults
+// filled in); saving a default value stores nothing, so the default can
+// change later.
+type Settings struct {
+	Sync               string `json:"sync"`  // cron or "off"
+	Scrub              string `json:"scrub"` // cron or "off"
+	ScrubPercent       int    `json:"scrubPercent"`
+	ScrubOlderThanDays int    `json:"scrubOlderThanDays"`
+	MaxDeleted         int    `json:"maxDeleted"` // sync guard
+	Autostart          bool   `json:"autostart"`
+	CreatePolicy       string `json:"createPolicy"`
+	MinFree            string `json:"minFree"`
+	Filesystem         string `json:"filesystem"` // for newly formatted data disks
+	SpindownMinutes    int    `json:"spindownMinutes"`
+}
+
+// SettingsStore is a backend whose behaviour can be edited.
+type SettingsStore interface {
+	Settings() Settings
+	// SaveSettings validates, saves to the boot USB and restarts the daemon.
+	SaveSettings(s Settings) error
+}

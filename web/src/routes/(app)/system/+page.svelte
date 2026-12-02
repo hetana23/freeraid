@@ -1,35 +1,182 @@
 <script lang="ts">
-	import ComingSoon from '#lib/components/ComingSoon.svelte';
+	// Settings (control panel) — docs/ko/design-settings.md §3. Sections on
+	// the left (on top on narrow screens); the section is in the URL hash so
+	// /system keeps working for old bookmarks.
 	import AdminPasswordCard from '#lib/components/AdminPasswordCard.svelte';
 	import SSHCard from '#lib/components/SSHCard.svelte';
 	import NameTimeCard from '#lib/components/NameTimeCard.svelte';
 	import TLSCard from '#lib/components/TLSCard.svelte';
 	import NotifyCard from '#lib/components/NotifyCard.svelte';
 	import UpdateCard from '#lib/components/UpdateCard.svelte';
+	import NetworkInfoCard from '#lib/components/settings/NetworkInfoCard.svelte';
+	import StorageSettingsCard from '#lib/components/settings/StorageSettingsCard.svelte';
+	import AppSettingsCard from '#lib/components/settings/AppSettingsCard.svelte';
+	import PowerCard from '#lib/components/settings/PowerCard.svelte';
+	import Card from '#lib/ui/Card.svelte';
 	import { api } from '#lib/api.ts';
+	import { useSystem } from '#lib/live.svelte.ts';
+	import Globe from '@lucide/svelte/icons/globe';
+	import Network from '@lucide/svelte/icons/network';
+	import Shield from '@lucide/svelte/icons/shield';
+	import Terminal from '@lucide/svelte/icons/terminal';
+	import HardDrive from '@lucide/svelte/icons/hard-drive';
+	import Box from '@lucide/svelte/icons/box';
+	import Bell from '@lucide/svelte/icons/bell';
+	import Power from '@lucide/svelte/icons/power';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import Archive from '@lucide/svelte/icons/archive';
 
+	const system = useSystem();
+	let writable = $derived(!!system.data?.writable);
 	let username = $state('');
 	$effect(() => {
 		api.authStatus().then((s) => (username = s.username), () => {});
 	});
+
+	const sections = [
+		{ id: 'general', label: '일반', icon: Globe, lead: '서버 이름과 시간.' },
+		{ id: 'network', label: '네트워크', icon: Network, lead: '이 서버의 주소.' },
+		{ id: 'security', label: '보안', icon: Shield, lead: '관리자 계정과 HTTPS 인증서. 방화벽은 LAN(집·사무실 네트워크)에서 오는 연결만 받습니다.' },
+		{ id: 'terminal', label: '터미널', icon: Terminal, lead: 'SSH 로 접속하기.' },
+		{ id: 'storage', label: '저장소', icon: HardDrive, lead: '패리티 동기화·검사 일정과 디스크 동작. 저장하면 freeraidd 가 몇 초 다시 시작합니다 (어레이·공유는 그대로).' },
+		{ id: 'apps', label: '앱', icon: Box, lead: 'Docker 앱 데이터 백업.' },
+		{ id: 'notify', label: '알림', icon: Bell, lead: '문제가 생기면 알려 줄 곳.' },
+		{ id: 'power', label: '전원', icon: Power, lead: '다시 시작과 종료.' },
+		{ id: 'update', label: '업데이트', icon: RefreshCw, lead: 'freeRaid OS 업데이트와 되돌리기.' },
+		{ id: 'backup', label: '백업·복원', icon: Archive, lead: '설정을 파일로 내려받고 되돌리기.' }
+	] as const;
+	type SectionId = (typeof sections)[number]['id'];
+
+	const fromHash = (): SectionId => {
+		const h = typeof location === 'undefined' ? '' : location.hash.slice(1);
+		return (sections.find((s) => s.id === h)?.id ?? 'general') as SectionId;
+	};
+	let current = $state<SectionId>(fromHash());
+	$effect(() => {
+		const on = () => (current = fromHash());
+		addEventListener('hashchange', on);
+		return () => removeEventListener('hashchange', on);
+	});
+	let sec = $derived(sections.find((s) => s.id === current)!);
 </script>
 
-<div class="grid">
-	<UpdateCard />
-	<AdminPasswordCard {username} />
-	<SSHCard />
-	<NameTimeCard />
-	<TLSCard />
-	<NotifyCard />
+<div class="settings">
+	<nav class="snav" aria-label="설정 섹션">
+		{#each sections as s (s.id)}
+			<a href={`#${s.id}`} class:on={current === s.id} aria-current={current === s.id ? 'page' : undefined}>
+				<s.icon size={16} />
+				<span>{s.label}</span>
+			</a>
+		{/each}
+	</nav>
+
+	<section class="content">
+		<h1 class="page-title">{sec.label}</h1>
+		<p class="lead muted">{sec.lead}</p>
+
+		{#if current === 'general'}
+			<div class="grid"><NameTimeCard /></div>
+		{:else if current === 'network'}
+			<div class="grid"><NetworkInfoCard /></div>
+		{:else if current === 'security'}
+			<div class="grid"><AdminPasswordCard {username} /><TLSCard /></div>
+		{:else if current === 'terminal'}
+			<div class="grid"><SSHCard /></div>
+		{:else if current === 'storage'}
+			<StorageSettingsCard {writable} />
+		{:else if current === 'apps'}
+			<div class="grid"><AppSettingsCard {writable} /></div>
+		{:else if current === 'notify'}
+			<div class="grid"><NotifyCard /></div>
+		{:else if current === 'power'}
+			<div class="grid"><PowerCard {writable} /></div>
+		{:else if current === 'update'}
+			<div class="grid"><UpdateCard /></div>
+		{:else if current === 'backup'}
+			<div class="grid">
+				<Card title="Config backup">
+					<p class="muted">설정 백업·복원은 다음 단계에서 추가됩니다 (공유·사용자·앱·알림·어레이 구성을 파일 하나로).</p>
+				</Card>
+			</div>
+		{/if}
+	</section>
 </div>
 
-<ComingSoon title="시스템" items={['네트워크', '웹 터미널, 로그']} />
-
 <style>
+	.settings {
+		display: grid;
+		grid-template-columns: 13rem 1fr;
+		gap: var(--sp-6);
+		align-items: start;
+	}
+
+	.snav {
+		position: sticky;
+		top: var(--sp-4);
+		display: grid;
+		gap: 2px;
+	}
+
+	.snav a {
+		display: flex;
+		align-items: center;
+		gap: var(--sp-3);
+		padding: var(--sp-2) var(--sp-3);
+		border-radius: var(--r-control);
+		color: var(--text-muted);
+		text-decoration: none;
+	}
+
+	.snav a:hover {
+		color: var(--text);
+	}
+
+	.snav a.on {
+		background: var(--surface-2);
+		color: var(--text);
+	}
+
+	.page-title {
+		font-size: var(--fs-page-title);
+		font-weight: var(--fw-semibold);
+		margin: 0 0 var(--sp-1);
+	}
+
+	.lead {
+		margin: 0 0 var(--sp-4);
+	}
+
 	.grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
 		gap: var(--sp-4);
-		margin-bottom: var(--sp-4);
+		align-items: start;
+	}
+
+	@media (max-width: 760px) {
+		.settings {
+			grid-template-columns: 1fr;
+			gap: var(--sp-3);
+		}
+
+		.snav {
+			position: static;
+			display: flex;
+			overflow-x: auto;
+			gap: var(--sp-2);
+			padding-bottom: var(--sp-1);
+		}
+
+		.snav a {
+			flex: none;
+			padding: var(--sp-1) var(--sp-3);
+			border: 1px solid var(--border);
+			border-radius: var(--r-pill);
+			font-size: var(--fs-caption);
+		}
+
+		.snav a :global(svg) {
+			display: none;
+		}
 	}
 </style>

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,8 +19,14 @@ func ValidName(n string) error {
 	if !nameRE.MatchString(n) {
 		return fmt.Errorf("앱 이름은 영문 소문자·숫자·-·_ 로 1~63자, 첫 글자는 영문자나 숫자여야 합니다")
 	}
+	if slices.Contains(reservedNames, n) {
+		return fmt.Errorf("%q 는 쓸 수 없는 이름입니다 (화면 주소와 겹침)", n)
+	}
 	return nil
 }
+
+// reservedNames are API paths under /apps/.
+var reservedNames = []string{"catalog", "settings", "check", "check-updates", "backup"}
 
 // Report is the result of checking a compose file.
 type Report struct {

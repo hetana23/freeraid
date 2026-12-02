@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/sysexec"
 )
 
@@ -456,5 +457,33 @@ func TestCatalogEntriesAreClean(t *testing.T) {
 		if !slices.Contains(r.Ports, tp.Port) {
 			t.Errorf("%s: web port %d not published (%v)", tp.ID, tp.Port, r.Ports)
 		}
+	}
+}
+
+func TestSettingsSave(t *testing.T) {
+	e := newEnv(t)
+	cfgPath := filepath.Join(t.TempDir(), "freeraid.yaml")
+	if err := config.Save(cfgPath, config.Default()); err != nil {
+		t.Fatal(err)
+	}
+	restarted := make(chan bool, 1)
+	e.m.SetConfig(config.AppsConfig{}, cfgPath, func() { restarted <- true })
+	if s := e.m.Settings(); s.Backup != "0 4 * * 1" || s.Keep != 4 {
+		t.Fatalf("defaults %+v", s)
+	}
+	if err := e.m.SaveSettings(Settings{Backup: "off", Keep: 4}); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := config.Load(cfgPath, false)
+	if c.Apps.Backup != "off" || c.Apps.BackupKeep != 0 {
+		t.Errorf("saved %+v", c.Apps)
+	}
+	<-restarted
+	var r *RefusedError
+	if err := e.m.SaveSettings(Settings{Backup: "weekly", Keep: 4}); !errors.As(err, &r) {
+		t.Errorf("bad cron: %v", err)
+	}
+	if err := ValidName("settings"); err == nil {
+		t.Error("reserved name")
 	}
 }

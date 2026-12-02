@@ -143,14 +143,26 @@ func run() error {
 
 	// A/B updates and boot confirmation (installed OS only).
 	var updater *update.Manager
-	var reboot func()
+	var reboot, powerOff func()
 	if *fallbackPath != "" {
 		updater = update.New(cfg.System.UpdateURL)
-		reboot = func() {
-			if _, err := sysexec.Run(context.Background(), "systemctl", "reboot"); err != nil {
-				slog.Error("reboot", "err", err)
+		// Stop the array in order first (apps → shares → pool → disks):
+		// systemd alone has no ordering between dockerd and the disk mounts.
+		power := func(verb string) func() {
+			return func() {
+				if b, ok := store.(*snapraid.Backend); ok {
+					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+					if err := b.Stop(ctx, func(storage.Progress) {}); err != nil {
+						slog.Warn("array did not stop cleanly before "+verb, "err", err)
+					}
+					cancel()
+				}
+				if _, err := sysexec.Run(context.Background(), "systemctl", verb); err != nil {
+					slog.Error(verb, "err", err)
+				}
 			}
 		}
+		reboot, powerOff = power("reboot"), power("poweroff")
 	}
 	var sharesMgr *shares.Manager // SMB shares, with a real array only
 	var appsMgr *apps.Manager     // Docker apps, with a real array only
@@ -175,7 +187,7 @@ func run() error {
 			return apps.Paths{DataRoot: dr, AppData: ad}, err
 		}, apps.NewSocketEngine("/run/docker.sock"))
 		appsMgr.Chown = shares.ChownNobodyUsers
-		appsMgr.BackupKeep = cfg.Apps.Keep()
+		appsMgr.SetConfig(cfg.Apps, *cfgPath, layout.Restart)
 		appsMgr.BackupRoot = func() (string, error) {
 			if !isMountPoint(b.PoolMount()) {
 				return "", errors.New("어레이가 시작되지 않았습니다")
@@ -362,12 +374,13 @@ func run() error {
 			}
 			return sshMgr.SetAdminPassword(ctx, user, password)
 		},
-		TLS:     certs,
-		System:  sysMgr,
-		Notify:  notifier,
-		Network: network,
-		Update:  updater,
-		Reboot:  reboot,
+		TLS:      certs,
+		System:   sysMgr,
+		Notify:   notifier,
+		Network:  network,
+		Update:   updater,
+		Reboot:   reboot,
+		Shutdown: powerOff,
 		LiveWarnings: func() []string {
 			var w []string
 			if appsMgr != nil && appsMgr.Problem() != "" {

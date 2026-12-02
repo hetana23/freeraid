@@ -28,6 +28,20 @@ type SnapRAIDConfig struct {
 	Rebuild []string `yaml:"rebuild,omitempty"`
 	// Cache is the SSD cache pool (nil: none).
 	Cache *CacheConfig `yaml:"cache,omitempty"`
+	// SpindownMinutes: idle time before array HDDs spin down (0 = never,
+	// unset = DefaultSpindown). Applied with hdparm -S at every start.
+	SpindownMinutes *int `yaml:"spindown_minutes,omitempty"`
+}
+
+// DefaultSpindown is the HDD idle time in minutes when none is set.
+const DefaultSpindown = 30
+
+// Spindown is SpindownMinutes with its default.
+func (s SnapRAIDConfig) Spindown() int {
+	if s.SpindownMinutes == nil {
+		return DefaultSpindown
+	}
+	return *s.SpindownMinutes
 }
 
 // Schedule of automatic maintenance (cron syntax, "off" disables).
@@ -215,6 +229,9 @@ func (s SnapRAIDConfig) Validate() error {
 	}
 	if sch.ScrubOlderThanDays < 0 {
 		add("schedule.scrub_older_than_days must not be negative")
+	}
+	if m := s.Spindown(); m < 0 || m > 330 {
+		add("spindown_minutes must be 0 (never) to 330, got %d", m)
 	}
 	if s.Safety.MaxDeletedBeforeSync < 0 {
 		add("safety.max_deleted_before_sync must not be negative")
