@@ -19,7 +19,7 @@ Docker apps and VMs — managed from a web browser.
 - **Shares:** SMB with share users, LAN-only, discoverable from Windows and macOS.
 - **System:** runs from RAM off a USB stick, A/B updates with automatic
   fallback, web login with a recovery key, HTTPS, LAN-only firewall, SSH
-  (keys or the admin password), notifications (email, Telegram, Discord, ntfy).
+  (keys or the admin password), notifications (email, Telegram, Discord).
 - **Planned:** SSD cache pool, Docker (Compose), VMs — see [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ![Dashboard (mock data)](docs/screenshot-dashboard.png)

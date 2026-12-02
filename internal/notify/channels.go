@@ -20,12 +20,11 @@ import (
 // Channel is one destination. Exactly one of the type sections is used.
 type Channel struct {
 	Name     string    `yaml:"name" json:"name"`
-	Type     string    `yaml:"type" json:"type"` // email | telegram | discord | ntfy
+	Type     string    `yaml:"type" json:"type"` // email | telegram | discord
 	Enabled  bool      `yaml:"enabled" json:"enabled"`
 	Email    *Email    `yaml:"email,omitempty" json:"email,omitempty"`
 	Telegram *Telegram `yaml:"telegram,omitempty" json:"telegram,omitempty"`
 	Discord  *Discord  `yaml:"discord,omitempty" json:"discord,omitempty"`
-	Ntfy     *Ntfy     `yaml:"ntfy,omitempty" json:"ntfy,omitempty"`
 }
 
 // Email is SMTP with STARTTLS (587), implicit TLS (465) or none (25, LAN relays).
@@ -48,13 +47,6 @@ type Telegram struct {
 // Discord posts to a channel webhook.
 type Discord struct {
 	Webhook string `yaml:"webhook" json:"webhook"` // secret (the URL is the credential)
-}
-
-// Ntfy publishes to a topic (ntfy.sh or self-hosted).
-type Ntfy struct {
-	Server string `yaml:"server" json:"server"` // default https://ntfy.sh
-	Topic  string `yaml:"topic" json:"topic"`
-	Token  string `yaml:"token,omitempty" json:"token,omitempty"` // secret
 }
 
 // Mask is what the API shows instead of a stored secret.
@@ -87,13 +79,6 @@ func (c Channel) Validate() error {
 		if c.Discord == nil || !strings.HasPrefix(c.Discord.Webhook, "https://") {
 			return errors.New("디스코드: https 로 시작하는 웹훅 주소가 필요합니다")
 		}
-	case "ntfy":
-		if c.Ntfy == nil || c.Ntfy.Topic == "" || strings.ContainsAny(c.Ntfy.Topic, "/?# ") {
-			return errors.New("ntfy: 주제(topic) 이름이 필요합니다")
-		}
-		if s := c.Ntfy.Server; s != "" && !strings.HasPrefix(s, "https://") && !strings.HasPrefix(s, "http://") {
-			return errors.New("ntfy: 서버 주소는 http(s):// 로 시작")
-		}
 	default:
 		return fmt.Errorf("알 수 없는 알림 종류 %q", c.Type)
 	}
@@ -120,13 +105,6 @@ func (c Channel) Masked() Channel {
 		d.Webhook = Mask
 		m.Discord = &d
 	}
-	if c.Ntfy != nil {
-		n := *c.Ntfy
-		if n.Token != "" {
-			n.Token = Mask
-		}
-		m.Ntfy = &n
-	}
 	return m
 }
 
@@ -140,9 +118,6 @@ func (c *Channel) keepSecrets(old Channel) {
 	}
 	if c.Discord != nil && c.Discord.Webhook == Mask && old.Discord != nil {
 		c.Discord.Webhook = old.Discord.Webhook
-	}
-	if c.Ntfy != nil && c.Ntfy.Token == Mask && old.Ntfy != nil {
-		c.Ntfy.Token = old.Ntfy.Token
 	}
 }
 
@@ -167,16 +142,6 @@ func (s *sender) send(ctx context.Context, c Channel, host string, e Event) erro
 	case "discord":
 		body, _ := json.Marshal(map[string]any{"content": "**" + title + "**\n" + e.Message})
 		return s.post(ctx, c.Discord.Webhook, "application/json", body, nil)
-	case "ntfy":
-		server := strings.TrimRight(c.Ntfy.Server, "/")
-		if server == "" {
-			server = "https://ntfy.sh"
-		}
-		h := map[string]string{"Title": encodeHeader(title), "Priority": map[Level]string{LevelError: "high", LevelWarning: "default", LevelInfo: "low"}[e.Level]}
-		if c.Ntfy.Token != "" {
-			h["Authorization"] = "Bearer " + c.Ntfy.Token
-		}
-		return s.post(ctx, server+"/"+url.PathEscape(c.Ntfy.Topic), "text/plain; charset=utf-8", []byte(e.Message), h)
 	case "email":
 		m := c.Email
 		port := m.Port

@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Where to send alerts (disk missing, sync failed, ...): email, Telegram,
-	// Discord, ntfy. Secrets come back masked (********) and stay unchanged
+	// Discord. Secrets come back masked (********) and stay unchanged
 	// unless retyped.
 	import { api, type NotifyChannel, type NotifyDelivery, type NotifySettings, type NotifyType } from '#lib/api.ts';
 	import Card from '#lib/ui/Card.svelte';
@@ -26,7 +26,7 @@
 		load();
 	});
 
-	const typeLabel: Record<NotifyType, string> = { email: '메일', telegram: '텔레그램', discord: '디스코드', ntfy: 'ntfy' };
+	const typeLabel: Record<NotifyType, string> = { email: '메일', telegram: '텔레그램', discord: '디스코드' };
 	const levelLabel = { info: '모든 알림 (완료 소식 포함)', warning: '경고 이상 (권장)', error: '오류만' };
 
 	// New channel form.
@@ -38,7 +38,6 @@
 		if (type === 'email') c.email = { host: '', port: 587, security: 'starttls', username: '', password: '', from: '', to: [] };
 		if (type === 'telegram') c.telegram = { token: '', chatId: '' };
 		if (type === 'discord') c.discord = { webhook: '' };
-		if (type === 'ntfy') c.ntfy = { server: 'https://ntfy.sh', topic: '', token: '' };
 		return c;
 	}
 	function startAdd(t: NotifyType) {
@@ -93,7 +92,7 @@
 {#if !unavailable && settings}
 	<Card title="Notifications">
 		<div class="body">
-			<p class="caption muted">디스크가 없어지거나 동기화가 실패하면 알려줍니다. 휴대폰으로 받으려면 텔레그램이나 ntfy 가 가장 간단합니다.</p>
+			<p class="caption muted">디스크가 없어지거나 동기화가 실패하면 알려줍니다. 휴대폰으로 받으려면 텔레그램이 가장 간단합니다.</p>
 			<label class="row">
 				<span class="caption">받을 알림</span>
 				<select value={settings.minLevel} onchange={(e) => settings && save({ ...settings, minLevel: e.currentTarget.value as NotifySettings['minLevel'] }, '저장했습니다.')}>
@@ -128,10 +127,6 @@
 						<input bind:value={draft.telegram.chatId} placeholder="채팅 ID (봇에게 말을 건 뒤 확인)" aria-label="채팅 ID" />
 					{:else if draft.discord}
 						<input bind:value={draft.discord.webhook} placeholder="웹훅 주소 (채널 설정 → 연동 → 웹후크)" aria-label="웹훅 주소" />
-					{:else if draft.ntfy}
-						<input bind:value={draft.ntfy.server} placeholder="서버 (기본 https://ntfy.sh)" aria-label="ntfy 서버" />
-						<input bind:value={draft.ntfy.topic} placeholder="주제 이름 (남이 추측하기 어렵게)" aria-label="ntfy 주제" />
-						<input bind:value={draft.ntfy.token} placeholder="접근 토큰 (선택)" aria-label="ntfy 토큰" />
 					{:else if draft.email}
 						<div class="grid2">
 							<input bind:value={draft.email.host} placeholder="SMTP 서버 (smtp.gmail.com)" aria-label="SMTP 서버" />

@@ -70,7 +70,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 ### Features
 - [x] SMB shares and share users: private (default) / public-read / public, nobody:users file ownership, LAN-only, SMB2+, passwords as Samba hashes on the USB, services follow the array, wsdd2 + avahi discovery (VM: Windows `net use` read/write, wrong password refused, guest blocked by Windows as expected, survives reboot)
 - [ ] Share usage per folder, Time Machine, NFS, recycle bin
-- [x] Notifications: email, Telegram, Discord, ntfy; new problems, job failures/refusals, long jobs done; test button; secrets in a separate 0600 file (docs/ko/design-notify.md)
+- [x] Notifications: email, Telegram, Discord; new problems, job failures/refusals, long jobs done; test button; secrets in a separate 0600 file (docs/ko/design-notify.md)
 - [x] Real network information (link, speed, addresses, throughput)
 - [ ] Settings page
 

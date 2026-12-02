@@ -51,7 +51,6 @@ func TestChannelsDeliver(t *testing.T) {
 	for _, c := range []Channel{
 		{Name: "tg", Type: "telegram", Enabled: true, Telegram: &Telegram{Token: "123:ABC", ChatID: "42"}},
 		{Name: "dc", Type: "discord", Enabled: true, Discord: &Discord{Webhook: srv.URL + "/api/webhooks/1/x"}},
-		{Name: "nt", Type: "ntfy", Enabled: true, Ntfy: &Ntfy{Server: srv.URL, Topic: "my-nas", Token: "tk"}},
 		{Name: "mail", Type: "email", Enabled: true, Email: &Email{Host: "smtp.example.com", Security: "starttls", From: "nas@example.com", To: []string{"me@example.com"}}},
 	} {
 		if err := m.Test(c); err != nil {
@@ -59,7 +58,7 @@ func TestChannelsDeliver(t *testing.T) {
 		}
 	}
 	all := strings.Join(cap.reqs, "\n")
-	for _, want := range []string{"/bot123:ABC/sendMessage", `"chat_id":"42"`, "/api/webhooks/1/x", "**[mynas] 테스트 알림**", "/my-nas =?UTF-8?B?", "Bearer tk"} {
+	for _, want := range []string{"/bot123:ABC/sendMessage", `"chat_id":"42"`, "/api/webhooks/1/x", "**[mynas] 테스트 알림**"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("missing %q in:\n%s", want, all)
 		}

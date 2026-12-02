@@ -1,5 +1,5 @@
 // Package notify records events (disk missing, sync refused, ...) and sends
-// them by email, Telegram, Discord or ntfy — docs/ko/design-notify.md.
+// them by email, Telegram or Discord — docs/ko/design-notify.md.
 package notify
 
 import (

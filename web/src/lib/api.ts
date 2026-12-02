@@ -293,7 +293,7 @@ export interface TLSInfo {
 	certificate?: { fingerprint: string; names: string[]; ips: string[]; notAfter: string };
 }
 
-export type NotifyType = 'email' | 'telegram' | 'discord' | 'ntfy';
+export type NotifyType = 'email' | 'telegram' | 'discord';
 export interface NotifyChannel {
 	name: string;
 	type: NotifyType;
@@ -301,7 +301,6 @@ export interface NotifyChannel {
 	email?: { host: string; port: number; security: 'starttls' | 'tls' | 'none'; username?: string; password?: string; from: string; to: string[] };
 	telegram?: { token: string; chatId: string };
 	discord?: { webhook: string };
-	ntfy?: { server: string; topic: string; token?: string };
 }
 export interface NotifySettings {
 	minLevel: 'info' | 'warning' | 'error';

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# VM end-to-end test of: notifications (ntfy to a listener inside the VM),
+# VM end-to-end test of: notifications (event log; a channel that cannot be
+# reached reports the error),
 # real network info, A/B update (check → stage → reboot → confirm →
 # rollback), automatic fallback from a broken slot, and boot USB removal.
 #
@@ -38,21 +39,9 @@ push_file "$TMP/array-upd.yaml" /boot/config/freeraid.yaml
 con 'systemctl restart freeraidd; sleep 10; cat /boot/loader/entries/*.conf | grep -E "^(version|options)"; cat /boot/loader/loader.conf | grep -v "^#"' | tail -4
 ok "v1 = $V1"
 
-echo "===== 1. notifications (ntfy to a listener in the VM) and network"
-con 'cat > /root/ntfy.py <<"PY"
-import http.server as h
-class H(h.BaseHTTPRequestHandler):
-    def do_POST(s):
-        n = int(s.headers.get("Content-Length", 0)); b = s.rfile.read(n).decode()
-        open("/root/ntfy.log", "a").write(s.path + " | " + s.headers.get("Title", "") + " | " + b + "\n")
-        s.send_response(200); s.end_headers()
-    def log_message(s, *a): pass
-h.HTTPServer(("127.0.0.1", 8099), H).serve_forever()
-PY
-systemd-run --unit=ntfytest --quiet python3 /root/ntfy.py; sleep 1; systemctl is-active ntfytest' | tail -1
-apijson /api/v1/notifications/test '{"name":"local","type":"ntfy","enabled":true,"ntfy":{"server":"http://127.0.0.1:8099","topic":"nas"}}'; echo
-vps "$(tlsok)\$b='{\"minLevel\":\"info\",\"channels\":[{\"name\":\"local\",\"type\":\"ntfy\",\"enabled\":true,\"ntfy\":{\"server\":\"http://127.0.0.1:8099\",\"topic\":\"nas\"}}]}'; (Invoke-WebRequest -UseBasicParsing -Method Put -Uri '$(vmbase)/api/v1/notifications/settings' -ContentType 'application/json' -Body \$b).StatusCode"
-con 'cat /root/ntfy.log' | tail -2
+echo "===== 1. notifications and network"
+echo "  test through an unreachable channel (must report the delivery error):"
+apijson /api/v1/notifications/test '{"name":"nowhere","type":"discord","enabled":true,"discord":{"webhook":"https://127.0.0.1:9/hook"}}' | cut -c1-140; echo
 api /api/v1/network | python3 -c "import sys,json; [print('  nic', n['name'], n['up'], n['speedMbps'], n.get('addrs'), round(n['rxBytesPerSec'])) for n in json.load(sys.stdin)]"
 
 echo "===== 2. build v2 and put it on an update disk"
@@ -105,7 +94,7 @@ con 'echo 1 > /sys/block/$(lsblk -no PKNAME /dev/disk/by-label/FREERAID)/device/
 sleep 5
 api /api/v1/system | python3 -c "import sys,json; print('  warnings:', json.load(sys.stdin).get('configWarnings'))"
 echo "  (waiting for the problem watcher)"; sleep 130
-con 'grep -c "부팅 USB" /root/ntfy.log; tail -1 /root/ntfy.log | cut -c1-140' | tail -2
+api /api/v1/notifications | python3 -c "import sys,json; n=[e for e in json.load(sys.stdin) if '부팅 USB' in e['message']]; print('  notification recorded:', bool(n), (n[0]['title'] + ' — ' + n[0]['message'][:60]) if n else '')"
 echo "  bring it back"
 con 'for h in /sys/class/scsi_host/host*/scan; do echo "- - -" > $h; done; sleep 5; ls /dev/disk/by-label/ | grep FREERAID' | tail -1
 api /api/v1/system >/dev/null # the warning check remounts /boot
