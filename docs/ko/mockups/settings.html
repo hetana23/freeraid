@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>freeRaid 설정 시안</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
+<style>
+/* Mockup of docs/ko/design-settings.md. Tokens copied from web/src/lib/styles/tokens.css. */
+:root {
+	--bg: #121212; --surface: #1e1e1e; --surface-2: #2a2a2a; --border: #333333;
+	--text: #ededed; --text-muted: #9a9a9a;
+	--accent-start: #ff8c2f; --accent-end: #e22828;
+	--accent-gradient: linear-gradient(90deg, var(--accent-start), var(--accent-end));
+	--ok: #3fb950; --warn: #f0a020; --danger: #ff6b63; --info: #58a6ff;
+	--font: 'Pretendard Variable', 'Pretendard', 'NanumSquare Neo', 'Inter', system-ui, sans-serif;
+	--r-card: 8px; --r-control: 6px; --r-pill: 999px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #0b0b0b; color: var(--text); font: 13px/1.5 var(--font); }
+.frames { display: grid; gap: 40px; padding: 32px; }
+.frame-title { font-size: 15px; font-weight: 600; margin: 0 0 10px; color: var(--text); }
+.frame-title small { color: var(--text-muted); font-weight: 400; margin-left: 8px; }
+.screen { width: 1280px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; position: relative; }
+.screen.mobile { width: 390px; }
+body.single { background: var(--bg); }
+body.single .frames { padding: 0; gap: 0; }
+body.single .frame-title { display: none; }
+body.single .screen { border: 0; border-radius: 0; }
+
+/* App shell */
+.accent-line { height: 3px; background: var(--accent-gradient); }
+.header { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--border); }
+.logo { width: 28px; height: 28px; border-radius: 7px; background: var(--accent-gradient); color: #fff; font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+.server-name { font-weight: 600; }
+.muted { color: var(--text-muted); }
+.header .grow { flex: 1; }
+.ico { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.ico.lg { width: 18px; height: 18px; }
+.tabs { display: flex; gap: 6px; padding: 10px 20px; border-bottom: 1px solid var(--border); }
+.tab { padding: 5px 14px; border-radius: var(--r-pill); color: var(--text-muted); }
+.tab.on { background: var(--surface-2); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent-start); }
+.footer { display: flex; gap: 16px; align-items: center; padding: 8px 20px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 12px; }
+
+/* Settings layout */
+.settings { display: grid; grid-template-columns: 210px 1fr; min-height: 640px; }
+.snav { border-right: 1px solid var(--border); padding: 14px 10px; display: grid; align-content: start; gap: 2px; }
+.snav a { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--r-control); color: var(--text-muted); text-decoration: none; }
+.snav a.on { background: var(--surface-2); color: var(--text); }
+.snav a .hint { margin-left: auto; font-size: 11px; }
+.content { padding: 16px 20px; }
+.content h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
+.content .lead { color: var(--text-muted); margin: 0 0 14px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.span2 { grid-column: span 2; }
+
+.panel { background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--border); border-radius: 12px; padding: 14px; backdrop-filter: blur(6px); }
+.panel h2 { font-size: 14px; font-weight: 600; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+.panel h2 .apply { margin-left: auto; font-weight: 400; font-size: 11px; color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--r-pill); padding: 1px 8px; }
+.row { display: flex; align-items: center; gap: 10px; }
+.row.wrap { flex-wrap: wrap; }
+.between { justify-content: space-between; }
+.kv { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; margin: 0; }
+.kv dt { color: var(--text-muted); }
+.kv dd { margin: 0; }
+.mono { font-family: 'D2Coding', ui-monospace, monospace; font-size: 12px; }
+.caption { font-size: 12px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: var(--r-pill); font-size: 12px; font-weight: 600; --c: var(--text-muted); color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
+.pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill.ok { --c: var(--ok); } .pill.warn { --c: var(--warn); } .pill.danger { --c: var(--danger); } .pill.info { --c: var(--info); }
+.pill.plain::before { display: none; }
+
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--r-control); overflow: hidden; }
+.seg span { padding: 5px 12px; color: var(--text-muted); border-right: 1px solid var(--border); }
+.seg span:last-child { border-right: 0; }
+.seg span.on { background: var(--surface-2); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent-start); }
+
+.field { display: grid; gap: 4px; }
+.field label { color: var(--text-muted); font-size: 12px; }
+.input { background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-control); padding: 6px 9px; min-height: 31px; display: flex; align-items: center; gap: 6px; }
+.input.focus { border-color: var(--accent-start); }
+.input .suffix { margin-left: auto; color: var(--text-muted); font-size: 12px; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.check { display: flex; gap: 8px; align-items: flex-start; }
+.box { width: 15px; height: 15px; border: 1px solid var(--text-muted); border-radius: 4px; flex: none; margin-top: 2px; display: grid; place-items: center; }
+.box.on { background: var(--accent-start); border-color: var(--accent-start); }
+.box.on::after { content: ''; width: 7px; height: 4px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); }
+.toggle { width: 34px; height: 19px; border-radius: 10px; background: var(--surface-2); position: relative; flex: none; border: 1px solid var(--border); }
+.toggle::after { content: ''; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--text-muted); }
+.toggle.on { background: var(--ok); border-color: var(--ok); }
+.toggle.on::after { left: 17px; background: #fff; }
+
+.btn { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; padding: 6px 13px; border-radius: var(--r-control); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 13px; }
+.btn.primary { background: var(--accent-gradient); border: 0; color: #fff; font-weight: 600; }
+.btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); background: transparent; }
+.btn.ghost { background: transparent; }
+.actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 12px; }
+.actions .grow { flex: 1; }
+.note { border-radius: var(--r-control); padding: 8px 10px; font-size: 12px; display: flex; gap: 8px; align-items: flex-start; }
+.note.ok { background: color-mix(in srgb, var(--ok) 10%, transparent); color: var(--text); }
+.note.warn { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.note.info { background: color-mix(in srgb, var(--info) 10%, transparent); }
+.note .ico { margin-top: 1px; }
+.note.ok .ico { color: var(--ok); } .note.warn .ico { color: var(--warn); } .note.info .ico { color: var(--info); }
+
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; color: var(--text-muted); font-weight: 400; font-size: 12px; padding: 5px 8px; background: var(--surface-2); }
+th:first-child { border-radius: 6px 0 0 6px; } th:last-child { border-radius: 0 6px 6px 0; }
+td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.off td { color: var(--text-muted); }
+
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--border); border-radius: var(--r-pill); padding: 1px 9px; font-size: 12px; }
+
+.collapsed { display: flex; align-items: center; gap: 8px; color: var(--text-muted); padding: 10px 14px; }
+
+/* Overlay dialog */
+.dim::after { content: ''; position: absolute; inset: 0; background: rgba(0, 0, 0, .55); }
+.dialog { position: absolute; z-index: 2; left: 50%; top: 120px; transform: translateX(-50%); width: 520px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.dialog h3 { margin: 0 0 12px; font-size: 16px; }
+.diff { display: grid; grid-template-columns: 90px 1fr 18px 1fr; gap: 6px 8px; align-items: center; margin: 0 0 12px; }
+.diff .from { color: var(--text-muted); text-decoration: line-through; }
+.diff .to { color: var(--text); font-weight: 600; }
+.ring { width: 120px; height: 120px; }
+.confirm-page { display: grid; place-items: center; min-height: 560px; }
+.confirm-card { width: 460px; text-align: center; }
+.confirm-card .ringwrap { position: relative; width: 120px; height: 120px; margin: 6px auto 12px; }
+.confirm-card .ringwrap b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 28px; font-weight: 600; }
+.confirm-card .ringwrap b small { display: block; font-size: 11px; color: var(--text-muted); font-weight: 400; }
+.split { display: grid; grid-template-columns: 1fr 1fr; }
+.split > div + div { border-left: 1px solid var(--border); }
+.split .label { padding: 10px 16px; color: var(--text-muted); font-size: 12px; border-bottom: 1px solid var(--border); }
+
+/* Console */
+.tty { background: #000; color: #d0d0d0; font: 15px/1.45 'D2Coding', ui-monospace, monospace; padding: 28px 36px; min-height: 520px; white-space: pre; }
+.tty .hl { color: #fff; font-weight: 700; }
+.tty .key { background: #d0d0d0; color: #000; padding: 0 5px; }
+.tty .t-dim { color: #8a8a8a; }
+.tty .grn { color: #6fdc6f; }
+
+/* Mobile */
+.mobile .header { padding: 0 14px; }
+.mobile .tabs { overflow: hidden; padding: 8px 14px; }
+.mobile .content { padding: 14px; }
+.mobile .fields { grid-template-columns: 1fr; }
+.mnav { display: flex; gap: 6px; overflow: hidden; padding: 10px 14px 0; }
+.mnav span { padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--r-pill); white-space: nowrap; color: var(--text-muted); font-size: 12px; }
+.mnav span.on { color: var(--text); background: var(--surface-2); border-color: var(--surface-2); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+	<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+	<symbol id="i-net" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></symbol>
+	<symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+	<symbol id="i-term" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></symbol>
+	<symbol id="i-hdd" viewBox="0 0 24 24"><line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/></symbol>
+	<symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+	<symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol>
+	<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
+	<symbol id="i-update" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+	<symbol id="i-archive" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></symbol>
+	<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+	<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></symbol>
+	<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+	<symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+	<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+	<symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+	<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+	<symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+	<symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+	<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+	<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 12h16"/><path d="M4 6h16"/><path d="M4 18h16"/></symbol>
+</svg>
+
+<template id="shell-top">
+	<div class="accent-line"></div>
+	<div class="header">
+		<span class="logo">fR</span>
+		<span class="server-name">mynas</span><span class="muted">· 가동 중</span>
+		<span class="pill ok">정상</span>
+		<span class="grow"></span>
+		<svg class="ico lg muted"><use href="#i-search"/></svg>
+		<svg class="ico lg muted"><use href="#i-moon"/></svg>
+		<svg class="ico lg muted"><use href="#i-bell"/></svg>
+	</div>
+	<div class="tabs">
+		<span class="tab">대시보드</span><span class="tab">디스크</span><span class="tab">공유폴더</span><span class="tab">Docker</span><span class="tab">VM</span><span class="tab on">설정</span>
+	</div>
+</template>
+
+<template id="snav">
+	<nav class="snav">
+		<a data-s="general"><svg class="ico"><use href="#i-globe"/></svg>일반</a>
+		<a data-s="network"><svg class="ico"><use href="#i-net"/></svg>네트워크<span class="hint muted">고정 IP</span></a>
+		<a data-s="security"><svg class="ico"><use href="#i-shield"/></svg>보안<span class="hint muted">LAN만</span></a>
+		<a data-s="terminal"><svg class="ico"><use href="#i-term"/></svg>터미널<span class="hint muted">꺼짐</span></a>
+		<a data-s="storage"><svg class="ico"><use href="#i-hdd"/></svg>저장소</a>
+		<a data-s="apps"><svg class="ico"><use href="#i-box"/></svg>앱</a>
+		<a data-s="notify"><svg class="ico"><use href="#i-bell"/></svg>알림</a>
+		<a data-s="power"><svg class="ico"><use href="#i-power"/></svg>전원</a>
+		<a data-s="update"><svg class="ico"><use href="#i-update"/></svg>업데이트<span class="hint" style="color:var(--warn)">새 버전</span></a>
+		<a data-s="backup"><svg class="ico"><use href="#i-archive"/></svg>백업·복원</a>
+	</nav>
+</template>
+
+<template id="shell-bottom">
+	<div class="footer"><span class="pill ok">어레이 시작됨</span><span>마지막 동기화 9시간 전 · 동기화 후 변경 12개</span></div>
+</template>
+
+<div class="frames">
+
+<!-- 1. Network -->
+<section id="network">
+	<p class="frame-title">1. 설정 › 네트워크 <small>고정 IP 로 바꾸는 중 — 지금 DHCP 값이 미리 채워짐</small></p>
+	<div class="screen" data-shell data-section="network">
+		<div class="settings">
+			<div data-nav></div>
+			<div class="content">
+				<h1>네트워크</h1>
+				<p class="lead">이 서버의 주소와 이름 서버(DNS). 잘못 바꿔도 90초 안에 확인하지 않으면 원래대로 돌아갑니다.</p>
+				<div class="grid">
+					<div class="panel span2">
+						<h2><svg class="ico"><use href="#i-net"/></svg>유선 랜 1 <span class="mono muted" style="font-weight:400">enp3s0 · 00:15:5D:01:02:03</span><span class="apply">확인 후 저장</span></h2>
+						<div class="row wrap" style="gap:16px;margin-bottom:12px">
+							<span class="pill ok">연결됨 · 1 Gbps</span>
+							<span><span class="muted">지금 주소</span> <span class="mono">192.168.0.23/24</span> <span class="muted">(DHCP)</span></span>
+							<span><span class="muted">게이트웨이</span> <span class="mono">192.168.0.1</span></span>
+							<span><span class="muted">DNS</span> <span class="mono">192.168.0.1</span></span>
+						</div>
+						<div class="row" style="gap:14px">
+							<span class="muted">주소 받는 방식</span>
+							<span class="seg"><span>자동 (DHCP)</span><span class="on">고정 IP</span></span>
+						</div>
+						<div class="note info" style="margin-top:10px"><svg class="ico"><use href="#i-info"/></svg><span>지금 받은 값으로 채웠습니다. 보통 <b>IP 주소</b>의 마지막 숫자만 바꾸면 됩니다. 공유기의 DHCP 범위 밖 주소를 권장합니다.</span></div>
+						<div class="fields">
+							<div class="field"><label>IP 주소</label><div class="input focus mono">192.168.0.50</div></div>
+							<div class="field"><label>서브넷</label><div class="input mono">/24<span class="suffix">255.255.255.0</span></div></div>
+							<div class="field"><label>게이트웨이 (공유기)</label><div class="input mono">192.168.0.1</div></div>
+							<div class="field"><label>DNS 서버</label><div class="input mono">192.168.0.1, 1.1.1.1</div></div>
+						</div>
+						<div class="note ok" style="margin-top:10px"><svg class="ico"><use href="#i-check"/></svg><span>192.168.0.50 은 같은 대역이고 지금 쓰는 기기가 없습니다.</span></div>
+						<div class="actions"><span class="grow caption muted">적용하면 새 주소 https://192.168.0.50/ 에서 확인해야 저장됩니다.</span><span class="btn ghost">취소</span><span class="btn primary">적용…</span></div>
+					</div>
+					<div class="panel">
+						<h2>Wake-on-LAN<span class="apply">즉시</span></h2>
+						<div class="row between"><span>네트워크로 서버 깨우기</span><span class="toggle on"></span></div>
+						<p class="caption muted" style="margin:8px 0 0">다른 PC 에서 MAC <span class="mono">00:15:5D:01:02:03</span> 으로 매직 패킷을 보내면 켜집니다.</p>
+					</div>
+					<div class="panel collapsed"><svg class="ico"><use href="#i-chev"/></svg>고급 — MTU, IPv6, 링크 묶기·VLAN (2단계)</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+
+<!-- 2. Confirm flow -->
+<section id="confirm">
+	<p class="frame-title">2. 적용 → 새 주소에서 확인 → 없으면 자동 되돌리기 <small>왼쪽: 적용 전 확인 창 · 오른쪽: 새 주소에서 열리는 확인 페이지</small></p>
+	<div class="screen">
+		<div class="split">
+			<div style="position:relative">
+				<div class="label">적용 전 (기존 주소 192.168.0.23)</div>
+				<div class="dim" style="position:relative;height:560px;padding:20px">
+					<div class="panel" style="opacity:.6"><h2>유선 랜 1</h2><div class="fields"><div class="field"><label>IP 주소</label><div class="input mono">192.168.0.50</div></div><div class="field"><label>게이트웨이</label><div class="input mono">192.168.0.1</div></div></div></div>
+					<div class="dialog" style="top:60px;width:560px">
+						<h3>네트워크 설정 적용</h3>
+						<div class="diff">
+							<span class="muted">방식</span><span class="from">자동 (DHCP)</span><svg class="ico muted"><use href="#i-arrow"/></svg><span class="to">고정 IP</span>
+							<span class="muted">IP 주소</span><span class="from mono">192.168.0.23</span><svg class="ico muted"><use href="#i-arrow"/></svg><span class="to mono">192.168.0.50</span>
+							<span class="muted">DNS</span><span class="from mono">192.168.0.1</span><svg class="ico muted"><use href="#i-arrow"/></svg><span class="to mono">192.168.0.1, 1.1.1.1</span>
+						</div>
+						<div class="note warn"><svg class="ico"><use href="#i-alert"/></svg><span>적용하면 이 화면의 연결이 끊깁니다. <b>https://192.168.0.50/</b> 로 접속해 <b>90초 안에 확인</b>을 누르세요. 누르지 않으면 원래 주소로 돌아갑니다. 공유 폴더(SMB)와 앱은 새 주소로 다시 연결하세요.</span></div>
+						<div class="check" style="margin-top:12px"><span class="box on"></span><span>새 주소로 접속해 확인하겠습니다</span></div>
+						<div class="actions"><span class="btn ghost">취소</span><span class="btn primary">적용</span></div>
+					</div>
+				</div>
+			</div>
+			<div>
+				<div class="label">새 주소 https://192.168.0.50/confirm</div>
+				<div class="confirm-page">
+					<div class="panel confirm-card">
+						<h2 style="justify-content:center;font-size:16px">새 네트워크 설정 확인</h2>
+						<div class="ringwrap">
+							<svg class="ring" viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="#2a2a2a" stroke-width="9"/><circle cx="60" cy="60" r="52" fill="none" stroke="url(#g)" stroke-width="9" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="101" transform="rotate(-90 60 60)"/><defs><linearGradient id="g"><stop offset="0" stop-color="#ff8c2f"/><stop offset="1" stop-color="#e22828"/></linearGradient></defs></svg>
+							<b><span>62<small>초 남음</small></span></b>
+						</div>
+						<p style="margin:0 0 4px">이 페이지가 열렸다면 새 주소가 잘 동작합니다.</p>
+						<p class="caption muted" style="margin:0 0 14px">확인을 누르면 설정이 부팅 USB 에 저장됩니다. 브라우저가 인증서 경고를 한 번 더 보여 줄 수 있습니다 (새 주소용 인증서).</p>
+						<div class="row" style="justify-content:center;gap:8px"><span class="btn">되돌리기</span><span class="btn primary"><svg class="ico"><use href="#i-check"/></svg>확인하고 저장</span></div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+
+<!-- 3. Security -->
+<section id="security">
+	<p class="frame-title">3. 설정 › 보안 <small>켜진 서비스만 포트가 열림 — SSH 꺼짐 = 22 닫힘, host 네트워크 앱 포트 자동</small></p>
+	<div class="screen" data-shell data-section="security">
+		<div class="settings">
+			<div data-nav></div>
+			<div class="content">
+				<h1>보안</h1>
+				<p class="lead">방화벽은 집·사무실 네트워크(LAN)에서 오는 연결만 받습니다. 공유기에서 포트를 열어도 밖에서는 닿지 않습니다.</p>
+				<div class="grid">
+					<div class="panel">
+						<h2><svg class="ico"><use href="#i-shield"/></svg>방화벽<span class="apply">확인 후 저장</span></h2>
+						<div class="row between"><span>방화벽 사용</span><span class="toggle on"></span></div>
+						<p class="muted caption" style="margin:12px 0 6px">허용할 네트워크</p>
+						<div class="seg"><span class="on">사설망 전체 (권장)</span><span>직접 입력</span></div>
+						<div class="chips" style="margin-top:8px"><span class="chip mono">10.0.0.0/8</span><span class="chip mono">172.16.0.0/12</span><span class="chip mono">192.168.0.0/16</span><span class="chip mono">fc00::/7</span><span class="chip mono">fe80::/10</span></div>
+						<div class="note ok" style="margin-top:10px"><svg class="ico"><use href="#i-check"/></svg><span>지금 접속한 주소 192.168.0.12 는 허용 범위 안입니다.</span></div>
+					</div>
+					<div class="panel">
+						<h2><svg class="ico"><use href="#i-lock"/></svg>관리 화면<span class="apply">확인 후 저장</span></h2>
+						<div class="fields" style="margin-top:0">
+							<div class="field"><label>HTTPS 포트</label><div class="input mono">443</div></div>
+							<div class="field"><label>HTTP 포트</label><div class="input mono">80</div></div>
+						</div>
+						<div class="row between" style="margin-top:12px"><span>HTTP 로 오면 HTTPS 로 이동</span><span class="toggle on"></span></div>
+						<div class="row between" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
+							<span><span class="muted">인증서</span> 자체 서명 · <span class="muted">2027-12-01 까지</span></span>
+							<span class="row" style="gap:6px"><span class="btn">다시 만들기</span><span class="btn"><svg class="ico"><use href="#i-up"/></svg>내 인증서 올리기</span></span>
+						</div>
+					</div>
+					<div class="panel span2">
+						<h2>열린 포트 <span class="muted caption" style="font-weight:400">켜진 서비스에 따라 자동으로 열고 닫습니다 · 모두 LAN 에서만</span></h2>
+						<table>
+							<thead><tr><th class="num" style="width:90px">포트</th><th>서비스</th><th>열린 이유</th><th style="width:120px">상태</th></tr></thead>
+							<tbody>
+								<tr><td class="num mono">443</td><td>관리 화면 (HTTPS)</td><td class="muted">항상</td><td><span class="pill ok">열림</span></td></tr>
+								<tr><td class="num mono">80</td><td>관리 화면 → HTTPS 이동</td><td class="muted">HTTPS 이동 켜짐</td><td><span class="pill ok">열림</span></td></tr>
+								<tr><td class="num mono">445</td><td>공유 폴더 (SMB)</td><td class="muted">공유 3개</td><td><span class="pill ok">열림</span></td></tr>
+								<tr><td class="num mono" title="3702, 5353, 5355, 5357">5353 외 3</td><td>네트워크에서 이 서버 찾기 (Windows·macOS)</td><td class="muted">공유가 있을 때</td><td><span class="pill ok">열림</span></td></tr>
+								<tr><td class="num mono">8123</td><td>Home Assistant <span class="pill plain info">host 네트워크 앱</span></td><td class="muted">앱 실행 중</td><td><span class="pill ok">열림</span></td></tr>
+								<tr><td class="num mono">8096</td><td>Jellyfin <span class="pill plain">Docker</span></td><td class="muted">앱 포트 (컨테이너로 전달)</td><td><span class="pill ok">열림</span></td></tr>
+								<tr class="off"><td class="num mono">22</td><td>SSH</td><td>설정 › 터미널에서 꺼짐</td><td><span class="pill">닫힘</span></td></tr>
+							</tbody>
+						</table>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+
+<!-- 4. Storage + apps + power + backup -->
+<section id="storage">
+	<p class="frame-title">4. 설정 › 저장소 (+ 앱·전원·백업 카드 모양) <small>cron 대신 쉬운 선택, 디스크 대기 시간, 고급은 접힘</small></p>
+	<div class="screen" data-shell data-section="storage">
+		<div class="settings">
+			<div data-nav></div>
+			<div class="content">
+				<h1>저장소</h1>
+				<p class="lead">패리티 동기화·검사 일정과 디스크 동작. 저장하면 freeraidd 가 몇 초 재시작합니다 (어레이·공유는 그대로).</p>
+				<div class="grid three">
+					<div class="panel">
+						<h2>동기화 일정<span class="apply">재시작</span></h2>
+						<div class="seg"><span class="on">매일</span><span>매주</span><span>매월</span><span>끄기</span></div>
+						<div class="row" style="margin-top:10px"><span class="muted">시각</span><div class="input mono" style="width:90px">03:00</div></div>
+						<p class="caption muted" style="margin:10px 0 0">바뀐 파일을 패리티에 반영합니다. 매일을 권장합니다.</p>
+						<div class="check" style="margin-top:10px"><span class="box on"></span><span class="caption">한 번에 <b>50개</b> 넘게 지워졌으면 동기화하지 않고 알림 (실수·랜섬웨어 보호)</span></div>
+					</div>
+					<div class="panel">
+						<h2>검사 일정<span class="apply">재시작</span></h2>
+						<div class="seg"><span>매일</span><span class="on">매주</span><span>매월</span><span>끄기</span></div>
+						<div class="row" style="margin-top:10px"><div class="input" style="width:90px">일요일</div><div class="input mono" style="width:80px">05:00</div></div>
+						<div class="row" style="margin-top:10px"><span class="muted caption">한 번에</span><div class="input mono" style="width:70px">8<span class="suffix">%</span></div><span class="muted caption">· 10일 넘게 안 본 데이터부터</span></div>
+						<p class="caption muted" style="margin:10px 0 0">디스크의 조용한 손상을 찾습니다. 약 13주에 한 바퀴.</p>
+					</div>
+					<div class="panel">
+						<h2>디스크 대기<span class="apply">즉시</span></h2>
+						<div class="row"><span>사용하지 않으면</span><div class="input" style="width:110px">30분 뒤</div><span>멈춤</span></div>
+						<table style="margin-top:10px">
+							<tbody>
+								<tr><td>parity1</td><td><span class="pill">대기</span></td></tr>
+								<tr><td>disk1</td><td><span class="pill ok">동작 중</span></td></tr>
+								<tr><td>disk2</td><td><span class="pill">대기</span></td></tr>
+								<tr><td>disk3</td><td><span class="pill">대기</span></td></tr>
+							</tbody>
+						</table>
+						<div class="note warn" style="margin-top:8px"><svg class="ico"><use href="#i-alert"/></svg><span>SSD 캐시가 없어 앱·기록이 disk1 을 자주 깨웁니다.</span></div>
+					</div>
+					<div class="panel collapsed span2"><svg class="ico"><use href="#i-chev"/></svg>고급 — 새 파일을 어느 디스크에 둘지 (지금: 한 디스크에 모으기, 권장) · 최소 여유 공간 · 새 디스크 파일 시스템 (XFS) · 어레이 자동 시작 (켜짐)</div>
+					<div class="panel">
+						<h2><svg class="ico"><use href="#i-box"/></svg>앱 데이터 백업<span class="apply">재시작</span></h2>
+						<div class="row"><div class="input" style="width:100px">매주 월</div><div class="input mono" style="width:80px">04:00</div><span class="muted caption">앱마다</span><div class="input mono" style="width:56px">4<span class="suffix">개</span></div></div>
+						<p class="caption muted" style="margin:8px 0 0">→ /mnt/user/backups/appdata · 마지막 백업 2일 전</p>
+					</div>
+					<div class="panel">
+						<h2><svg class="ico"><use href="#i-power"/></svg>전원</h2>
+						<div class="row"><span class="btn">재시작…</span><span class="btn danger">종료…</span></div>
+						<p class="caption muted" style="margin:8px 0 0">종료 전에 앱 → 공유 → 디스크 순서로 안전하게 멈춥니다. 다시 켜려면 전원 버튼 (또는 Wake-on-LAN).</p>
+					</div>
+					<div class="panel span2">
+						<h2><svg class="ico"><use href="#i-archive"/></svg>설정 백업·복원</h2>
+						<p class="caption" style="margin:0 0 10px">공유·사용자·앱·알림·어레이 구성 <span class="muted">(관리자 비밀번호는 넣지 않음)</span></p>
+						<div class="row" style="gap:8px"><span class="btn"><svg class="ico"><use href="#i-down"/></svg>내려받기</span><span class="check caption"><span class="box"></span>HTTPS 키 포함</span><span class="grow" style="flex:1"></span><span class="btn"><svg class="ico"><use href="#i-up"/></svg>복원할 파일 올리기…</span></div>
+						<div class="note warn" style="margin-top:8px"><svg class="ico"><use href="#i-alert"/></svg><span>파일에 공유 사용자 비밀번호 정보가 들어 있습니다. 안전한 곳에 보관하세요. USB 가 고장 나면 새 USB 에 이 파일을 올려 그대로 되돌립니다.</span></div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+
+<!-- 5. Console recovery -->
+<section id="console">
+	<p class="frame-title">5. 콘솔 복구 (모니터를 연결했을 때) <small>화면에 들어갈 수 없을 때 — 서버 앞에 있는 사람만 쓸 수 있음</small></p>
+	<div class="screen"><div class="tty"><span class="hl"> freeRaid  mynas</span>                                      <span class="t-dim">tty1</span>
+
+   웹 화면:   <span class="grn">https://192.168.0.50/</span>
+              <span class="t-dim">(고정 IP · 유선 랜 1 연결됨 1 Gbps)</span>
+
+   웹 화면에 들어갈 수 없나요?
+
+     <span class="key">1</span>  네트워크를 처음 상태(자동, DHCP)로 되돌리기
+     <span class="key">2</span>  방화벽을 한 번 끄기 (다음 재시작 때 다시 켜짐)
+     <span class="key">3</span>  관리 화면 포트를 기본값(80/443)으로 되돌리기
+     <span class="key">4</span>  지금 주소 다시 보기
+
+   <span class="t-dim">관리자 비밀번호를 잊었다면 웹 로그인 화면의 "비밀번호를 잊었어요"를 쓰세요.</span>
+   <span class="t-dim">이 메뉴는 이 화면 앞에서만 동작합니다 (네트워크로는 쓸 수 없음).</span>
+
+   선택: _</div></div>
+</section>
+
+<!-- 6. Mobile -->
+<section id="mobile">
+	<p class="frame-title">6. 모바일 (390px) <small>섹션 목록이 위쪽 가로 스크롤로</small></p>
+	<div class="screen mobile">
+		<div class="accent-line"></div>
+		<div class="header"><span class="logo">fR</span><span class="server-name">mynas</span><span class="pill ok">정상</span><span class="grow"></span><svg class="ico lg muted"><use href="#i-menu"/></svg></div>
+		<div class="tabs"><span class="tab">대시보드</span><span class="tab">디스크</span><span class="tab">공유폴더</span><span class="tab on">설정</span></div>
+		<div class="mnav"><span>일반</span><span class="on">네트워크</span><span>보안</span><span>터미널</span><span>저장소</span></div>
+		<div class="content">
+			<div class="panel">
+				<h2>유선 랜 1<span class="apply">확인 후 저장</span></h2>
+				<div class="row wrap" style="gap:8px;margin-bottom:10px"><span class="pill ok">연결됨 · 1 Gbps</span><span class="mono caption">192.168.0.23 (DHCP)</span></div>
+				<span class="seg"><span>자동 (DHCP)</span><span class="on">고정 IP</span></span>
+				<div class="fields">
+					<div class="field"><label>IP 주소</label><div class="input focus mono">192.168.0.50</div></div>
+					<div class="field"><label>서브넷</label><div class="input mono">/24<span class="suffix">255.255.255.0</span></div></div>
+					<div class="field"><label>게이트웨이 (공유기)</label><div class="input mono">192.168.0.1</div></div>
+					<div class="field"><label>DNS 서버</label><div class="input mono">192.168.0.1, 1.1.1.1</div></div>
+				</div>
+				<div class="actions"><span class="btn ghost">취소</span><span class="btn primary">적용…</span></div>
+			</div>
+		</div>
+	</div>
+</section>
+
+</div>
+<script>
+	// Shell + section nav into every [data-shell] screen.
+	for (const s of document.querySelectorAll('[data-shell]')) {
+		s.prepend(document.getElementById('shell-top').content.cloneNode(true));
+		s.append(document.getElementById('shell-bottom').content.cloneNode(true));
+		const nav = document.getElementById('snav').content.cloneNode(true);
+		nav.querySelector(`[data-s="${s.dataset.section}"]`)?.classList.add('on');
+		s.querySelector('[data-nav]').replaceWith(nav);
+	}
+	// #name shows one frame only (used to render the PNGs in docs/ko/mockups/).
+	const one = location.hash.slice(1);
+	if (one) {
+		document.body.classList.add('single');
+		for (const sec of document.querySelectorAll('.frames > section')) if (sec.id !== one) sec.remove();
+	}
+</script>
+</body>
+</html>
