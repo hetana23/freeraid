@@ -17,10 +17,13 @@ Docker apps and VMs — managed from a web browser.
 - **Migration:** copy files in from NTFS/exFAT/ext4/xfs/btrfs disks and from
   Synology SHR/Basic disk sets, read-only.
 - **Shares:** SMB with share users, LAN-only, discoverable from Windows and macOS.
+- **SSD cache pool:** one SSD or a two-SSD btrfs mirror at `/mnt/cache` for
+  app/VM data and fast shares, SSD wear and writes-per-day with warnings,
+  weekly TRIM.
 - **System:** runs from RAM off a USB stick, A/B updates with automatic
   fallback, web login with a recovery key, HTTPS, LAN-only firewall, SSH
   (keys or the admin password), notifications (email, Telegram, Discord).
-- **Planned:** SSD cache pool, Docker (Compose), VMs — see [docs/ROADMAP.md](docs/ROADMAP.md).
+- **Planned:** Docker (Compose), VMs, cache backups — see [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ![Dashboard (mock data)](docs/screenshot-dashboard.png)
 

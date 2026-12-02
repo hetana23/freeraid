@@ -144,7 +144,7 @@ func (b *Backend) checkReplace(ctx context.Context, rp ReplaceParams) (replaceme
 			return refuse("%s는 사용 중 (%s에 마운트됨)", d.Name, strings.Join(p.Mountpoints, ", "))
 		}
 	}
-	for _, m := range b.members() {
+	for _, m := range b.inUse() {
 		if m.ID == rp.ID || (b.resolve(m.ID) != "" && b.resolve(m.ID) == d.Device) {
 			return refuse("%s는 이미 어레이의 %s", d.Name, m.Name)
 		}

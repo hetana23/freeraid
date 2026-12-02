@@ -218,3 +218,47 @@ func TestLsblkErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestSSDWear(t *testing.T) {
+	cases := map[string]struct {
+		json         string
+		used         int
+		written      uint64
+		hours        int
+		perDay, left bool
+	}{
+		"nvme": {`{"smartctl":{"exit_status":0},"smart_status":{"passed":true},"power_on_time":{"hours":8760},
+			"nvme_smart_health_information_log":{"critical_warning":0,"percentage_used":12,"data_units_written":20000000}}`,
+			12, 20000000 * 512000, 8760, true, true},
+		"samsung sata": {`{"smartctl":{"exit_status":0},"smart_status":{"passed":true},"power_on_time":{"hours":4380},
+			"ata_smart_attributes":{"table":[{"id":177,"name":"Wear_Leveling_Count","value":97,"raw":{"value":30}},
+			{"id":241,"name":"Total_LBAs_Written","value":99,"raw":{"value":100000000000}}]}}`,
+			3, 100000000000 * 512, 4380, true, true},
+		"intel sata": {`{"smartctl":{"exit_status":0},"smart_status":{"passed":true},
+			"ata_smart_attributes":{"table":[{"id":233,"name":"Media_Wearout_Indicator","value":88,"raw":{"value":0}}]}}`,
+			12, 0, 0, false, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			d := &Discoverer{run: func(context.Context, string, ...string) ([]byte, error) { return []byte(c.json), nil }}
+			disk := storage.Disk{Device: "/dev/x", Rotational: false}
+			d.readSMART(context.Background(), &disk)
+			w := disk.Wear
+			if w == nil || w.UsedPercent != c.used || w.WrittenBytes != c.written || w.PowerOnHours != c.hours {
+				t.Fatalf("wear = %+v", w)
+			}
+			if (w.PerDay() > 0) != c.perDay || (w.YearsLeft() > 0) != c.left {
+				t.Errorf("perDay=%d yearsLeft=%.1f", w.PerDay(), w.YearsLeft())
+			}
+		})
+	}
+	// HDDs get no wear.
+	d := &Discoverer{run: func(context.Context, string, ...string) ([]byte, error) {
+		return []byte(cases["samsung sata"].json), nil
+	}}
+	hdd := storage.Disk{Device: "/dev/y", Rotational: true}
+	d.readSMART(context.Background(), &hdd)
+	if hdd.Wear != nil {
+		t.Error("an HDD must not report SSD wear")
+	}
+}

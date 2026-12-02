@@ -13,6 +13,14 @@ import (
 // by a router port-forward still refuses everyone outside the LAN.
 const LANOnly = "127. 10. 172.16.0.0/12 192.168. fe80::/10 fc00::/7"
 
+// sharePath is where a share lives: the pool, or the cache pool directly.
+func sharePath(s config.Share, pool string) string {
+	if s.Storage == "cache" {
+		return path.Join(config.CacheMount, s.Name)
+	}
+	return path.Join(pool, s.Name)
+}
+
 // RenderConf renders smb.conf. Every value comes from a validated config.
 func RenderConf(shares []config.Share, pool, passdb string) string {
 	var b strings.Builder
@@ -48,7 +56,7 @@ func RenderConf(shares []config.Share, pool, passdb string) string {
 `, passdb, LANOnly)
 	for _, s := range shares {
 		fmt.Fprintf(&b, "\n[%s]\n", s.Name)
-		fmt.Fprintf(&b, "\tpath = %s\n", path.Join(pool, s.Name))
+		fmt.Fprintf(&b, "\tpath = %s\n", sharePath(s, pool))
 		if s.Comment != "" {
 			fmt.Fprintf(&b, "\tcomment = %s\n", s.Comment)
 		}

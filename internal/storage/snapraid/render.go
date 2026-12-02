@@ -41,13 +41,14 @@ type Layout struct {
 	Content []string // content file paths, one per chosen data disk
 	Pool    config.PoolConfig
 	Exclude []string
+	Cache   *CacheLayout // nil: no cache pool
 }
 
 // NewLayout resolves mount points and content file locations.
 // The config must already be validated.
 func NewLayout(s config.SnapRAIDConfig) Layout {
 	s = s.WithDefaults()
-	l := Layout{Pool: s.Pool, Exclude: s.Exclude}
+	l := Layout{Pool: s.Pool, Exclude: s.Exclude, Cache: newCacheLayout(s.Cache)}
 	for i, id := range s.Parity {
 		name := fmt.Sprintf("parity%d", i+1)
 		l.Parity = append(l.Parity, Disk{Name: name, ID: id, Dir: "/mnt/" + name})

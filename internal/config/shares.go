@@ -19,6 +19,17 @@ type Share struct {
 	Access    string   `yaml:"access"`
 	Users     []string `yaml:"users,omitempty"`      // read and write
 	ReadUsers []string `yaml:"read_users,omitempty"` // read only
+	// Storage: array (default, /mnt/user/<name>, parity-protected) or cache
+	// (/mnt/cache/<name> directly, for data that changes often).
+	Storage string `yaml:"storage,omitempty"`
+}
+
+// Path is the folder a share serves.
+func (s Share) Path() string {
+	if s.Storage == "cache" {
+		return CacheMount + "/" + s.Name
+	}
+	return "/mnt/user/" + s.Name
 }
 
 // ShareUser is an SMB account. Its password hash lives in the Samba
@@ -87,6 +98,9 @@ func validateShares(shares []Share, users []ShareUser) error {
 			errs = append(errs, fmt.Errorf("shares: %s is listed twice (names are case-insensitive)", s.Name))
 		}
 		seen[strings.ToLower(s.Name)] = true
+		if s.Storage != "" && s.Storage != "array" && s.Storage != "cache" {
+			errs = append(errs, fmt.Errorf("shares: %s: storage %q is not array or cache", s.Name, s.Storage))
+		}
 		switch s.Access {
 		case AccessPrivate, AccessPublicRead, AccessPublic:
 		default:

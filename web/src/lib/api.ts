@@ -24,6 +24,23 @@ export interface Disk {
 	transport: string;
 	system: boolean; // holds the running OS — never assign to the array
 	partitions: Partition[] | null;
+	wear?: SSDWear | null; // SSDs: from SMART
+}
+
+// SSDWear: how worn an SSD is (docs/ko/design-cache-pool.md §5).
+export interface SSDWear {
+	usedPercent: number; // manufacturer's estimate, 100 = rated life used; -1 unknown
+	writtenBytes: number; // 0 unknown
+	powerOnHours: number;
+}
+
+export interface CacheStatus {
+	mounted: boolean;
+	mount: string;
+	filesystem: string; // xfs | ext4 | btrfs | btrfs-raid1
+	devices: string[];
+	sizeBytes: number;
+	usedBytes: number;
 }
 
 export interface Partition {
@@ -47,6 +64,7 @@ export interface ArrayStatus {
 	stoppedByUser: boolean;
 	problems: string[] | null;
 	rebuildPending?: string[]; // replaced slots still to be rebuilt from parity
+	cache?: CacheStatus | null; // SSD cache pool, when one is set up
 }
 
 export interface SnapshotInfo {
@@ -119,7 +137,10 @@ export interface Share {
 	readUsers?: string[];
 	path?: string;
 	exists?: boolean;
+	storage?: ShareStorage;
 }
+
+export type ShareStorage = 'array' | 'cache';
 
 export interface ShareInput {
 	name: string;
@@ -127,6 +148,7 @@ export interface ShareInput {
 	access: ShareAccess;
 	users: string[];
 	readUsers: string[];
+	storage?: ShareStorage;
 }
 
 export interface ShareUser {

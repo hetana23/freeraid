@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"os"
 	"os/user"
-	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -31,6 +30,8 @@ type Share struct {
 	Path      string   `json:"path"`
 	// Exists: the pool folder is there (false while the array is stopped).
 	Exists bool `json:"exists"`
+	// Storage: array (parity-protected pool) or cache (SSD pool).
+	Storage string `json:"storage"`
 	// Fields the dashboard already shows (shared with the mock inventory).
 	UsedBytes uint64 `json:"usedBytes"`
 	SMB       bool   `json:"smb"`
@@ -66,6 +67,7 @@ type Manager struct {
 	Run      sysexec.Runner
 	RunInput func(ctx context.Context, input []byte, name string, args ...string) (sysexec.Result, error)
 	PoolUp   func() bool             // is the pool mounted?
+	CacheUp  func() bool             // is the cache pool mounted?
 	HasUser  func(name string) bool  // does the Linux account exist?
 	Chown    func(path string) error // give a new share folder to nobody:users
 	// FixTree makes an existing folder usable through SMB (nobody:users,
@@ -91,6 +93,7 @@ func New(cfg config.Config, configPath string, writable bool, pool string) *Mana
 			fi, err := os.Stat(pool)
 			return err == nil && fi.IsDir() && isMountPoint(pool)
 		},
+		CacheUp: func() bool { return isMountPoint(config.CacheMount) },
 		HasUser: func(n string) bool { _, err := user.Lookup(n); return err == nil },
 		Chown:   chownNobodyUsers,
 		FixTree: func(dir string) { go fixTree(dir) },
@@ -104,7 +107,20 @@ func New(cfg config.Config, configPath string, writable bool, pool string) *Mana
 	}
 }
 
-func (m *Manager) dir(name string) string { return m.Root + path.Join(m.Pool, name) }
+func (m *Manager) dir(s config.Share) string { return m.Root + sharePath(s, m.Pool) }
+
+// served are the shares whose storage is mounted: a cache share while the
+// cache is missing is left out of smb.conf (writes would land in RAM).
+func (m *Manager) served() []config.Share {
+	var out []config.Share
+	for _, s := range m.shares {
+		if s.Storage == "cache" && (m.CacheUp == nil || !m.CacheUp()) {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
 
 // List returns the configured shares.
 func (m *Manager) List() []Share {
@@ -112,9 +128,9 @@ func (m *Manager) List() []Share {
 	defer m.mu.Unlock()
 	out := []Share{}
 	for _, s := range m.shares {
-		fi, err := os.Stat(m.dir(s.Name))
+		fi, err := os.Stat(m.dir(s))
 		out = append(out, Share{Name: s.Name, Comment: s.Comment, Access: s.Access,
-			Users: nonNil(s.Users), ReadUsers: nonNil(s.ReadUsers), Path: path.Join(m.Pool, s.Name),
+			Users: nonNil(s.Users), ReadUsers: nonNil(s.ReadUsers), Path: sharePath(s, m.Pool), Storage: storageOf(s),
 			Exists: err == nil && fi.IsDir(), SMB: true})
 	}
 	return out
@@ -174,14 +190,15 @@ func (m *Manager) apply(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Dir(m.Passdb), 0o700); err != nil {
 		return fmt.Errorf("samba password directory: %w", err)
 	}
-	if err := writeAtomic(m.SmbConf, []byte(RenderConf(m.shares, m.Pool, m.Passdb))); err != nil {
+	served := m.served()
+	if err := writeAtomic(m.SmbConf, []byte(RenderConf(served, m.Pool, m.Passdb))); err != nil {
 		return err
 	}
-	if len(m.shares) == 0 || !m.PoolUp() {
+	if len(served) == 0 || !m.PoolUp() {
 		return m.stop(ctx)
 	}
-	for _, s := range m.shares {
-		if err := m.ensureDir(s.Name); err != nil {
+	for _, s := range served {
+		if err := m.ensureDir(s); err != nil {
 			return err
 		}
 	}
@@ -220,13 +237,19 @@ func (m *Manager) ensureAccount(ctx context.Context, name string) error {
 		"--shell", "/usr/sbin/nologin", "--gid", "users", "--no-user-group", name)
 }
 
-func (m *Manager) ensureDir(name string) error {
-	d := m.dir(name)
+func (m *Manager) ensureDir(s config.Share) error {
+	d := m.dir(s)
 	if fi, err := os.Stat(d); err == nil && fi.IsDir() {
 		return nil
 	}
 	if err := os.Mkdir(d, 0o775); err != nil && !os.IsExist(err) {
 		return fmt.Errorf("create share folder %s: %w", d, err)
+	}
+	// Share users reach the folder through the "users" group; the umask
+	// (022) would leave it 0755 and Samba then denies writes (seen in the
+	// VM on a new cache share: check_parent_access ACCESS_DENIED).
+	if err := os.Chmod(d, 0o775); err != nil {
+		return err
 	}
 	if m.Chown != nil {
 		return m.Chown(d)
@@ -285,7 +308,7 @@ func (m *Manager) CreateShare(ctx context.Context, s config.Share) error {
 	if err := config.ValidShareName(s.Name); err != nil {
 		return &RefusedError{Reason: err.Error()}
 	}
-	_, statErr := os.Stat(m.dir(s.Name))
+	_, statErr := os.Stat(m.dir(s))
 	existed := statErr == nil
 	err := m.change(ctx, func(shares []config.Share, users []config.ShareUser) ([]config.Share, []config.ShareUser, error) {
 		if shareIndex(shares, s.Name) >= 0 {
@@ -297,19 +320,20 @@ func (m *Manager) CreateShare(ctx context.Context, s config.Share) error {
 	// root: SMB writes as nobody, so hand the tree over (seen in the VM:
 	// "access denied" on a share over an existing root-owned folder).
 	if err == nil && existed && m.FixTree != nil {
-		m.FixTree(m.dir(s.Name))
+		m.FixTree(m.dir(s))
 	}
 	return err
 }
 
-// UpdateShare replaces a share's settings (the name stays).
+// UpdateShare replaces a share's settings. The name and the storage stay:
+// moving a share between the array and the cache would leave its files behind.
 func (m *Manager) UpdateShare(ctx context.Context, name string, s config.Share) error {
 	return m.change(ctx, func(shares []config.Share, users []config.ShareUser) ([]config.Share, []config.ShareUser, error) {
 		i := shareIndex(shares, name)
 		if i < 0 {
 			return nil, nil, ErrNotFound
 		}
-		s.Name = shares[i].Name
+		s.Name, s.Storage = shares[i].Name, shares[i].Storage
 		shares[i] = s
 		return shares, users, nil
 	})
@@ -424,6 +448,13 @@ func (m *Manager) DeleteUser(ctx context.Context, name string) error {
 	return nil
 }
 
+func storageOf(s config.Share) string {
+	if s.Storage == "cache" {
+		return "cache"
+	}
+	return "array"
+}
+
 func nonNil(s []string) []string {
 	if s == nil {
 		return []string{}
@@ -477,6 +508,9 @@ func fixTree(dir string) {
 	})
 	slog.Info("share permissions fixed", "dir", dir, "entries", n, "took", time.Since(start).Round(time.Millisecond), "err", err)
 }
+
+// ChownNobodyUsers gives p to nobody:users (the owner of everything shared).
+func ChownNobodyUsers(p string) error { return chownNobodyUsers(p) }
 
 func chownNobodyUsers(p string) error {
 	uid, gid := 65534, 100

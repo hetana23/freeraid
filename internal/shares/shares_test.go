@@ -227,3 +227,60 @@ func TestPoolDownStopsServices(t *testing.T) {
 		t.Errorf("calls: %v", f.calls)
 	}
 }
+
+func TestCacheShare(t *testing.T) {
+	m, f := newManager(t)
+	ctx := context.Background()
+	share := config.Share{Name: "games", Access: config.AccessPublic, Storage: "cache"}
+	// No cache pool configured: refused.
+	if err := m.CreateShare(ctx, share); err == nil {
+		t.Fatal("a cache share without a cache pool must be refused")
+	}
+	cfg, _ := config.Load(m.ConfigPath, false)
+	cfg.Storage = config.StorageConfig{Backend: "snapraid", SnapRAID: &config.SnapRAIDConfig{
+		Parity: []string{"ata-P"}, Data: []config.DataSlot{{Slot: "disk1", ID: "ata-A"}},
+		Cache: &config.CacheConfig{Devices: []string{"nvme-Fast_SSD_123"}}}}
+	if err := config.Save(m.ConfigPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+	cacheUp := false
+	m.CacheUp = func() bool { return cacheUp }
+	if err := m.CreateShare(ctx, config.Share{Name: "media", Access: config.AccessPublic}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CreateShare(ctx, share); err != nil {
+		t.Fatal(err)
+	}
+	conf, _ := os.ReadFile(m.SmbConf)
+	if strings.Contains(string(conf), "[games]") {
+		t.Errorf("an unmounted cache share must not be served (writes would land in RAM):\n%s", conf)
+	}
+	if _, err := os.Stat(filepath.Join(m.Root, "mnt/cache/games")); err == nil {
+		t.Error("no folder may be made under an unmounted /mnt/cache")
+	}
+	cacheUp = true
+	os.MkdirAll(filepath.Join(m.Root, "mnt/cache"), 0o755) // the mount point
+	f.calls = nil
+	if err := m.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	conf, _ = os.ReadFile(m.SmbConf)
+	if !strings.Contains(string(conf), "[games]") || !strings.Contains(string(conf), "path = /mnt/cache/games") ||
+		!strings.Contains(string(conf), "path = /mnt/user/media") {
+		t.Errorf("smb.conf:\n%s", conf)
+	}
+	if fi, err := os.Stat(filepath.Join(m.Root, "mnt/cache/games")); err != nil || !fi.IsDir() {
+		t.Error("cache share folder must be created on the cache")
+	}
+	if fi, _ := os.Stat(filepath.Join(m.Root, "mnt/cache/games")); fi != nil && fi.Mode().Perm() != 0o775 {
+		t.Errorf("share folder mode %o, want 775 (group users writes)", fi.Mode().Perm())
+	}
+	for _, s := range m.List() {
+		if s.Name == "games" && (s.Path != "/mnt/cache/games" || s.Storage != "cache" || !s.Exists) {
+			t.Errorf("list: %+v", s)
+		}
+		if s.Name == "media" && s.Storage != "array" {
+			t.Errorf("list: %+v", s)
+		}
+	}
+}

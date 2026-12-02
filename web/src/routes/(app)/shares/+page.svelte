@@ -1,7 +1,7 @@
 <script lang="ts">
 	// SMB shares and share users — docs/ko/design-shares.md.
-	import { api, type Share, type ShareAccess, type ShareInput, type ShareUser } from '#lib/api.ts';
-	import { useShares, useSystem } from '#lib/live.svelte.ts';
+	import { api, type Share, type ShareAccess, type ShareInput, type ShareStorage, type ShareUser } from '#lib/api.ts';
+	import { useArray, useShares, useSystem } from '#lib/live.svelte.ts';
 	import Card from '#lib/ui/Card.svelte';
 	import DataTable from '#lib/ui/DataTable.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -9,6 +9,8 @@
 
 	const shares = useShares();
 	const system = useSystem();
+	const array = useArray();
+	let hasCache = $derived(!!array.data?.cache);
 	let real = $derived(system.data?.backend === 'snapraid');
 	let writable = $derived(!!system.data?.writable);
 	const disabledTitle = '변경하려면 로그인하세요';
@@ -49,16 +51,16 @@
 	// Share form (create or edit).
 	type Perm = 'none' | 'read' | 'write';
 	let editing = $state<string | null>(null); // share name being edited; null = new
-	let form = $state({ name: '', comment: '', access: 'private' as ShareAccess });
+	let form = $state({ name: '', comment: '', access: 'private' as ShareAccess, storage: 'array' as ShareStorage });
 	let perms = $state<Record<string, Perm>>({});
 	function resetForm() {
 		editing = null;
-		form = { name: '', comment: '', access: 'private' };
+		form = { name: '', comment: '', access: 'private', storage: 'array' };
 		perms = {};
 	}
 	function edit(s: Share) {
 		editing = s.name;
-		form = { name: s.name, comment: s.comment, access: s.access ?? 'private' };
+		form = { name: s.name, comment: s.comment, access: s.access ?? 'private', storage: s.storage ?? 'array' };
 		perms = {};
 		for (const u of s.users ?? []) perms[u] = 'write';
 		for (const u of s.readUsers ?? []) perms[u] = 'read';
@@ -69,6 +71,7 @@
 			name: form.name.trim(),
 			comment: form.comment.trim(),
 			access: form.access,
+			storage: form.storage,
 			users: all.filter(([, p]) => p === 'write').map(([u]) => u),
 			readUsers: form.access === 'private' ? all.filter(([, p]) => p === 'read').map(([u]) => u) : []
 		};
@@ -135,14 +138,14 @@
 					{#if s.comment}<span class="muted">{` · ${s.comment}`}</span>{/if}
 					{#if s.path}<div class="mono muted">\\{host}\{s.name}</div>{/if}
 				</td>
-				<td>{s.access ? accessLabel[s.access] : 'SMB'}</td>
+				<td>{s.access ? accessLabel[s.access] : 'SMB'}{#if s.storage === 'cache'}<span class="muted">{' · SSD 캐시'}</span>{/if}</td>
 				<td class="caption">
 					{#if (s.users ?? []).length}<div>읽기·쓰기: {(s.users ?? []).join(', ')}</div>{/if}
 					{#if (s.readUsers ?? []).length}<div>읽기: {(s.readUsers ?? []).join(', ')}</div>{/if}
 					{#if s.access === 'private' && !(s.users ?? []).length && !(s.readUsers ?? []).length}<span class="warn">아무도 접근할 수 없음</span>{/if}
 				</td>
 				<td>
-					{#if s.exists === false}<StatusBadge status="warn" label="어레이 정지" />{:else}<StatusBadge status="ok" label="공유 중" />{/if}
+					{#if s.exists === false}<StatusBadge status="warn" label={s.storage === 'cache' ? '캐시 없음' : '어레이 정지'} />{:else}<StatusBadge status="ok" label="공유 중" />{/if}
 				</td>
 				<td class="actions">
 					{#if real}
@@ -159,13 +162,22 @@
 		<Card title={editing ? `Edit share: ${editing}` : 'New share'}>
 			<form class="form" onsubmit={(e) => { e.preventDefault(); saveShare(); }}>
 				<label>
-					<span class="caption muted">이름 (폴더 /mnt/user/이름)</span>
+					<span class="caption muted">이름 (폴더 {form.storage === 'cache' ? '/mnt/cache' : '/mnt/user'}/이름)</span>
 					<input bind:value={form.name} disabled={!!editing || !writable} placeholder="photos" maxlength="64" />
 				</label>
 				<label>
 					<span class="caption muted">설명 (선택)</span>
 					<input bind:value={form.comment} disabled={!writable} maxlength="200" />
 				</label>
+				{#if hasCache || form.storage === 'cache'}
+					<label>
+						<span class="caption muted">저장 위치{editing ? ' (만든 뒤에는 바꿀 수 없음)' : ''}</span>
+						<select bind:value={form.storage} disabled={!!editing || !writable}>
+							<option value="array">어레이 — 패리티로 보호 (권장)</option>
+							<option value="cache">SSD 캐시 — 빠름, 패리티 보호 없음</option>
+						</select>
+					</label>
+				{/if}
 				<label>
 					<span class="caption muted">접근</span>
 					<select bind:value={form.access} disabled={!writable}>

@@ -67,3 +67,22 @@ export const roleLabel: Record<string, string> = {
 	cache: '캐시',
 	unassigned: '미할당'
 };
+
+// SSD wear (mirrors storage.SSDWear in Go): written per day over the drive's
+// whole life, and years left if it keeps wearing at the same pace.
+export function wearPerDay(w: { writtenBytes: number; powerOnHours: number }): number {
+	if (w.powerOnHours < 24 || !w.writtenBytes) return 0;
+	return w.writtenBytes / Math.floor(w.powerOnHours / 24);
+}
+
+export function wearYearsLeft(w: { usedPercent: number; powerOnHours: number }): number {
+	if (w.usedPercent <= 0 || w.powerOnHours < 24 * 7) return 0;
+	const perDay = w.usedPercent / (w.powerOnHours / 24);
+	return (100 - w.usedPercent) / perDay / 365;
+}
+
+// wearLevel: ok below 80 %, warn from 80, danger from 90 (as the backend's warnings).
+export function wearLevel(usedPercent: number): 'ok' | 'warn' | 'danger' | 'unknown' {
+	if (usedPercent < 0) return 'unknown';
+	return usedPercent >= 90 ? 'danger' : usedPercent >= 80 ? 'warn' : 'ok';
+}

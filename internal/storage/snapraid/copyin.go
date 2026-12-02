@@ -117,7 +117,7 @@ func (b *Backend) checkCopyIn(ctx context.Context, cp CopyInParams) (copyIn, err
 	case c.disk.System:
 		return refuse("%s는 부팅/시스템 디스크", c.disk.Name)
 	}
-	for _, m := range b.members() {
+	for _, m := range b.inUse() {
 		if m.ID == cp.ID || b.resolve(m.ID) == c.disk.Device {
 			return refuse("%s는 어레이의 %s — 어레이 디스크의 파일은 이미 풀에 있습니다", c.disk.Name, m.Name)
 		}

@@ -63,7 +63,7 @@ func (b *Backend) mdMembers(ctx context.Context) ([]mdMember, error) {
 		return nil, err
 	}
 	members := map[string]bool{}
-	for _, m := range b.members() {
+	for _, m := range b.inUse() {
 		members[b.resolve(m.ID)] = true
 	}
 	var out []mdMember

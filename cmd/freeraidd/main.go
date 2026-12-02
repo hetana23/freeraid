@@ -127,6 +127,7 @@ func run() error {
 		b.EnableSetup(layout) // import / create
 	case *snapraid.Backend:
 		b.EnableChanges(layout) // add disk
+		b.SetFolderOwner(shares.ChownNobodyUsers)
 	}
 
 	// Notifications: settings (with secrets) next to the config on the USB,

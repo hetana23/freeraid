@@ -53,6 +53,9 @@ type Backend struct {
 	root      string             // prefix for content-file paths (tests relocate /mnt)
 	layoutOpt *arrayconf.Options // nil: layout changes (add disk) disabled
 	prep      diskprep.Preparer
+	// chownShare gives a new shared folder to nobody:users (nil in tests).
+	chownShare func(path string) error
+	cacheErr   error // why the cache pool is not mounted
 
 	mu        sync.Mutex
 	disks     []storage.Disk // last discovery result
@@ -224,6 +227,13 @@ func (b *Backend) start(ctx context.Context) error {
 			return fmt.Errorf("remount after layout change (is something using the pool?): %w", err)
 		}
 	}
+	err = b.startCache(ctx)
+	b.mu.Lock()
+	b.cacheErr = err
+	b.mu.Unlock()
+	if err != nil {
+		slog.Warn("cache pool", "err", err)
+	}
 	// System data (job history, logs) lives on the array, not the boot USB
 	// (design-os-image.md §4).
 	if err := os.MkdirAll(b.SystemDir(), 0o755); err != nil {
@@ -320,7 +330,14 @@ func (b *Backend) editable() config.SnapRAIDConfig {
 func (b *Backend) Protected() bool { return len(b.layout.Parity) > 0 }
 
 // SystemDir is where freeRaid keeps its own data on the array.
-func (b *Backend) SystemDir() string { return filepath.Join(b.root+b.layout.Pool.Mount, "system") }
+// With a cache pool it lives there: it changes after every job, and on the
+// cache it neither wakes array disks nor touches parity.
+func (b *Backend) SystemDir() string {
+	if b.layout.Cache != nil {
+		return filepath.Join(b.root+b.layout.Cache.Dir, "system")
+	}
+	return filepath.Join(b.root+b.layout.Pool.Mount, "system")
+}
 
 // PoolMount is where the mergerfs pool is mounted (/mnt/user).
 func (b *Backend) PoolMount() string { return b.layout.Pool.Mount }
@@ -469,6 +486,26 @@ func (b *Backend) Disks(ctx context.Context) ([]storage.Disk, error) {
 		}
 		out = append(out, cloneDisk(d))
 	}
+	if c := b.layout.Cache; c != nil {
+		_, mounted := mounts[c.Dir]
+		for _, m := range c.Disks {
+			dev := b.resolve(m.ID)
+			d, ok := byDev[dev]
+			if dev == "" || !ok {
+				out = append(out, storage.Disk{ID: m.ID, Name: m.Name, Role: storage.RoleCache, State: storage.DiskMissing,
+					Warnings: []string{"disk not found: " + m.ID}})
+				continue
+			}
+			used[dev] = true
+			d.ID, d.Name, d.Role = m.ID, m.Name, storage.RoleCache
+			if mounted {
+				if size, u, err := b.statfs(c.Dir); err == nil {
+					d.SizeBytes, d.UsedBytes = size, u
+				}
+			}
+			out = append(out, cloneDisk(d))
+		}
+	}
 	for _, d := range found {
 		if !used[d.Device] {
 			d.Role = storage.RoleUnassigned
@@ -491,7 +528,9 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 	var problems []string
 	missing, unmountedData := 0, 0
 	for _, d := range disks {
-		if d.State == storage.DiskMissing {
+		// A missing cache SSD is the cache's problem (cacheErr below), not
+		// the array's: the array stays "started".
+		if d.State == storage.DiskMissing && d.Role != storage.RoleCache {
 			missing++
 			problems = append(problems, b.missingProblem(d))
 		}
@@ -505,6 +544,13 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 		problems = append(problems, p)
 	}
 	problems = append(problems, b.contentSpaceProblems(mounts)...)
+	problems = append(problems, wearProblems(disks)...)
+	b.mu.Lock()
+	cacheErr := b.cacheErr
+	b.mu.Unlock()
+	if cacheErr != nil {
+		problems = append(problems, cacheErr.Error())
+	}
 	rebuild := b.RebuildPending()
 	for _, r := range rebuild {
 		problems = append(problems, fmt.Sprintf("%s 디스크를 교체함 — 패리티로 복구가 끝나야 다시 보호됩니다 (복구 작업이 멈췄다면 '복구 다시 시작')", r))
@@ -531,6 +577,7 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 		problems = append(problems, "패리티 디스크가 없어 데이터가 보호되지 않습니다 — 디스크가 고장 나면 그 디스크의 파일을 잃습니다. 패리티 디스크를 추가하세요")
 		s.Problems = problems
 		s.StoppedByUser = stopped && state == storage.ArrayStopped
+		s.Cache = b.cacheStatus(mounts)
 		return s, nil
 	}
 	s := storage.Summarize(disks, state, storage.ParitySnapshot)
@@ -562,6 +609,7 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 	// the last sync are reported separately (PendingChanges), not here, or
 	// the array would almost never count as protected between nightly syncs.
 	s.RebuildPending = rebuild
+	s.Cache = b.cacheStatus(mounts)
 	s.Protected = s.Protected && state == storage.ArrayStarted && snap.LastSync != nil &&
 		snap.Errors == 0 && !snap.SyncInProgress && len(snap.Warnings) == 0
 	s.Problems = problems

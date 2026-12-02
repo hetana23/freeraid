@@ -26,6 +26,8 @@ type SnapRAIDConfig struct {
 	// has to be rebuilt from parity. Kept on the boot USB so an interrupted
 	// rebuild resumes after a restart or reboot; cleared once it succeeds.
 	Rebuild []string `yaml:"rebuild,omitempty"`
+	// Cache is the SSD cache pool (nil: none).
+	Cache *CacheConfig `yaml:"cache,omitempty"`
 }
 
 // Schedule of automatic maintenance (cron syntax, "off" disables).
@@ -159,6 +161,15 @@ func (s SnapRAIDConfig) Validate() error {
 		checkID(d.ID, d.Slot)
 	}
 
+	if s.Cache != nil {
+		ids := slices.Clone(s.Parity)
+		for _, d := range s.Data {
+			ids = append(ids, d.ID)
+		}
+		if err := s.Cache.Validate(ids); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	seenRebuild := map[string]bool{}
 	for _, r := range s.Rebuild {
 		isParity := false

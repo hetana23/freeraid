@@ -111,7 +111,7 @@ func (b *Backend) checkParitySwap(ctx context.Context, sp ParitySwapParams) (swa
 			return refuse("%s는 사용 중 (%s에 마운트됨)", s.disk.Name, strings.Join(p.Mountpoints, ", "))
 		}
 	}
-	for _, m := range b.members() {
+	for _, m := range b.inUse() {
 		if m.ID == sp.ID || b.resolve(m.ID) == s.disk.Device {
 			return refuse("%s는 이미 어레이의 %s", s.disk.Name, m.Name)
 		}

@@ -121,7 +121,7 @@ func Load(path string, allowMissing bool) (Config, error) {
 	if err := cfg.ValidateCore(); err != nil {
 		return cfg, err
 	}
-	cfg.SharesProblem = validateShares(cfg.Shares, cfg.ShareUsers)
+	cfg.SharesProblem = cfg.sharesProblem()
 	return cfg, nil
 }
 
@@ -164,7 +164,21 @@ func (c Config) Validate() error {
 	if err := c.ValidateCore(); err != nil {
 		return err
 	}
-	return validateShares(c.Shares, c.ShareUsers)
+	return c.sharesProblem()
+}
+
+// sharesProblem validates shares, including that cache shares have a cache.
+func (c Config) sharesProblem() error {
+	if err := validateShares(c.Shares, c.ShareUsers); err != nil {
+		return err
+	}
+	hasCache := c.Storage.SnapRAID != nil && c.Storage.SnapRAID.Cache != nil
+	for _, s := range c.Shares {
+		if s.Storage == "cache" && !hasCache {
+			return fmt.Errorf("shares: %s is on the cache, but there is no cache pool", s.Name)
+		}
+	}
+	return nil
 }
 
 // ValidateCore checks the values the daemon cannot run with (server,

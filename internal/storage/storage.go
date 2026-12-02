@@ -54,6 +54,33 @@ type Disk struct {
 	System bool `json:"system"`
 	// Partitions on the disk (only filled by discovery).
 	Partitions []Partition `json:"partitions"`
+	// Wear is SSD/NVMe wear from SMART (nil for HDDs or when unknown).
+	Wear *SSDWear `json:"wear,omitempty"`
+}
+
+// SSDWear is how much of an SSD's rated life is used — docs/ko/design-cache-pool.md §6.
+type SSDWear struct {
+	UsedPercent  int    `json:"usedPercent"`  // 0..100 (NVMe Percentage Used, SATA vendor attribute); -1 unknown
+	WrittenBytes uint64 `json:"writtenBytes"` // total host writes (approximate for some SATA vendors)
+	PowerOnHours int    `json:"powerOnHours"`
+}
+
+// PerDay is the lifetime average of bytes written per day (0 if unknown).
+func (w SSDWear) PerDay() uint64 {
+	if w.PowerOnHours < 24 || w.WrittenBytes == 0 {
+		return 0
+	}
+	return w.WrittenBytes / uint64(w.PowerOnHours/24)
+}
+
+// YearsLeft extrapolates the wear so far (0 if it cannot be estimated).
+func (w SSDWear) YearsLeft() float64 {
+	if w.UsedPercent <= 0 || w.PowerOnHours < 24*7 {
+		return 0
+	}
+	days := float64(w.PowerOnHours) / 24
+	perDay := float64(w.UsedPercent) / days
+	return (100 - float64(w.UsedPercent)) / perDay / 365
 }
 
 // Partition is a partition (or a whole-disk filesystem) found on a disk.
@@ -104,6 +131,18 @@ type ArrayStatus struct {
 	Problems []string `json:"problems"`
 	// RebuildPending lists replaced slots still to be rebuilt from parity.
 	RebuildPending []string `json:"rebuildPending,omitempty"`
+	// Cache is the SSD cache pool (nil: none configured).
+	Cache *CacheStatus `json:"cache,omitempty"`
+}
+
+// CacheStatus describes the SSD cache pool.
+type CacheStatus struct {
+	Mounted    bool     `json:"mounted"`
+	Mount      string   `json:"mount"`
+	Filesystem string   `json:"filesystem"`
+	Devices    []string `json:"devices"`
+	SizeBytes  uint64   `json:"sizeBytes"`
+	UsedBytes  uint64   `json:"usedBytes"`
 }
 
 // SnapshotInfo is the state of snapshot parity — design-snapraid-backend.md §5.

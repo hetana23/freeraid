@@ -27,3 +27,6 @@ disable avahi-daemon.service
 disable avahi-daemon.socket
 # freeraidd loads its own nftables table; the stock ruleset service stays off.
 disable nftables.service
+# Weekly TRIM for SSDs (the cache pool mounts without "discard": batched
+# TRIM is easier on the drive; docs/ko/design-cache-pool.md §5).
+enable fstrim.timer

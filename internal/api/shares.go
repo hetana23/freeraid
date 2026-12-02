@@ -73,10 +73,15 @@ type shareBody struct {
 	Access    string   `json:"access"`
 	Users     []string `json:"users"`
 	ReadUsers []string `json:"readUsers"`
+	Storage   string   `json:"storage"` // array (default) | cache
 }
 
 func (b shareBody) share() config.Share {
-	return config.Share{Name: b.Name, Comment: b.Comment, Access: b.Access, Users: b.Users, ReadUsers: b.ReadUsers}
+	st := b.Storage
+	if st == "array" {
+		st = ""
+	}
+	return config.Share{Name: b.Name, Comment: b.Comment, Access: b.Access, Users: b.Users, ReadUsers: b.ReadUsers, Storage: st}
 }
 
 func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {

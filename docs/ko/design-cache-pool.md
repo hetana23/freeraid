@@ -42,8 +42,8 @@ SnapRAID 어레이는 **잘 바뀌지 않는 큰 파일**(사진·영상·백업
 | **캐시 전용** | 캐시 풀만 | `/mnt/cache/<공유>` **직접** (FUSE 우회) | 없음 (백업으로 보호) | `appdata`, `domains`, `isos`, `system` |
 | **캐시 → 어레이** (2단계, 선택) | 새 파일은 캐시, 밤에 어레이로 이동(Mover) | `/mnt/user/<공유>` | 이동 후 보호 | 큰 파일을 자주 올리는 공유 |
 
-- 캐시를 처음 만들 때 `appdata`, `domains`, `isos`, `system` 공유를 캐시 전용으로 만든다 (Unraid 와 같은 이름 — 넘어오는 사람에게 익숙).
-- 캐시 전용 공유도 SMB 로 열 수 있다. smb.conf 의 경로가 `/mnt/cache/<공유>` 를 직접 가리킨다 (Unraid 의 exclusive share 와 같은 효과).
+- 캐시를 처음 만들 때 `appdata`, `domains`, `isos`, `system` **폴더**를 캐시에 만든다 (Unraid 와 같은 이름 — 넘어오는 사람에게 익숙). SMB 공유로 자동 공개하지는 않는다 — 앱·VM 데이터가 네트워크에 기본으로 열리지 않게. 필요하면 같은 이름의 캐시 공유를 만들면 그 폴더가 공유된다.
+- 캐시 전용 공유도 SMB 로 열 수 있다. smb.conf 의 경로가 `/mnt/cache/<공유>` 를 직접 가리킨다 (Unraid 의 exclusive share 와 같은 효과). 캐시가 마운트되지 않았으면 그 공유만 smb.conf 에서 빠진다 (빈 마운트 지점 = RAM 에 쓰는 일 방지). 저장 방식은 만든 뒤 바꿀 수 없다 (파일이 남겨지므로).
 - freeRaid 자신의 `system/` (작업 기록 등)도 캐시가 있으면 캐시로 옮긴다. 이미 SnapRAID 에서 제외돼 있지만 HDD 를 깨우지 않게.
 - **어레이로의 이동 (캐시 → 어레이):** mergerfs 는 쓰기 정책이 마운트 전체에 하나라 공유별 캐시 우선을 바로 할 수 없다. 공유별 mergerfs 마운트를 따로 두는 방식 등을 2단계에서 설계한다. 켤 때 "SSD 쓰기가 크게 늘어납니다" 안내 (§6).
 
@@ -90,26 +90,30 @@ freeRaid 캐시 풀은 **파일시스템 풀** 이라 **정한 데이터만** SS
 - 캐시 상태 카드: 용량, 사용량, SSD 별 수명·온도, 하루 쓰기량, 상위 쓰기 앱/VM, 마지막 백업
 - 공유 화면: 공유마다 저장 방식 표시 (어레이 / 캐시 전용 / 캐시 → 어레이)
 
-## 8. 설정 (초안)
+## 8. 설정
 
 ```yaml
 storage:
-  snapraid: { ... }          # 기존 어레이
-  cache:
-    devices: [nvme-Samsung_SSD_980_PRO_1TB_S5GX...]   # by-id, 1~2개
-    filesystem: xfs           # xfs | ext4 | btrfs-raid1 (2개일 때)
-    backup:
-      schedule: "0 4 * * 1"   # 주 1회
-      keep: 4
+  snapraid:
+    parity: [...]            # 기존 어레이
+    data: [...]
+    cache:                   # 구현됨 (1~3단계)
+      devices: [nvme-Samsung_SSD_980_PRO_1TB_S5GX...]   # by-id, 1~2개
+      filesystem: xfs        # 1개: xfs(기본) | ext4 | btrfs, 2개: btrfs-raid1
+      # backup: { schedule: "0 4 * * 1", keep: 4 }      # 4단계 (Docker·VM 과 함께)
 shares:
   - { name: appdata, storage: cache, access: private, users: [alice] }
   - { name: photos, storage: array, access: private, users: [alice] }
 ```
 
 - `shares[].storage`: `array`(기본) | `cache` | `cache-array`(2단계)
-- 캐시가 설정에 없으면 `storage: cache` 공유는 거부 (검증)
+- 캐시가 설정에 없으면 `storage: cache` 공유는 거부 (검증). 설정 파일에서 직접 고쳐 생긴 경우엔 공유만 꺼지고 어레이는 시작한다
+- 캐시를 해제하려면 캐시 공유를 먼저 지워야 한다 (해제는 SSD 의 파일을 지우지 않음)
+- 캐시 마운트 옵션: `noatime`, btrfs 는 `compress=zstd:1` (쓰기량 감소). `discard` 대신 주간 `fstrim.timer` (btrfs 는 커널 기본값인 `discard=async` 도 켜져 있음 — 묶어서 처리하므로 그대로 둠)
 
 ## 9. 구현 순서
+
+1~3 은 구현됨 (VM 시험 기준).
 
 1. 캐시 풀 만들기·가져오기 (1개 XFS, 2개 btrfs RAID1), 마운트 유닛, 설정, 상태 API — 어레이 백엔드의 포맷·계획 코드 재사용
 2. 공유의 `storage: cache` (경로 `/mnt/cache/<공유>`, SMB 직접 경로), 기본 공유 4개

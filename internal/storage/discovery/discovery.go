@@ -228,17 +228,58 @@ type smartOutput struct {
 	} `json:"temperature"`
 	ATAAttributes *struct {
 		Table []struct {
-			ID   int    `json:"id"`
-			Name string `json:"name"`
-			Raw  struct {
+			ID    int    `json:"id"`
+			Name  string `json:"name"`
+			Value int    `json:"value"` // normalized
+			Raw   struct {
 				Value int64 `json:"value"`
 			} `json:"raw"`
 		} `json:"table"`
 	} `json:"ata_smart_attributes"`
 	NVMeHealth *struct {
-		CriticalWarning int   `json:"critical_warning"`
-		MediaErrors     int64 `json:"media_errors"`
+		CriticalWarning  int    `json:"critical_warning"`
+		MediaErrors      int64  `json:"media_errors"`
+		PercentageUsed   int    `json:"percentage_used"`
+		DataUnitsWritten uint64 `json:"data_units_written"`
 	} `json:"nvme_smart_health_information_log"`
+	PowerOnTime *struct {
+		Hours int `json:"hours"`
+	} `json:"power_on_time"`
+}
+
+// ATA attributes whose normalized value is the life LEFT in percent
+// (vendors differ; the first one present wins).
+var lifeLeftAttrs = []int{
+	231, // SSD_Life_Left
+	233, // Media_Wearout_Indicator (Intel)
+	202, // Percent_Lifetime_Remain (Crucial/Micron)
+	169, // Remaining_Lifetime_Perc
+	177, // Wear_Leveling_Count (Samsung: normalized 100 -> 0)
+}
+
+// ataWear reads SSD wear from ATA attributes.
+func ataWear(s smartOutput) *storage.SSDWear {
+	if s.ATAAttributes == nil {
+		return nil
+	}
+	w := &storage.SSDWear{UsedPercent: -1}
+	byID := map[int]int{}
+	for _, a := range s.ATAAttributes.Table {
+		byID[a.ID] = a.Value
+		if a.ID == 241 && a.Raw.Value > 0 { // Total_LBAs_Written, 512-byte units on most drives
+			w.WrittenBytes = uint64(a.Raw.Value) * 512
+		}
+	}
+	for _, id := range lifeLeftAttrs {
+		if v, ok := byID[id]; ok && v > 0 && v <= 100 {
+			w.UsedPercent = 100 - v
+			break
+		}
+	}
+	if w.UsedPercent < 0 && w.WrittenBytes == 0 {
+		return nil
+	}
+	return w
 }
 
 // smartctl exit status bits (man smartctl, "RETURN VALUES").
@@ -291,6 +332,18 @@ func (d *Discoverer) readSMART(ctx context.Context, disk *storage.Disk) {
 				disk.SMARTOK = false
 				disk.Warnings = append(disk.Warnings, fmt.Sprintf("%s: %d", a.Name, a.Raw.Value))
 			}
+		}
+	}
+	if !disk.Rotational {
+		switch {
+		case s.NVMeHealth != nil:
+			disk.Wear = &storage.SSDWear{UsedPercent: s.NVMeHealth.PercentageUsed,
+				WrittenBytes: s.NVMeHealth.DataUnitsWritten * 512000} // NVMe data units are 1000 x 512 bytes
+		default:
+			disk.Wear = ataWear(s)
+		}
+		if disk.Wear != nil && s.PowerOnTime != nil {
+			disk.Wear.PowerOnHours = s.PowerOnTime.Hours
 		}
 	}
 	if n := s.NVMeHealth; n != nil {

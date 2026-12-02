@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/storage"
 )
 
@@ -78,6 +79,10 @@ func (b *Backend) PlanOp(ctx context.Context, op string, params json.RawMessage)
 		p, err = b.planParitySwap(ctx, params)
 	case OpCopyIn:
 		p, err = b.planCopyIn(ctx, params)
+	case OpCacheCreate:
+		p, err = b.planCacheCreate(ctx, params)
+	case OpCacheRemove:
+		p, err = b.planCacheRemove()
 	default:
 		return storage.Plan{}, fmt.Errorf("%w: %s", storage.ErrUnknownOp, op)
 	}
@@ -106,6 +111,9 @@ func (b *Backend) planStop() (storage.Plan, error) {
 	steps = append(steps,
 		storage.Step{Title: fmt.Sprintf("풀 %s 마운트 해제 (mergerfs)", b.layout.Pool.Mount)},
 		storage.Step{Title: fmt.Sprintf("디스크 %d개 마운트 해제", n)})
+	if b.layout.Cache != nil {
+		steps = append(steps, storage.Step{Title: "SSD 캐시 " + b.layout.Cache.Dir + " 마운트 해제"})
+	}
 	return storage.Plan{
 		Title: "어레이 정지",
 		Steps: steps,
@@ -186,6 +194,10 @@ func (b *Backend) ApplyOp(ctx context.Context, p storage.Plan, report func(stora
 		return b.applyParitySwap(ctx, p, report)
 	case OpCopyIn:
 		return b.applyCopyIn(ctx, p, report)
+	case OpCacheCreate:
+		return b.applyCacheCreate(ctx, p, report)
+	case OpCacheRemove:
+		return b.applyCacheRemove(ctx, report)
 	default:
 		return fmt.Errorf("%w: %s", storage.ErrUnknownOp, p.Op)
 	}
@@ -211,6 +223,9 @@ func (b *Backend) Stop(ctx context.Context, report func(storage.Progress)) error
 	report(storage.Progress{Indefinite: true, Message: "디스크 마운트 해제", LogLine: "stop " + strings.Join(units, " ")})
 	if err := b.systemctl(ctx, append([]string{"stop"}, units...)...); err != nil {
 		return err
+	}
+	if err := b.stopCache(ctx); err != nil {
+		return fmt.Errorf("unmount the cache (is something still using %s?): %w", config.CacheMount, err)
 	}
 	b.mu.Lock()
 	b.startErr, b.stopped = nil, true

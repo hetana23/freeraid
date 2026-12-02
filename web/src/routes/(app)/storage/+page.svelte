@@ -4,7 +4,8 @@
 	import AddDiskCard from '#lib/components/AddDiskCard.svelte';
 	import ReplaceDiskCard from '#lib/components/ReplaceDiskCard.svelte';
 	import CopyInCard from '#lib/components/CopyInCard.svelte';
-	import { bytes, percent, roleLabel } from '#lib/format.ts';
+	import CacheCard from '#lib/components/CacheCard.svelte';
+	import { bytes, percent, roleLabel, wearLevel } from '#lib/format.ts';
 	import { diskWord, statusOf, tempStatus } from '#lib/status.ts';
 	import Card from '#lib/ui/Card.svelte';
 	import DataTable from '#lib/ui/DataTable.svelte';
@@ -24,6 +25,8 @@
 			array.data?.state !== 'stopped' &&
 			(disks.data ?? []).some((d) => d.role === 'unassigned' && !d.system && (d.partitions ?? []).some((p) => p.fstype))
 	);
+	// The cache pool: offered once the array exists (snapraid backend).
+	let canCache = $derived(!!array.data && array.data.dataDisks > 0 && system.data?.backend === 'snapraid');
 	let needsReplace = $derived(system.data?.backend === 'snapraid' && (disks.data ?? []).some((d) => d.state === 'missing' && d.role !== 'unassigned'));
 
 	const kind = (d: { transport: string; rotational: boolean }) =>
@@ -49,6 +52,10 @@
 	<div class="import"><AddDiskCard disks={disks.data} writable={!!system.data?.writable} protected={(array.data?.parityDisks ?? 0) > 0} /></div>
 {/if}
 
+{#if canCache && disks.data}
+	<div class="import"><CacheCard disks={disks.data} cache={array.data?.cache ?? null} writable={!!system.data?.writable} /></div>
+{/if}
+
 <Card title="All disks">
 	<DataTable
 		caption="전체 디스크"
@@ -63,7 +70,8 @@
 			{ label: '장치' },
 			{ label: '모델' },
 			{ label: '시리얼' },
-			{ label: 'SMART' }
+			{ label: 'SMART' },
+			{ label: 'SSD 수명', numeric: true }
 		]}
 		rows={disks.data ?? []}
 		key={(d) => d.id}
@@ -96,6 +104,13 @@
 					<span title={(d.warnings ?? []).join('\n')}><StatusBadge status="warn" label="Warning" /></span>
 				{/if}
 			</td>
+			<td class="num">
+				{#if d.wear && d.wear.usedPercent >= 0}
+					<span class="wear {wearLevel(d.wear.usedPercent)}" title="제조사 기준 수명 사용률">{d.wear.usedPercent}%</span>
+				{:else}
+					<span class="muted">—</span>
+				{/if}
+			</td>
 		{/snippet}
 	</DataTable>
 </Card>
@@ -114,6 +129,14 @@
 	.error {
 		color: var(--danger);
 		margin-bottom: var(--sp-4);
+	}
+
+	.wear.warn {
+		color: var(--warn);
+	}
+
+	.wear.danger {
+		color: var(--danger);
 	}
 
 	.temp.warn {

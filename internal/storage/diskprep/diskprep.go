@@ -29,19 +29,8 @@ func Default() Preparer { return Preparer{Run: sysexec.Run, ByIDDir: "/dev/disk/
 // device cannot be hit by mistake. Parity disks get ext4 tuned for one huge
 // file; data disks get fs (xfs, ext4 or btrfs).
 func (p Preparer) Format(ctx context.Context, id, label, fs string, parity bool) error {
-	dev := filepath.Join(p.ByIDDir, id)
-	part := dev + "-part1"
-	for _, s := range [][]string{
-		{"wipefs", "--all", dev},
-		{"sgdisk", "--zap-all", dev},
-		{"sgdisk", "--new=1:0:0", "--typecode=1:8300", "--change-name=1:" + label, dev},
-		{"udevadm", "settle"},
-	} {
-		if err := p.must(ctx, s[0], s[1:]...); err != nil {
-			return err
-		}
-	}
-	if err := p.waitFor(ctx, part); err != nil {
+	part, err := p.Partition(ctx, id, label)
+	if err != nil {
 		return err
 	}
 	var mkfs []string
@@ -59,6 +48,38 @@ func (p Preparer) Format(ctx context.Context, id, label, fs string, parity bool)
 		return fmt.Errorf("unsupported filesystem %q", fs)
 	}
 	return p.must(ctx, mkfs[0], append(mkfs[1:], part)...)
+}
+
+// Partition gives the disk a fresh GPT with one partition and returns the
+// partition's by-id path (no filesystem yet).
+func (p Preparer) Partition(ctx context.Context, id, label string) (string, error) {
+	dev := filepath.Join(p.ByIDDir, id)
+	part := dev + "-part1"
+	for _, s := range [][]string{
+		{"wipefs", "--all", dev},
+		{"sgdisk", "--zap-all", dev},
+		{"sgdisk", "--new=1:0:0", "--typecode=1:8300", "--change-name=1:" + label, dev},
+		{"udevadm", "settle"},
+	} {
+		if err := p.must(ctx, s[0], s[1:]...); err != nil {
+			return "", err
+		}
+	}
+	return part, p.waitFor(ctx, part)
+}
+
+// FormatBtrfsRAID1 makes one btrfs filesystem mirrored (data and metadata)
+// over two disks — the two-SSD cache pool.
+func (p Preparer) FormatBtrfsRAID1(ctx context.Context, ids [2]string, label string) error {
+	var parts []string
+	for _, id := range ids {
+		part, err := p.Partition(ctx, id, label)
+		if err != nil {
+			return err
+		}
+		parts = append(parts, part)
+	}
+	return p.must(ctx, "mkfs.btrfs", append([]string{"-f", "-q", "-L", label, "-d", "raid1", "-m", "raid1"}, parts...)...)
 }
 
 func (p Preparer) must(ctx context.Context, name string, args ...string) error {
