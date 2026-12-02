@@ -30,3 +30,8 @@ disable nftables.service
 # Weekly TRIM for SSDs (the cache pool mounts without "discard": batched
 # TRIM is easier on the drive; docs/ko/design-cache-pool.md §5).
 enable fstrim.timer
+# Docker runs only while apps exist and the array is up; freeraidd starts
+# and stops it (its data-root is on the cache or a data disk).
+disable docker.service
+disable docker.socket
+disable containerd.service

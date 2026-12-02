@@ -1,0 +1,161 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+
+	"github.com/freeraid/freeraid/internal/apps"
+	"github.com/freeraid/freeraid/internal/inventory"
+)
+
+// Docker apps — docs/ko/design-docker.md. Without an app manager
+// (development backends) the list and start/stop use the mock inventory and
+// the other endpoints answer 501.
+
+func (s *Server) routeApps() {
+	s.mux.HandleFunc("GET /api/v1/apps", s.listApps)
+	s.mux.HandleFunc("POST /api/v1/apps/{name}/start", s.setApp(true))
+	s.mux.HandleFunc("POST /api/v1/apps/{name}/stop", s.setApp(false))
+	s.mux.HandleFunc("POST /api/v1/apps/check", s.withApps(s.checkApp))
+	s.mux.HandleFunc("POST /api/v1/apps", s.withApps(s.createApp))
+	s.mux.HandleFunc("GET /api/v1/apps/{name}", s.withApps(s.getApp))
+	s.mux.HandleFunc("PUT /api/v1/apps/{name}", s.withApps(s.updateApp))
+	s.mux.HandleFunc("DELETE /api/v1/apps/{name}", s.withApps(s.deleteApp))
+	s.mux.HandleFunc("GET /api/v1/apps/{name}/logs", s.withApps(s.appLogs))
+}
+
+func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
+	if s.apps == nil {
+		list(s.inv.Apps)(w, r)
+		return
+	}
+	l, err := s.apps.List(r.Context())
+	if err != nil {
+		slog.Error("list apps", "err", err)
+		writeError(w, http.StatusBadGateway, "Docker 엔진에서 앱 목록을 읽지 못했습니다")
+		return
+	}
+	writeJSON(w, http.StatusOK, l)
+}
+
+func (s *Server) withApps(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.apps == nil {
+			writeError(w, http.StatusNotImplemented, "apps need a real storage array (snapraid backend)")
+			return
+		}
+		h(w, r)
+	}
+}
+
+// Compose files are small but larger than other request bodies.
+const maxAppBody = 256 * 1024
+
+type appBody struct {
+	apps.Input
+	Acknowledged bool `json:"acknowledged"`
+	Update       bool `json:"update"` // check: for an existing app
+}
+
+func decodeApp(w http.ResponseWriter, r *http.Request) (appBody, bool) {
+	var b appBody
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxAppBody)).Decode(&b); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return b, false
+	}
+	return b, true
+}
+
+func appError(w http.ResponseWriter, err error, ok int) {
+	var refused *apps.RefusedError
+	switch {
+	case err == nil:
+		w.WriteHeader(ok)
+	case errors.As(err, &refused):
+		writeError(w, http.StatusConflict, refused.Reason)
+	case errors.Is(err, apps.ErrNotFound):
+		writeError(w, http.StatusNotFound, "no such app")
+	case errors.Is(err, apps.ErrBusy):
+		writeError(w, http.StatusConflict, err.Error())
+	default:
+		slog.Error("app", "err", err)
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
+func (s *Server) checkApp(w http.ResponseWriter, r *http.Request) {
+	b, ok := decodeApp(w, r)
+	if !ok {
+		return
+	}
+	rep, err := s.apps.Check(r.Context(), b.Input, b.Update)
+	if err != nil {
+		appError(w, err, 0)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) createApp(w http.ResponseWriter, r *http.Request) {
+	b, ok := decodeApp(w, r)
+	if !ok {
+		return
+	}
+	appError(w, s.apps.Create(r.Context(), b.Input, b.Acknowledged), http.StatusAccepted)
+}
+
+func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
+	in, err := s.apps.Get(r.PathValue("name"))
+	if err != nil {
+		appError(w, err, 0)
+		return
+	}
+	writeJSON(w, http.StatusOK, in)
+}
+
+func (s *Server) updateApp(w http.ResponseWriter, r *http.Request) {
+	b, ok := decodeApp(w, r)
+	if !ok {
+		return
+	}
+	b.Name = r.PathValue("name")
+	appError(w, s.apps.Update(r.Context(), b.Input, b.Acknowledged), http.StatusAccepted)
+}
+
+func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
+	removeData := r.URL.Query().Get("data") == "1"
+	appError(w, s.apps.Delete(r.Context(), r.PathValue("name"), removeData), http.StatusAccepted)
+}
+
+func (s *Server) appLogs(w http.ResponseWriter, r *http.Request) {
+	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
+	text, err := s.apps.Logs(r.Context(), r.PathValue("name"), tail)
+	if err != nil {
+		appError(w, err, 0)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"log": text})
+}
+
+func (s *Server) setApp(running bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.apps != nil {
+			appError(w, s.apps.SetRunning(r.Context(), r.PathValue("name"), running), http.StatusAccepted)
+			return
+		}
+		err := s.inv.SetAppRunning(r.Context(), r.PathValue("name"), running)
+		switch {
+		case errors.Is(err, inventory.ErrNotFound):
+			writeError(w, http.StatusNotFound, "no such app")
+		case err != nil:
+			slog.Error("set app state", "app", r.PathValue("name"), "err", err)
+			writeError(w, http.StatusInternalServerError, "failed to change app state")
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}
+}

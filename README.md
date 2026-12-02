@@ -20,10 +20,12 @@ Docker apps and VMs — managed from a web browser.
 - **SSD cache pool:** one SSD or a two-SSD btrfs mirror at `/mnt/cache` for
   app/VM data and fast shares, SSD wear and writes-per-day with warnings,
   weekly TRIM.
+- **Docker apps:** paste a Compose file; checked for port conflicts and risky
+  settings, data on the cache SSD, engine runs only while apps exist.
 - **System:** runs from RAM off a USB stick, A/B updates with automatic
   fallback, web login with a recovery key, HTTPS, LAN-only firewall, SSH
   (keys or the admin password), notifications (email, Telegram, Discord).
-- **Planned:** Docker (Compose), VMs, cache backups — see [docs/ROADMAP.md](docs/ROADMAP.md).
+- **Planned:** VMs, app catalog and updates, cache backups — see [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ![Dashboard (mock data)](docs/screenshot-dashboard.png)
 

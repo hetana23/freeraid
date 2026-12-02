@@ -85,7 +85,8 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 ## Phase 3 — community
 - [x] Cache pool (SSD): 1 SSD (XFS/ext4/btrfs) or 2 SSD btrfs RAID1 at /mnt/cache, cache-only shares on the direct path, default folders (appdata, domains, isos, system), freeRaid's system data moved to the cache, SSD wear / writes per day / years left with warnings at 80 % and 90 %, weekly fstrim (docs/ko/design-cache-pool.md §9 steps 1–3)
 - [ ] Cache backups to the array (with Docker/VMs), btrfs mirror replace wizard, mover (cache → array, opt-in)
-- [ ] Docker apps: every app is a Compose project (single-container form generates one), Engine API over the socket, engine only runs when apps exist, appdata on the cache + scheduled backup, catalog (currently mock) — docs/ko/design-docker.md
+- [x] Docker apps (engine + Compose): every app is a Compose project (compose.yaml on the USB, project dir = appdata), engine runs only while apps exist and the array is up, data-root on the cache or disk1/system, port-conflict and risky-setting checks, start/stop/edit/delete/logs, published ports LAN-only (docs/ko/design-docker.md)
+- [ ] Docker: simple single-container form, catalog, image update check/apply, CPU/memory per app, appdata backup schedule
 - [ ] VMs, performance first: KVM/QEMU + libvirt, one-switch "performance mode" (pinning, hugepages, NUMA, iothreads, vhost multiqueue), disk/NVMe/GPU/USB-controller passthrough (VFIO), evdev, OVMF + swtpm, templates/clones/snapshots, scheduled VM backups, virtiofs, noVNC; Unraid 7.4 parity checked (currently mock) — docs/ko/design-vms.md
 - [ ] LXC/Incus: to be considered if users ask
 - [ ] NonRAID realtime parity backend

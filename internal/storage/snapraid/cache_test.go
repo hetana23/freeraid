@@ -210,3 +210,21 @@ func TestCacheRemoveRefusedWithCacheShares(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestAppPaths(t *testing.T) {
+	e, _, _ := cacheEnv(t)
+	if _, _, err := e.b.AppPaths(); err == nil {
+		t.Error("stopped array: apps must wait")
+	}
+	e.mountAll()
+	dr, ad, err := e.b.AppPaths()
+	if err != nil || !strings.HasSuffix(dr, "/mnt/disk1/system/docker") || !strings.HasSuffix(ad, "/mnt/disk1/system/appdata") {
+		t.Errorf("no cache: %q %q %v", dr, ad, err)
+	}
+	sc := testConfig()
+	sc.Cache = &config.CacheConfig{Devices: []string{"nvme-SSD-sdg"}}
+	e.b.layout = NewLayout(sc)
+	if _, _, err := e.b.AppPaths(); err == nil || !strings.Contains(err.Error(), "캐시") {
+		t.Errorf("cache not mounted: %v", err)
+	}
+}

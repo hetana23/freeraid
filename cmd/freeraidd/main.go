@@ -9,15 +9,18 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/freeraid/freeraid/internal/api"
+	"github.com/freeraid/freeraid/internal/apps"
 	"github.com/freeraid/freeraid/internal/auth"
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/firewall"
@@ -150,6 +153,7 @@ func run() error {
 		}
 	}
 	var sharesMgr *shares.Manager // SMB shares, with a real array only
+	var appsMgr *apps.Manager     // Docker apps, with a real array only
 	scrubDefaults := storage.ScrubOptions{Percent: 8, OlderThanDays: 10}
 	if b, ok := store.(*snapraid.Backend); ok {
 		jobManager = jobs.NewManager(filepath.Join(b.SystemDir(), "jobs.json"), onJob)
@@ -169,13 +173,38 @@ func run() error {
 			shareCfg.Shares, shareCfg.ShareUsers = nil, nil
 		}
 		sharesMgr = shares.New(shareCfg, *cfgPath, layout.Writable, b.PoolMount())
+		appsMgr = apps.New(filepath.Join(filepath.Dir(*cfgPath), "apps"), layout.Writable, func() (apps.Paths, error) {
+			dr, ad, err := b.AppPaths()
+			return apps.Paths{DataRoot: dr, AppData: ad}, err
+		}, apps.NewSocketEngine("/run/docker.sock"))
+		appsMgr.Chown = shares.ChownNobodyUsers
+		appsMgr.TZ = func() string {
+			if cfg.System.Timezone != "" {
+				return cfg.System.Timezone
+			}
+			return "UTC"
+		}
+		for _, l := range []string{cfg.Server.Listen, cfg.Server.TLSListen} {
+			if _, port, err := net.SplitHostPort(l); err == nil {
+				if n, err := strconv.Atoi(port); err == nil {
+					appsMgr.Reserved[n] = "관리 화면"
+				}
+			}
+		}
 		b.AfterStart = func(ctx context.Context) {
 			notifier.SetLogPath(filepath.Join(b.SystemDir(), "notifications.json"))
 			if err := sharesMgr.Apply(context.WithoutCancel(ctx)); err != nil {
 				slog.Error("SMB shares", "err", err)
 			}
+			// Apps after the storage they live on; pulls can take a while.
+			go appsMgr.Start(context.WithoutCancel(ctx))
 		}
-		b.BeforeStop = sharesMgr.Stop
+		b.BeforeStop = func(ctx context.Context) error {
+			if err := appsMgr.Stop(ctx); err != nil {
+				return fmt.Errorf("앱을 멈추지 못했습니다: %w", err)
+			}
+			return sharesMgr.Stop(ctx)
+		}
 		if err := sharesMgr.Apply(ctx); err != nil { // services stay off until the pool is up
 			slog.Warn("SMB shares", "err", err)
 		}
@@ -283,6 +312,7 @@ func run() error {
 		ScrubDefaults: scrubDefaults,
 		RemoteChanges: cfg.Server.AllowRemoteChanges,
 		Shares:        sharesMgr,
+		Apps:          appsMgr,
 		Auth:          authStore,
 		ConfigWarnings: func() []string {
 			if cfg.SharesProblem != nil {
@@ -304,10 +334,14 @@ func run() error {
 		Update:  updater,
 		Reboot:  reboot,
 		LiveWarnings: func() []string {
-			if *fallbackPath == "" {
-				return nil
+			var w []string
+			if appsMgr != nil && appsMgr.Problem() != "" {
+				w = append(w, appsMgr.Problem())
 			}
-			return bootUSBProblems()
+			if *fallbackPath == "" {
+				return w
+			}
+			return append(w, bootUSBProblems()...)
 		},
 	})
 	srv := &http.Server{Addr: cfg.Server.Listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}

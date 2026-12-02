@@ -9,6 +9,8 @@ const statusWords: Record<string, Status> = {
 	active: 'ok',
 	started: 'ok',
 	paused: 'warn',
+	partial: 'warn',
+	starting: 'warn',
 	warning: 'warn',
 	standby: 'unknown',
 	syncing: 'warn',

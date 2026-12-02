@@ -90,6 +90,22 @@ func Render(allow []string) (string, error) {
 	if len(v6) > 0 {
 		b.WriteString("\t\tip6 saddr @lan6 jump lan\n")
 	}
+	// Docker apps: published ports are DNAT'd to the containers, so their
+	// traffic passes the forward hook, not input. Only the LAN may open new
+	// connections to them (a router port-forward still reaches nothing);
+	// the containers' own outgoing traffic is not DNAT'd and passes.
+	b.WriteString(`	}
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		ct state established,related accept
+`)
+	if len(v4) > 0 {
+		b.WriteString("\t\tct status dnat ip saddr @lan4 accept\n")
+	}
+	if len(v6) > 0 {
+		b.WriteString("\t\tct status dnat ip6 saddr @lan6 accept\n")
+	}
+	b.WriteString("\t\tct status dnat drop\n")
 	fmt.Fprintf(&b, `	}
 	chain lan {
 		icmp type echo-request accept

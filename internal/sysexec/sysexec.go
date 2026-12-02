@@ -46,6 +46,8 @@ var allowed = map[string]bool{
 	"nft": true,
 	// Clock status for the system page.
 	"timedatectl": true,
+	// Docker apps: Compose v2 (standalone) runs each app's project.
+	"docker-compose": true,
 }
 
 // Result is a finished command.

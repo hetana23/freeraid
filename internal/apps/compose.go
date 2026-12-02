@@ -1,0 +1,219 @@
+package apps
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+
+// ValidName: a Compose project name, also used as folder names.
+func ValidName(n string) error {
+	if !nameRE.MatchString(n) {
+		return fmt.Errorf("앱 이름은 영문 소문자·숫자·-·_ 로 1~63자, 첫 글자는 영문자나 숫자여야 합니다")
+	}
+	return nil
+}
+
+// Report is the result of checking a compose file.
+type Report struct {
+	Errors   []string `json:"errors"`
+	Warnings []string `json:"warnings"`
+	Services []string `json:"services"`
+	Ports    []int    `json:"ports"` // published host ports
+}
+
+// Host folders an app may use without a warning: the shares, the cache
+// (appdata) and the array disks. Relative paths go to the app's appdata.
+var safeRoots = []string{"/mnt/user/", "/mnt/cache/", "/mnt/disk"}
+
+type service struct {
+	Image       string   `yaml:"image"`
+	Build       any      `yaml:"build"`
+	Privileged  bool     `yaml:"privileged"`
+	NetworkMode string   `yaml:"network_mode"`
+	Pid         string   `yaml:"pid"`
+	CapAdd      []string `yaml:"cap_add"`
+	Devices     []any    `yaml:"devices"`
+	Ports       []any    `yaml:"ports"`
+	Volumes     []any    `yaml:"volumes"`
+}
+
+type composeFile struct {
+	Services map[string]service `yaml:"services"`
+}
+
+// analyze reads a compose file for the things freeRaid checks itself:
+// published ports (conflicts) and settings that reach outside the
+// container (warnings). Compose validates the rest (config -q).
+func analyze(text string) Report {
+	r := Report{Errors: []string{}, Warnings: []string{}, Services: []string{}, Ports: []int{}}
+	var f composeFile
+	if err := yaml.Unmarshal([]byte(text), &f); err != nil {
+		r.Errors = append(r.Errors, "YAML 문법 오류: "+firstLine(err.Error()))
+		return r
+	}
+	if len(f.Services) == 0 {
+		r.Errors = append(r.Errors, "services 가 없습니다")
+		return r
+	}
+	for name := range f.Services {
+		r.Services = append(r.Services, name)
+	}
+	sort.Strings(r.Services)
+	seen := map[int]string{}
+	for _, name := range r.Services {
+		s := f.Services[name]
+		if s.Image == "" && s.Build == nil {
+			r.Errors = append(r.Errors, fmt.Sprintf("%s: image 가 없습니다", name))
+		}
+		if s.Build != nil {
+			r.Errors = append(r.Errors, fmt.Sprintf("%s: build 는 지원하지 않습니다 — 만들어진 이미지(image)를 쓰세요", name))
+		}
+		if s.Privileged {
+			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: privileged — 컨테이너가 서버 전체를 제어할 수 있습니다", name))
+		}
+		if s.NetworkMode == "host" {
+			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: network_mode: host — 서버의 네트워크를 그대로 쓰고 포트 충돌 검사를 건너뜁니다", name))
+		}
+		if s.Pid == "host" {
+			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: pid: host — 서버의 모든 프로세스가 보입니다", name))
+		}
+		for _, c := range s.CapAdd {
+			if c == "ALL" || c == "SYS_ADMIN" {
+				r.Warnings = append(r.Warnings, fmt.Sprintf("%s: cap_add %s — 서버를 제어할 수 있는 권한입니다", name, c))
+			}
+		}
+		if len(s.Devices) > 0 {
+			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: 장치(devices)를 직접 씁니다", name))
+		}
+		for _, v := range s.Volumes {
+			src := volumeSource(v)
+			switch {
+			case src == "" || !strings.HasPrefix(src, "/") && !strings.HasPrefix(src, "~"):
+				// named volume or a path relative to the app's appdata
+			case src == "/var/run/docker.sock" || src == "/run/docker.sock":
+				r.Warnings = append(r.Warnings, fmt.Sprintf("%s: Docker 소켓 연결 — 컨테이너가 다른 컨테이너와 서버를 제어할 수 있습니다", name))
+			case !underSafeRoot(src):
+				r.Warnings = append(r.Warnings, fmt.Sprintf("%s: 서버 폴더 %s 연결 — 공유(/mnt/user)나 appdata 밖입니다", name, src))
+			}
+		}
+		for _, p := range s.Ports {
+			for _, hp := range publishedPorts(p) {
+				if other, dup := seen[hp]; dup && other != name {
+					r.Errors = append(r.Errors, fmt.Sprintf("포트 %d를 %s와 %s가 같이 씁니다", hp, other, name))
+					continue
+				}
+				if _, dup := seen[hp]; !dup {
+					seen[hp] = name
+					r.Ports = append(r.Ports, hp)
+				}
+			}
+		}
+	}
+	sort.Ints(r.Ports)
+	return r
+}
+
+func firstLine(s string) string { return strings.SplitN(s, "\n", 2)[0] }
+
+func underSafeRoot(p string) bool {
+	for _, r := range safeRoots {
+		if strings.HasPrefix(p, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// volumeSource is a volume's host side: "src:dst[:mode]" or the long form.
+func volumeSource(v any) string {
+	switch x := v.(type) {
+	case string:
+		if i := strings.Index(x, ":"); i > 0 {
+			return x[:i]
+		}
+		return "" // anonymous volume
+	case map[string]any:
+		if t, _ := x["type"].(string); t != "" && t != "bind" {
+			return ""
+		}
+		s, _ := x["source"].(string)
+		return s
+	}
+	return ""
+}
+
+// publishedPorts reads the host ports of one ports entry: "8080:80",
+// "127.0.0.1:8080:80/tcp", "8000-8002:8000-8002", "80" (not published),
+// or the long form {published: 8080, target: 80}.
+func publishedPorts(v any) []int {
+	switch x := v.(type) {
+	case int:
+		return nil // container port only
+	case string:
+		x = strings.SplitN(x, "/", 2)[0]
+		parts := strings.Split(x, ":")
+		if len(parts) < 2 {
+			return nil
+		}
+		return portRange(parts[len(parts)-2])
+	case map[string]any:
+		switch p := x["published"].(type) {
+		case int:
+			return []int{p}
+		case string:
+			return portRange(p)
+		}
+	}
+	return nil
+}
+
+func portRange(s string) []int {
+	lo, hi, isRange := strings.Cut(s, "-")
+	a, err := strconv.Atoi(lo)
+	if err != nil {
+		return nil // e.g. "${PORT}": compose's check catches what is wrong
+	}
+	if !isRange {
+		return []int{a}
+	}
+	b, err := strconv.Atoi(hi)
+	if err != nil || b < a || b-a > 1000 {
+		return []int{a}
+	}
+	out := make([]int, 0, b-a+1)
+	for p := a; p <= b; p++ {
+		out = append(out, p)
+	}
+	return out
+}
+
+// firstImage is the first service's image, for apps not created yet.
+func firstImage(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var f composeFile
+	if yaml.Unmarshal(data, &f) != nil {
+		return ""
+	}
+	names := make([]string, 0, len(f.Services))
+	for n := range f.Services {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if f.Services[n].Image != "" {
+			return f.Services[n].Image
+		}
+	}
+	return ""
+}

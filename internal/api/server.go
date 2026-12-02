@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/freeraid/freeraid/internal/apps"
 	"github.com/freeraid/freeraid/internal/auth"
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/inventory"
@@ -56,6 +57,8 @@ type Deps struct {
 	RemoteChanges bool
 	// Shares manages SMB shares; nil serves the mock inventory's list.
 	Shares *shares.Manager
+	// Apps manages Docker apps; nil serves the mock inventory.
+	Apps *apps.Manager
 	// Auth is the web UI login. Nil (tests, development) keeps the old
 	// rule: reads open, writes only from this machine.
 	Auth *auth.Store
@@ -95,6 +98,7 @@ type Server struct {
 	scrub   storage.ScrubOptions
 	remote  bool
 	shares  *shares.Manager
+	apps    *apps.Manager
 	auth    *auth.Store
 	limiter *auth.Limiter
 	ssh     *sshsvc.Manager
@@ -118,7 +122,7 @@ func New(d Deps) *Server {
 	s := &Server{
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
-		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares,
+		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps,
 		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, liveWarnings: d.LiveWarnings, tls: d.TLS, sysconf: d.System, notify: d.Notify, network: d.Network, update: d.Update, reboot: d.Reboot,
 	}
 	if s.plans == nil {
@@ -138,7 +142,7 @@ func New(d Deps) *Server {
 	s.routeSysconf()
 	s.routeNotify()
 	s.routeUpdate()
-	s.mux.HandleFunc("GET /api/v1/apps", list(s.inv.Apps))
+	s.routeApps()
 	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
 	s.mux.HandleFunc("GET /api/v1/network", func(w http.ResponseWriter, r *http.Request) {
 		if s.network != nil {
@@ -157,8 +161,6 @@ func New(d Deps) *Server {
 	s.mux.HandleFunc("GET /api/v1/jobs", s.listJobs)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}", s.getJob)
 	s.mux.HandleFunc("POST /api/v1/jobs/{id}/cancel", s.cancelJob)
-	s.mux.HandleFunc("POST /api/v1/apps/{name}/start", s.setApp(true))
-	s.mux.HandleFunc("POST /api/v1/apps/{name}/stop", s.setApp(false))
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API endpoint")
 	})
@@ -516,21 +518,6 @@ func (s *Server) refreshStorage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Server) setApp(running bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		err := s.inv.SetAppRunning(r.Context(), r.PathValue("name"), running)
-		switch {
-		case errors.Is(err, inventory.ErrNotFound):
-			writeError(w, http.StatusNotFound, "no such app")
-		case err != nil:
-			slog.Error("set app state", "app", r.PathValue("name"), "err", err)
-			writeError(w, http.StatusInternalServerError, "failed to change app state")
-		default:
-			w.WriteHeader(http.StatusNoContent)
-		}
-	}
 }
 
 // list adapts a context-taking lister into a JSON handler.

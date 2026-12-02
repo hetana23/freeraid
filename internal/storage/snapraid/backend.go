@@ -339,6 +339,31 @@ func (b *Backend) SystemDir() string {
 	return filepath.Join(b.root+b.layout.Pool.Mount, "system")
 }
 
+// AppPaths is where Docker keeps images (data-root) and apps their data
+// (docs/ko/design-docker.md §3): the cache SSD when there is one, else
+// disk1 directly — overlay2 does not work on the mergerfs pool — under
+// system/, which SnapRAID excludes (data that keeps changing would spoil
+// parity for the other disks). An error means apps must wait.
+func (b *Backend) AppPaths() (dataRoot, appData string, err error) {
+	mounts, _ := b.mounts()
+	if c := b.layout.Cache; c != nil {
+		if _, up := mounts[c.Dir]; !up {
+			return "", "", errors.New("SSD 캐시가 연결되지 않았습니다")
+		}
+		root := b.root + c.Dir
+		return filepath.Join(root, "system", "docker"), filepath.Join(root, "appdata"), nil
+	}
+	if len(b.layout.Data) == 0 {
+		return "", "", errors.New("데이터 디스크가 없습니다")
+	}
+	d := b.layout.Data[0]
+	if _, up := mounts[d.Dir]; !up {
+		return "", "", fmt.Errorf("어레이가 시작되지 않았습니다 (%s)", d.Name)
+	}
+	root := filepath.Join(b.root+d.Dir, "system")
+	return filepath.Join(root, "docker"), filepath.Join(root, "appdata"), nil
+}
+
 // PoolMount is where the mergerfs pool is mounted (/mnt/user).
 func (b *Backend) PoolMount() string { return b.layout.Pool.Mount }
 

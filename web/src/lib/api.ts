@@ -161,10 +161,30 @@ export interface App {
 	name: string;
 	image: string;
 	webUrl: string;
-	state: 'running' | 'stopped';
+	state: 'running' | 'stopped' | 'partial' | 'starting' | 'error';
 	cpuPercent: number;
 	memBytes: number;
 	updateAvailable: boolean;
+	// Real apps (Docker); absent in the mock inventory.
+	webPort?: number; // first published port: http://<this host>:<port>
+	ports?: number[];
+	services?: number;
+	running?: number;
+	op?: 'install' | 'update' | 'start' | 'stop' | 'remove';
+	error?: string;
+}
+
+export interface AppInput {
+	name: string;
+	compose: string;
+	env: string;
+}
+
+export interface AppReport {
+	errors: string[];
+	warnings: string[];
+	services: string[];
+	ports: number[];
 }
 
 export interface VM {
@@ -407,6 +427,13 @@ export const api = {
 	startSync: () => post<Job>('/storage/sync', {}),
 	startScrub: () => post<Job>('/storage/scrub', {}),
 	cancelJob: (id: string) => post(`/jobs/${encodeURIComponent(id)}/cancel`),
+	app: (name: string) => get<AppInput>(`/apps/${encodeURIComponent(name)}`),
+	checkApp: (a: AppInput, update: boolean) => post<AppReport>('/apps/check', { ...a, update }),
+	createApp: (a: AppInput, acknowledged: boolean) => post('/apps', { ...a, acknowledged }),
+	updateApp: (a: AppInput, acknowledged: boolean) => post(`/apps/${encodeURIComponent(a.name)}`, { ...a, acknowledged }, 'PUT'),
+	deleteApp: (name: string, removeData: boolean) =>
+		post(`/apps/${encodeURIComponent(name)}${removeData ? '?data=1' : ''}`, undefined, 'DELETE'),
+	appLogs: (name: string, tail = 200) => get<{ log: string }>(`/apps/${encodeURIComponent(name)}/logs?tail=${tail}`),
 	startApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/start`),
 	stopApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/stop`)
 };

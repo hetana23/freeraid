@@ -21,13 +21,15 @@ func TestRenderDefault(t *testing.T) {
 		"ip saddr @lan4 jump lan",
 		"tcp dport { 22, 80, 443, 445, 5355, 5357 } accept",
 		"udp dport { 3702, 5353, 5355 } accept",
+		// Docker-published ports: LAN only.
+		"ct status dnat ip saddr @lan4 accept\n\t\tct status dnat ip6 saddr @lan6 accept\n\t\tct status dnat drop",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q in:\n%s", want, s)
 		}
 	}
 	// Services are only reachable through the lan chain.
-	input := s[strings.Index(s, "chain input"):strings.Index(s, "chain lan")]
+	input := s[strings.Index(s, "chain input"):strings.Index(s, "chain forward")]
 	if strings.Contains(input, "dport { 22") || strings.Contains(input, "445") {
 		t.Errorf("service ports must not be open to everyone:\n%s", input)
 	}
