@@ -89,7 +89,8 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] Docker: simple single-container form, built-in catalog, image update check/apply with rollback, CPU/memory per app, weekly appdata backup to the array
 - [ ] Docker: host-network apps through the firewall, community catalog / Unraid templates, appdata move to a new cache, restore from backup, Docker as a sysext
 - [x] OS settings in the web UI (control panel): network (DHCP/static with confirm-or-revert), firewall and open ports per running service, web UI ports/HTTPS, storage behaviour (schedules, safety, disk spin down), app settings, shutdown, config backup/restore (docs/ko/design-settings.md)
-- [ ] Settings later: bonding and VLAN, Let's Encrypt / DDNS / reverse proxy, UPS, Wake-on-LAN, scheduled power, log viewer
+- [x] Settings: log viewer, Wake-on-LAN, domain name with a Let's Encrypt certificate (DNS-01; tested against Pebble, not yet with a real DuckDNS/Cloudflare account)
+- [ ] Settings later: bonding and VLAN, reverse proxy, UPS, scheduled power
 - [x] VMs: QEMU/KVM without libvirt, noVNC console, NAT and LAN bridge, performance mode (CPU pinning), PCI/USB devices (VM; no Windows guest or real GPU yet) — docs/ko/design-vms.md
 - [ ] VM clones, templates, snapshots, scheduled backups, virtiofs, evdev
 - [ ] LXC/Incus: to be considered if users ask

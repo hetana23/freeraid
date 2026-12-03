@@ -1,6 +1,6 @@
 # OS 설정을 웹 화면에서 (제어판)
 
-- 상태: **1~4단계 구현됨** (VM 시험). 5단계(링크 묶기·VLAN, Let's Encrypt·DDNS, UPS 등)는 설계
+- 상태: **1~4단계 구현됨** (VM 시험). 5단계는 로그 보기·Wake-on-LAN·도메인 인증서까지 구현, 링크 묶기·VLAN·UPS·예약 전원은 설계
 - 관련: [design-os-image.md](design-os-image.md) (RAM OS, USB 설정), [design-auth.md](design-auth.md) (방화벽, HTTPS, SSH), [design-snapraid-backend.md](design-snapraid-backend.md) (스케줄, 안전장치), [design-docker.md](design-docker.md) (host 네트워크 앱), [design-notify.md](design-notify.md)
 
 ## 1. 목표
@@ -127,7 +127,8 @@ system:
 - **허용 대역:** 기본 "사설망 전체(10/8, 172.16/12, 192.168/16, fc00::/7, fe80::/10)". 고급: 직접 입력. 지금 접속한 주소가 새 대역 밖이면 경고 + §4 되돌리기.
 - **방화벽 끄기:** 가능하지만 빨간 경고 + §4.
 - **관리 화면 포트:** HTTP/HTTPS 포트, "HTTP 는 HTTPS 로 이동" 켜기/끄기. 앱이 쓰는 포트와 충돌 검사 (앱 쪽 Reserved 와 같은 표).
-- **인증서:** "다시 만들기"(자체 서명), "내 인증서 올리기"(PEM 인증서 + 키, 키는 USB 에 0600 상당 — FAT 이라 권한이 없으므로 내용은 비밀 파일로 취급, 로그·API 응답에 절대 노출 안 함). Let's Encrypt 는 외부 접근 설계(2단계)와 함께.
+- **인증서:** "다시 만들기"(자체 서명), "내 인증서 올리기"(PEM 인증서 + 키, 키는 USB 에 0600 상당 — FAT 이라 권한이 없으므로 내용은 비밀 파일로 취급, 로그·API 응답에 절대 노출 안 함). 
+- **도메인과 Let's Encrypt 인증서** (`internal/domain`): DuckDNS 또는 Cloudflare 이름을 NAS 의 **내부망 주소**로 연결하고 DNS 로 소유를 증명한다(DNS-01). 공유기 포트를 열지 않고, 밖에서는 접속되지 않는다. 만료 30일 전 자동 갱신. 토큰은 부팅 USB 의 `tls/domain.yaml` 에만 있고 API·로그로 나오지 않는다. 화면에서 미리 알린다: 이름이 공개 인증서 기록에 남음, 일부 공유기의 DNS 리바인딩 보호. 발급 시험: `scripts/test-acme.sh` (Let's Encrypt 의 시험 서버 Pebble). 실제 DuckDNS·Cloudflare 계정으로는 아직 해 보지 않음.
 
 ## 7. 저장소 동작
 
@@ -178,7 +179,7 @@ system:
 4. ~~**설정 백업·복원**~~ **구현됨** (2026-12-03, VM 시험 통과: 돌고 있는 어레이, 빈 USB, 디스크가 하나 빠진 빈 USB). 설계와 다른 점:
    - 지금 어레이가 있으면 디스크 구성은 바꾸지 않고 동작 설정만 가져온다. 어레이가 없으면 모든 디스크가 있고 **라벨(FR-DISK1 …)이 백업의 역할과 같을 때만** 되살린다 (백업 뒤에 교체·패리티 이동을 했으면 예전 역할로 연결하면 안 됨). 라벨이 다른 가져온 어레이는 "어레이 가져오기"를 쓴다
    - IP 주소, 방화벽, 관리 화면 포트, 관리자 계정은 복원하지 않고 지금 값을 유지 (접속이 끊기지 않게)
-5. (2단계) bond·VLAN·MTU, Wake-on-LAN, Let's Encrypt·DDNS·역방향 프록시, UPS, 예약 전원, 로그 보기
+5. (2단계) ~~Wake-on-LAN, 로그 보기, Let's Encrypt~~ 구현, 남은 것: bond·VLAN·MTU, 역방향 프록시, UPS, 예약 전원
 
 ## 12. 열린 질문
 

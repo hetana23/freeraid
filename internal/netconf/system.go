@@ -113,3 +113,17 @@ func gateways(path string) map[string]string {
 	}
 	return out
 }
+
+// LANAddress is the private IPv4 address of the default route's port (nil
+// without one). Connecting a UDP socket sends nothing.
+func LANAddress() net.IP {
+	c, err := net.Dial("udp4", "192.0.2.1:9")
+	if err != nil {
+		return nil
+	}
+	defer c.Close()
+	if a, ok := c.LocalAddr().(*net.UDPAddr); ok && a.IP.IsPrivate() {
+		return a.IP
+	}
+	return nil
+}

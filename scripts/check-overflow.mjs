@@ -41,15 +41,19 @@ const fakes = {
 			{ name: 'jellyfin', reason: '앱 포트 (컨테이너로 전달)', tcp: [8096], udp: null, open: true, forwarded: true }
 		]
 	},
+	'/api/v1/system/domain': { provider: '', domain: '', busy: false },
+	'/api/v1/system/wake': { enabled: true, macs: ['00:15:5d:01:02:03', '00:15:5d:01:02:04'] },
+	'/api/v1/system/logs': { log: ('2026-12-03T14:26:15+09:00 freeraidd[830]: ' + 'a very long line '.repeat(20) + '\n').repeat(50) },
 	'/api/v1/apps/settings': { backup: '0 4 * * 1', keep: 4 }
 };
 
 
 const pages = [
 	['/', null], ['/storage', null], ['/shares', null], ['/apps', null], ['/vms', null],
-	...['general', 'network', 'security', 'terminal', 'storage', 'apps', 'notify', 'power', 'update', 'backup'].map((s) => [`/system#${s}`, null]),
+	...['general', 'network', 'security', 'terminal', 'storage', 'apps', 'notify', 'power', 'update', 'backup', 'logs'].map((s) => [`/system#${s}`, null]),
 	['/system#storage', `[...document.querySelectorAll('button.link')].find(b=>b.textContent.includes('새 파일 위치'))?.click()`],
 	['/system#security', `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('내 인증서 올리기'))?.click()`],
+	['/system#security', `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('도메인 연결…'))?.click()`],
 	['/system#network', `[...document.querySelectorAll('.seg button')].find(b=>b.textContent==='고정 IP')?.click()`],
 	['/system#power', `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('종료…'))?.click()`],
 	['/apps', `[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent.includes('간단 폼'))?.click()`],

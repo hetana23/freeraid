@@ -48,7 +48,7 @@
 	<div class="form">
 		<p class="muted">공유, 공유 사용자, 앱, 알림, 어레이 구성을 파일 하나로 저장합니다. 부팅 USB 가 고장 나면 새 USB 에서 이 파일로 되돌릴 수 있습니다. 공유 폴더의 파일과 앱 데이터는 들어 있지 않습니다.</p>
 		<p class="caption warn">공유 사용자 비밀번호 정보와 앱 비밀번호가 들어 있습니다. 안전한 곳에 보관하세요.</p>
-		<label class="check caption"><input type="checkbox" bind:checked={tls} /> 내가 올린 HTTPS 인증서와 개인 키도 넣기</label>
+		<label class="check caption"><input type="checkbox" bind:checked={tls} /> HTTPS 인증서와 개인 키, 도메인 토큰도 넣기</label>
 		<div class="actions"><a class="btn" href={`/api/v1/system/config-backup${tls ? '?tls=1' : ''}`} download>내려받기</a></div>
 	</div>
 </Card>

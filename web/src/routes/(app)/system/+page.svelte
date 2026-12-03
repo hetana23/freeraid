@@ -6,6 +6,7 @@
 	import SSHCard from '#lib/components/SSHCard.svelte';
 	import NameTimeCard from '#lib/components/NameTimeCard.svelte';
 	import TLSCard from '#lib/components/TLSCard.svelte';
+	import DomainCard from '#lib/components/settings/DomainCard.svelte';
 	import NotifyCard from '#lib/components/NotifyCard.svelte';
 	import UpdateCard from '#lib/components/UpdateCard.svelte';
 	import LogsCard from '#lib/components/settings/LogsCard.svelte';
@@ -31,6 +32,7 @@
 
 	const system = useSystem();
 	let writable = $derived(!!system.data?.writable);
+	let certRev = $state(0); // the certificate card reloads when the domain card changed it
 	let username = $state('');
 	$effect(() => {
 		api.authStatus().then((s) => (username = s.username), () => {});
@@ -83,7 +85,7 @@
 		{:else if current === 'network'}
 			<NetworkSection {writable} />
 		{:else if current === 'security'}
-			<div class="grid"><SecuritySection {writable} /><AdminPasswordCard {username} /><TLSCard {writable} /></div>
+			<div class="grid"><SecuritySection {writable} /><AdminPasswordCard {username} /><DomainCard {writable} onchange={() => certRev++} />{#key certRev}<TLSCard {writable} />{/key}</div>
 		{:else if current === 'terminal'}
 			<div class="grid"><SSHCard /></div>
 		{:else if current === 'storage'}

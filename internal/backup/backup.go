@@ -41,8 +41,8 @@ const (
 // (admin.*), session and recovery keys, SSH host keys.
 var included = regexp.MustCompile(`^(freeraid\.yaml|notifications\.yaml|samba/smbpasswd|ssh/authorized_keys|apps/[a-z0-9][a-z0-9_-]{0,62}/(compose\.yaml|\.env|stopped)|vms/[a-z0-9][a-z0-9-]{0,30}\.yaml)$`)
 
-// tlsFiles are the user's own certificate (only when asked for).
-var tlsFiles = regexp.MustCompile(`^tls/custom-(cert|key)\.pem$`)
+// tlsFiles are the user's own certificate and domain (only when asked for).
+var tlsFiles = regexp.MustCompile(`^tls/(custom-cert\.pem|custom-key\.pem|acme-account\.pem|domain\.yaml)$`)
 
 // Manifest describes a backup.
 type Manifest struct {
@@ -227,6 +227,9 @@ func (a *Archive) Plan(cur config.Config, disks []storage.Disk) (Preview, config
 	}
 	if a.files["tls/custom-cert.pem"] != nil {
 		does("내 HTTPS 인증서")
+	}
+	if a.files["tls/domain.yaml"] != nil {
+		does("도메인 연결 (인증서 자동 갱신)")
 	}
 	return p, next
 }

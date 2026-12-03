@@ -50,13 +50,15 @@
 	<Card title="HTTPS 인증서">
 		<div class="body caption">
 			<div class="row">
-				<StatusBadge status={c.warnings?.length ? 'warn' : 'ok'} label={c.custom ? '내 인증서' : '자체 서명'} />
+				<StatusBadge status={c.warnings?.length ? 'warn' : 'ok'} label={c.managed ? '도메인 인증서' : c.custom ? '내 인증서' : '자체 서명'} />
 				{#if c.custom && c.issuer}<span class="muted">발급: {c.issuer}</span>{/if}
 			</div>
-			{#if c.custom}
+			{#if c.managed}
+				<p class="muted">도메인 카드에서 받은 인증서입니다. 만료 30일 전에 자동으로 갱신됩니다.</p>
+			{:else if c.custom}
 				<p class="muted">올린 인증서로 관리 화면을 암호화합니다. 자동으로 갱신되지 않으니 만료 전에 새 인증서를 올리세요.</p>
 			{:else}
-				<p class="muted">이 NAS 가 직접 만든 인증서라 브라우저가 처음에 "안전하지 않음" 경고를 보여 줍니다. 아래 지문이 브라우저의 인증서 정보와 같으면 이 NAS 가 맞습니다. 도메인 인증서(Let's Encrypt 등)가 있으면 올려서 쓸 수 있습니다.</p>
+				<p class="muted">이 NAS 가 직접 만든 인증서라 브라우저가 처음에 "안전하지 않음" 경고를 보여 줍니다. 아래 지문이 브라우저의 인증서 정보와 같으면 이 NAS 가 맞습니다. 도메인 인증서(Let's Encrypt 등)가 있으면 올려서 쓸 수 있고, 없으면 도메인 카드에서 무료로 받을 수 있습니다.</p>
 			{/if}
 			{#each c.warnings ?? [] as w}<p class="warn">{w}</p>{/each}
 			<dl>

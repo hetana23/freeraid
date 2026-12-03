@@ -36,6 +36,8 @@ const renewBefore = 30 * 24 * time.Hour
 type Store struct {
 	Dir string // e.g. /boot/config/tls
 	Now func() time.Time
+	// Managed: the certificate is the domain's and renewed automatically.
+	Managed func() bool
 
 	mu     sync.Mutex
 	cert   *tls.Certificate
@@ -53,6 +55,7 @@ type Info struct {
 	NotAfter    time.Time `json:"notAfter"`
 	// Custom: the user's own certificate (not renewed automatically).
 	Custom   bool     `json:"custom"`
+	Managed  bool     `json:"managed"`
 	Issuer   string   `json:"issuer"`
 	Warnings []string `json:"warnings,omitempty"`
 }
@@ -210,6 +213,7 @@ func (s *Store) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 
 // Info returns what the UI shows (zero value before Ensure).
 func (s *Store) Info() Info {
+	managed := s.Managed != nil && s.Managed()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.leaf == nil {
@@ -222,14 +226,19 @@ func (s *Store) Info() Info {
 		parts = append(parts, h[i:i+2])
 	}
 	in := Info{Fingerprint: strings.Join(parts, ":"), Names: slices.Clone(s.leaf.DNSNames), NotAfter: s.leaf.NotAfter,
-		Custom: s.custom, Issuer: s.leaf.Issuer.CommonName}
+		Custom: s.custom, Managed: s.custom && managed, Issuer: s.leaf.Issuer.CommonName}
 	if in.Issuer == "" && len(s.leaf.Issuer.Organization) > 0 {
 		in.Issuer = s.leaf.Issuer.Organization[0]
 	}
 	for _, ip := range s.leaf.IPAddresses {
 		in.IPs = append(in.IPs, ip.String())
 	}
-	if s.custom {
+	if in.Managed {
+		// Renewal starts a month before; a week later something is wrong.
+		if time.Until(s.leaf.NotAfter) < 21*24*time.Hour {
+			in.Warnings = append(in.Warnings, "인증서가 곧 만료되는데 자동 갱신이 되지 않고 있습니다 — 인터넷 연결과 도메인 토큰을 확인하세요")
+		}
+	} else if s.custom {
 		now := time.Now()
 		if s.Now != nil {
 			now = s.Now()

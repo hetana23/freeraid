@@ -454,7 +454,16 @@ export interface SystemSettingsStatus extends SystemSettings {
 
 export interface TLSInfo {
 	enabled: boolean;
-	certificate?: { fingerprint: string; names: string[]; ips: string[]; notAfter: string; custom?: boolean; issuer?: string; warnings?: string[] };
+	certificate?: { fingerprint: string; names: string[]; ips: string[]; notAfter: string; custom?: boolean; managed?: boolean; issuer?: string; warnings?: string[] };
+}
+
+export interface DomainStatus {
+	provider: '' | 'duckdns' | 'cloudflare';
+	domain: string;
+	busy: boolean;
+	step?: string;
+	error?: string;
+	notAfter?: string;
 }
 
 export type NotifyType = 'email' | 'telegram' | 'discord';
@@ -516,6 +525,10 @@ export const api = {
 	tls: () => get<TLSInfo>('/system/tls'),
 	installTLS: (cert: string, key: string) => post<TLSInfo>('/system/tls', { cert, key }, 'PUT'),
 	removeCustomTLS: () => post<TLSInfo>('/system/tls', undefined, 'DELETE'),
+	domain: () => get<DomainStatus>('/system/domain'),
+	setDomain: (provider: string, domain: string, token: string) =>
+		post<DomainStatus>('/system/domain', { provider, domain, token, acceptTerms: true }, 'PUT'),
+	removeDomain: () => post<DomainStatus>('/system/domain', undefined, 'DELETE'),
 	regenerateTLS: () => post<TLSInfo>('/system/tls/regenerate'),
 	ssh: () => get<SSHStatus>('/system/ssh'),
 	setSSH: (enabled: boolean, passwordLogin: boolean, authorizedKeys: string) =>

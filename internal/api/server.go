@@ -23,6 +23,7 @@ import (
 	"github.com/freeraid/freeraid/internal/auth"
 	"github.com/freeraid/freeraid/internal/backup"
 	"github.com/freeraid/freeraid/internal/config"
+	"github.com/freeraid/freeraid/internal/domain"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
 	"github.com/freeraid/freeraid/internal/netconf"
@@ -78,6 +79,8 @@ type Deps struct {
 	SSH *sshsvc.Manager
 	// TLS is the web UI certificate (shown on the system page); may be nil.
 	TLS *tlscert.Store
+	// Domain is the NAS's name and Let's Encrypt certificate; nil hides it.
+	Domain *domain.Manager
 	// System edits host name, time zone and NTP; nil hides the settings.
 	System *sysconf.Manager
 	// Notify records and sends notifications; nil serves the mock list.
@@ -126,6 +129,7 @@ type Server struct {
 	cfgWarnings     []string
 	liveWarnings    func() []string
 	tls             *tlscert.Store
+	domain          *domain.Manager
 	sysconf         *sysconf.Manager
 	notify          *notify.Manager
 	network         *netinfo.Sampler
@@ -143,7 +147,7 @@ func New(d Deps) *Server {
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
 		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps, netconf: d.Netconf, access: d.Access, backup: d.Backup, vms: d.VMs,
-		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, liveWarnings: d.LiveWarnings, tls: d.TLS, sysconf: d.System, notify: d.Notify, network: d.Network, update: d.Update, reboot: d.Reboot, shutdown: d.Shutdown,
+		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, liveWarnings: d.LiveWarnings, tls: d.TLS, domain: d.Domain, sysconf: d.System, notify: d.Notify, network: d.Network, update: d.Update, reboot: d.Reboot, shutdown: d.Shutdown,
 	}
 	if s.plans == nil {
 		s.plans = plan.NewStore()
@@ -159,6 +163,7 @@ func New(d Deps) *Server {
 	s.routeAuth()
 	s.routeSSH()
 	s.routeTLS()
+	s.routeDomain()
 	s.routeSysconf()
 	s.routeNotify()
 	s.routeUpdate()

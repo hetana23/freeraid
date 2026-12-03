@@ -53,9 +53,18 @@ func (s *Server) routeTLS() {
 		if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&body); err != nil {
 			return errBadRequest
 		}
-		return s.tls.Install([]byte(body.Cert), []byte(body.Key))
+		if err := s.domainIdle(); err != nil {
+			return err
+		}
+		if err := s.tls.Install([]byte(body.Cert), []byte(body.Key)); err != nil {
+			return err
+		}
+		return s.domainForget()
 	}))
 	s.mux.HandleFunc("DELETE /api/v1/system/tls", s.withTLS(func(http.ResponseWriter, *http.Request) error {
+		if err := s.domainForget(); err != nil {
+			return err
+		}
 		return s.tls.RemoveCustom()
 	}))
 	s.mux.HandleFunc("POST /api/v1/system/tls/regenerate", s.withTLS(func(http.ResponseWriter, *http.Request) error {

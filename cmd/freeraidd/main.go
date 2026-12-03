@@ -24,6 +24,7 @@ import (
 	"github.com/freeraid/freeraid/internal/auth"
 	"github.com/freeraid/freeraid/internal/backup"
 	"github.com/freeraid/freeraid/internal/config"
+	"github.com/freeraid/freeraid/internal/domain"
 	"github.com/freeraid/freeraid/internal/firewall"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
@@ -355,6 +356,15 @@ func run() error {
 		}()
 	}
 
+	// A domain name with a Let's Encrypt certificate (when set up).
+	var domainMgr *domain.Manager
+	if certs != nil && *fallbackPath != "" {
+		domainMgr = domain.New(certs.Dir, layout.Writable)
+		domainMgr.Install, domainMgr.Address = certs.Install, netconf.LANAddress
+		certs.Managed = domainMgr.Active
+		go domainMgr.Run(ctx)
+	}
+
 	// Firewall: LAN only, on the installed OS (in development it would
 	// change the developer's machine).
 	web := &access.Listeners{Failed: make(chan error, 4)}
@@ -418,6 +428,7 @@ func run() error {
 			return sshMgr.SetAdminPassword(ctx, user, password)
 		},
 		TLS:      certs,
+		Domain:   domainMgr,
 		System:   sysMgr,
 		Notify:   notifier,
 		Network:  network,
