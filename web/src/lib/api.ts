@@ -184,6 +184,7 @@ export interface InterfaceConfig {
 	dns: string[] | null;
 	mtu: number;
 	bridge: boolean; // VMs may use this port
+	bond?: string; // MAC of the port this one backs up
 }
 
 export interface NetLink {

@@ -289,3 +289,53 @@ func TestWake(t *testing.T) {
 		t.Error("the ioctl must report a missing port")
 	}
 }
+
+func TestBond(t *testing.T) {
+	e := newEnv(t)
+	const mac2 = "00:15:5d:01:02:04"
+	b := BondName(mac)
+	joined := false
+	e.m.Links = func() []Link {
+		a, c := Link{Name: "enp3s0", MAC: mac, Addrs: []string{"192.168.0.23/24"}}, Link{Name: "enp4s0", MAC: mac2, Addrs: []string{"192.168.0.23/24"}}
+		if joined {
+			a.Master, c.Master = b, b
+		}
+		return []Link{a, c}
+	}
+	p, err := e.m.Apply(context.Background(), config.InterfaceConfig{MAC: mac2, Mode: "dhcp", Bond: mac})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.waitCall(t, "networkctl reconfigure enp3s0 "+b+" enp4s0")
+	if err := e.m.Confirm(p.Token); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]string{
+		"10-freeraid-00155d010203-bond.netdev":  "MACAddress=" + mac,
+		"10-freeraid-00155d010203-bond.network": "DHCP=yes",
+		"10-freeraid-00155d010203.network":      "PrimarySlave=yes",
+		"10-freeraid-00155d010204.network":      "PermanentMACAddress=" + mac2,
+	} {
+		if s, _ := os.ReadFile(filepath.Join(e.m.Dir, file)); !strings.Contains(string(s), want) {
+			t.Errorf("%s: no %q in\n%s", file, want, s)
+		}
+	}
+	joined = true
+	if w := e.m.Status().Warnings; len(w) != 0 {
+		t.Errorf("joined ports share a subnet on purpose: %v", w)
+	}
+	// The main port cannot also be given to VMs.
+	var r *RefusedError
+	if _, err := e.m.Apply(context.Background(), config.InterfaceConfig{MAC: mac, Mode: "dhcp", Bridge: true}); !errors.As(err, &r) {
+		t.Errorf("bridge on a bond: %v", err)
+	}
+	// Apart again: the bond goes before the ports are set up.
+	if _, err := e.m.Apply(context.Background(), config.InterfaceConfig{MAC: mac2, Mode: "dhcp"}); err != nil {
+		t.Fatal(err)
+	}
+	e.waitCall(t, "networkctl delete "+b)
+	e.waitCall(t, "networkctl reconfigure enp3s0 enp4s0")
+	if l, _ := filepath.Glob(filepath.Join(e.m.Dir, "*")); len(l) != 0 {
+		t.Errorf("left over: %v", l)
+	}
+}

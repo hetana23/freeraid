@@ -114,7 +114,9 @@ func Render(allow []string, ports Ports) (string, error) {
 	}
 	// This machine forwards for containers and VMs, not between its network
 	// ports: nobody on the LAN may reach an unpublished port behind it.
-	b.WriteString("\t\tct status dnat drop\n\t\tct state new iifname \"en*\" drop\n\t\tct state new iifname \"eth*\" drop\n")
+	b.WriteString("\t\tct status dnat drop\n\t\tct state new iifname \"en*\" drop\n\t\tct state new iifname \"eth*\" drop\n\t\tct state new iifname \"bond*\" drop\n")
+	// VMs attached to a port talk to the LAN through its bridge; that is not forwarding.
+	b.WriteString("\t\tct state new iifname \"lan*\" oifname != \"lan*\" drop\n")
 	fmt.Fprintf(&b, `	}
 	chain lan {
 		icmp type echo-request accept

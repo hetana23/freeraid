@@ -8,7 +8,7 @@
 	import Button from '#lib/ui/Button.svelte';
 	import StatusBadge from '#lib/ui/StatusBadge.svelte';
 
-	let { link, index = 0, dns, writable, onchange }: { link: NetLink; index?: number; dns: string[]; writable: boolean; onchange: () => void } = $props();
+	let { link, links = [], index = 0, dns, writable, onchange }: { link: NetLink; links?: NetLink[]; index?: number; dns: string[]; writable: boolean; onchange: () => void } = $props();
 
 	const v4 = (l: NetLink) => l.addrs.find((a) => !a.includes(':')) ?? '';
 	const prefixMask = (p: number) => {
@@ -30,7 +30,8 @@
 			dns: (c.dns && c.dns.length ? c.dns : dns).join(', '),
 			customDNS: !!(c.dns && c.dns.length),
 			mtu: c.mtu || 0,
-			bridge: !!c.bridge
+			bridge: !!c.bridge,
+			bond: c.bond ?? ''
 		};
 	}
 	// The section remounts the card after a change, so the start values are enough.
@@ -44,7 +45,13 @@
 	let here = $state(false); // this page still reaches the NAS: confirm in place
 	let done = $state('');
 
+	// Ports this one can be joined to: not itself joined, not used by VMs.
+	let mains = $derived(links.map((l, i) => ({ l, label: `유선 랜 ${i + 1}` })).filter(({ l }) => l.mac !== link.mac && !l.config.bond && !l.config.bridge));
+	let isMain = $derived(links.some((l) => l.config.bond === link.mac));
+	const bondText = (m?: string) => (m ? `유선 랜 ${links.findIndex((l) => l.mac === m) + 1} 과 묶음` : '따로 사용');
+
 	function wanted(): InterfaceConfig {
+		if (f.bond) return { mac: link.mac, mode: 'dhcp', address: '', gateway: '', dns: [], mtu: 0, bridge: false, bond: f.bond };
 		const dnsList = f.dns.split(/[\s,]+/).filter(Boolean);
 		if (f.mode === 'static') {
 			return { mac: link.mac, mode: 'static', address: `${f.ip.trim()}/${f.prefix}`, gateway: f.gateway.trim(), dns: dnsList, mtu: f.mtu || 0, bridge: f.bridge };
@@ -55,16 +62,17 @@
 	let after = $derived(wanted());
 	let changed = $derived(
 		before.mode !== after.mode || (after.mode === 'static' && (before.address !== after.address || before.gateway !== after.gateway)) ||
-			(before.dns ?? []).join() !== (after.dns ?? []).join() || (before.mtu || 0) !== (after.mtu || 0) || !!before.bridge !== after.bridge
+			(before.dns ?? []).join() !== (after.dns ?? []).join() || (before.mtu || 0) !== (after.mtu || 0) || !!before.bridge !== after.bridge || (before.bond ?? '') !== (after.bond ?? '')
 	);
 	const modeText = (m: string) => (m === 'static' ? '고정 IP' : '자동 (DHCP)');
 	let rows = $derived(
 		[
 			['방식', modeText(before.mode), modeText(after.mode)],
-			['IP 주소', before.mode === 'static' ? before.address : v4(link) + ' (DHCP)', after.mode === 'static' ? after.address : '공유기가 정함'],
+			['IP 주소', before.bond ? '묶은 포트와 같음' : before.mode === 'static' ? before.address : v4(link) + ' (DHCP)', after.bond ? '묶은 포트와 같음' : after.mode === 'static' ? after.address : '공유기가 정함'],
 			['게이트웨이', before.mode === 'static' ? before.gateway : link.gateway, after.mode === 'static' ? after.gateway : '공유기가 정함'],
 			['DNS', (before.dns?.length ? before.dns : dns).join(', '), after.dns?.length ? after.dns.join(', ') : '공유기가 정함'],
 			['VM 직접 연결', before.bridge ? '켜짐' : '꺼짐', after.bridge ? '켜짐' : '꺼짐'],
+			['포트 묶기', bondText(before.bond), bondText(after.bond)],
 			['MTU', String(before.mtu || '기본'), String(after.mtu || '기본')]
 		].filter(([, a, b]) => a !== b)
 	);
@@ -150,6 +158,18 @@
 				{/if}
 			</div>
 		{:else}
+			{#if isMain}
+				<p class="caption info">다른 포트와 묶여 있습니다. 한쪽 선이 빠져도 연결이 이어집니다. 아래 설정은 묶은 포트 전체에 적용됩니다.</p>
+			{:else if mains.length}
+				<label>
+					<span class="caption muted">다른 포트와 묶기 (같은 공유기나 스위치에 두 선을 꽂으면, 한쪽이 빠져도 연결이 이어집니다. 속도는 그대로입니다)</span>
+					<select bind:value={f.bond} disabled={!writable}>
+						<option value="">묶지 않음</option>
+						{#each mains as m (m.l.mac)}<option value={m.l.mac}>{m.label}</option>{/each}
+					</select>
+				</label>
+			{/if}
+			{#if !f.bond}
 			<div class="row">
 				<span class="muted">주소 받는 방식</span>
 				<div class="seg">
@@ -178,7 +198,7 @@
 					<label><span class="caption muted">DNS 서버 (여러 개는 쉼표로)</span><input bind:value={f.dns} disabled={!writable} spellcheck="false" /></label>
 				{/if}
 			{/if}
-			<label class="check caption"><input type="checkbox" bind:checked={f.bridge} disabled={!writable} /> 가상 머신이 이 포트로 공유기에 직접 연결 (VM 마다 공유기에서 IP 를 받음)</label>
+			{#if !isMain}<label class="check caption"><input type="checkbox" bind:checked={f.bridge} disabled={!writable} /> 가상 머신이 이 포트로 공유기에 직접 연결 (VM 마다 공유기에서 IP 를 받음)</label>{/if}
 			{#if !showAdvanced}
 				<button type="button" class="link caption" onclick={() => (showAdvanced = true)}>고급 (MTU)</button>
 			{:else}
@@ -186,6 +206,7 @@
 					<span class="caption muted">MTU (비우면 기본 1500 — 점보 프레임은 스위치·PC 도 같아야 함)</span>
 					<input type="number" min="576" max="9216" placeholder="기본" value={f.mtu || ''} disabled={!writable} oninput={(e) => (f.mtu = Number(e.currentTarget.value) || 0)} />
 				</label>
+			{/if}
 			{/if}
 			{#if confirming}
 				<div class="panel" role="dialog" aria-label="네트워크 설정 적용">

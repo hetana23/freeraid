@@ -23,7 +23,8 @@ const fakes = {
 	},
 	'/api/v1/system/tls': { enabled: true, certificate: { fingerprint: 'SHA256:3F:A1:9C:…:7E', names: ['mynas', 'mynas.local'], ips: ['192.168.0.23'], notAfter: '2027-12-01T00:00:00Z' } },
 	'/api/v1/system/network': {
-		links: [{ name: 'enp3s0', mac: '00:15:5d:01:02:03', up: true, speedMbps: 1000, addrs: ['192.168.0.23/24'], gateway: '192.168.0.1', config: { mac: '00:15:5d:01:02:03', mode: 'dhcp', address: '', gateway: '', dns: null, mtu: 0 } }],
+		links: [{ name: 'enp3s0', mac: '00:15:5d:01:02:03', up: true, speedMbps: 1000, addrs: ['192.168.0.23/24'], gateway: '192.168.0.1', config: { mac: '00:15:5d:01:02:03', mode: 'dhcp', address: '', gateway: '', dns: null, mtu: 0 } },
+			{ name: 'enp4s0', mac: '00:15:5d:01:02:04', up: true, speedMbps: 2500, addrs: ['192.168.0.23/24'], gateway: '192.168.0.1', config: { mac: '00:15:5d:01:02:04', mode: 'dhcp', address: '', gateway: '', dns: null, mtu: 0 } }],
 		dns: ['192.168.0.1']
 	},
 	'/api/v1/system/network/pending': { deadline: now, secondsLeft: 62 },

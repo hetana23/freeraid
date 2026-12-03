@@ -61,8 +61,13 @@ func resetNetwork(cfgPath string) error {
 		return err
 	}
 	var names []string
+	gone := map[string]bool{}
 	for _, l := range netconf.SystemLinks() {
 		names = append(names, l.Name)
+		if l.Master != "" && !gone[l.Master] { // joined ports and VM bridges
+			gone[l.Master] = true
+			_ = run("networkctl", "delete", l.Master)
+		}
 	}
 	if len(names) > 0 {
 		if err := run("networkctl", append([]string{"reconfigure"}, names...)...); err != nil {

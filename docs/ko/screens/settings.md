@@ -23,6 +23,7 @@
 
 ![네트워크 적용](settings/02c-network-apply.png)
 
+- 랜 포트가 둘 이상이면 묶을 수 있다: 한쪽 선이 빠져도 연결이 이어진다
 - 새 주소에서 90초 안에 확인해야 저장된다. 확인하지 않으면 원래대로
 
 ![확인 화면](settings/02d-confirm-page.png)

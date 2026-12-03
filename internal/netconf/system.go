@@ -30,6 +30,9 @@ func SystemLinks() []Link {
 		}
 		l := Link{Name: e.Name(), Addrs: []string{}}
 		mac, _ := os.ReadFile(filepath.Join(dir, "address"))
+		if p, err := os.ReadFile(filepath.Join(dir, "bonding_slave/perm_hwaddr")); err == nil {
+			mac = p // joined ports share one address; this is the port's own
+		}
 		l.MAC = strings.TrimSpace(string(mac))
 		st, _ := os.ReadFile(filepath.Join(dir, "operstate"))
 		l.Up = strings.TrimSpace(string(st)) == "up"

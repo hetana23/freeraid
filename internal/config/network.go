@@ -25,6 +25,9 @@ type InterfaceConfig struct {
 	// Bridge lets VMs use this port like a switch: each gets its own address
 	// from the router. The NAS's address moves to the bridge.
 	Bridge bool `yaml:"bridge,omitempty" json:"bridge"`
+	// Bond is the MAC of the port this one backs up: both act as one port
+	// with that port's settings, and either cable may be unplugged.
+	Bond string `yaml:"bond,omitempty" json:"bond"`
 }
 
 var macRE = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
@@ -92,6 +95,23 @@ func (n NetworkConfig) Validate() error {
 			}
 		default:
 			return fmt.Errorf("network: mode %q is not dhcp or static", i.Mode)
+		}
+	}
+	for _, i := range n.Interfaces {
+		if i.Bond == "" {
+			continue
+		}
+		main := strings.ToLower(i.Bond)
+		if !macRE.MatchString(main) || main == strings.ToLower(i.MAC) {
+			return fmt.Errorf("network: bond %q is not another port's MAC", i.Bond)
+		}
+		if i.Bridge || i.Mode != "dhcp" || len(i.DNS) > 0 || i.MTU != 0 {
+			return fmt.Errorf("network: %s is joined to another port and has no settings of its own", i.MAC)
+		}
+		for _, o := range n.Interfaces {
+			if strings.ToLower(o.MAC) == main && (o.Bond != "" || o.Bridge) {
+				return fmt.Errorf("network: 묶을 포트가 이미 다른 포트와 묶였거나 가상 머신에 직접 연결돼 있습니다 — 먼저 끄세요")
+			}
 		}
 	}
 	if gateways > 1 {
