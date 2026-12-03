@@ -421,7 +421,16 @@ func (m *Manager) optionsFor(run, target string) (string, error) {
 		}
 		for _, l := range strings.Split(string(b), "\n") {
 			if v, ok := strings.CutPrefix(strings.TrimSpace(l), "options"); ok {
-				return strings.ReplaceAll(strings.TrimSpace(v), "live-media-path=/images/"+run, "live-media-path=/images/"+target), nil
+				v = strings.ReplaceAll(strings.TrimSpace(v), "live-media-path=/images/"+run, "live-media-path=/images/"+target)
+				// A bare "toram" copies the whole USB to RAM, both slots
+				// included; only the root filesystem is needed.
+				f := strings.Fields(v)
+				for i := range f {
+					if f[i] == "toram" {
+						f[i] = "toram=rootfs.squashfs"
+					}
+				}
+				return strings.Join(f, " "), nil
 			}
 		}
 	}

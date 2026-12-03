@@ -84,7 +84,7 @@ sort-key freeraid
 version $SERIAL
 linux   /images/a/vmlinuz
 initrd  /images/a/initrd.img
-options boot=live toram live-media=/dev/disk/by-label/$LABEL live-media-path=/images/a console=tty0 console=ttyS0,115200 panic=30 quiet
+options boot=live toram=rootfs.squashfs live-media=/dev/disk/by-label/$LABEL live-media-path=/images/a console=tty0 console=ttyS0,115200 panic=30 quiet
 EOF
 
 cat > "$WORK/config-README.txt" <<'EOF'

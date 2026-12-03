@@ -1,6 +1,6 @@
 # 가상머신 (성능 중심)
 
-- 상태: **구상** (2026-11-28, Unraid 7.4 비교 반영) — 구현 전. 성능 수치는 목표이며 실제 하드웨어에서 측정해 확정
+- 상태: **구현 중** (2026-12-03) — 패키지와 KVM 동작 확인(중첩 가상화 VM). 성능 수치는 목표이며 실제 하드웨어에서 측정해 확정
 - 관련: [design-cache-pool.md](design-cache-pool.md) (VM 디스크 위치, SSD 수명, 백업), [design-docker.md](design-docker.md) (캐시 풀, 패리티 제외), [design-os-image.md](design-os-image.md) (부팅 항목·커널 옵션은 USB 의 loader 설정)
 
 ## 1. 목표
@@ -22,8 +22,8 @@
 | 항목 | 결정 | 이유 |
 |---|---|---|
 | 하이퍼바이저 | **KVM + QEMU** | 리눅스 표준, 패스스루·성능 기능이 가장 성숙 |
-| 관리 계층 | **libvirt** (Debian 13 의 모듈형 데몬 `virtqemud` 등, QEMU 드라이버만) | CPU 고정·hugepages·NUMA·VFIO·TPM·OVMF 가 모두 XML 설정으로 검증돼 있다. QEMU 를 직접 띄우는 것보다 가볍지는 않지만 직접 구현할 부분이 훨씬 적다. 데몬은 소켓 활성화 — VM 이 없으면 돌지 않음 |
-| VM 정의 저장 | `/boot/config/vms/<이름>.xml` (libvirt XML) — 부팅 때 `virsh define` | RAM OS. 설정 백업에 VM 정의가 포함. 작고 드물게 바뀜 |
+| 관리 계층 | **QEMU 를 freeraidd 가 직접 실행** (VM 마다 systemd 임시 유닛, QMP 소켓으로 제어). ~~libvirt~~ | libvirt 는 상주 데몬·전용 계정·`/etc` 설정이 따라온다. CPU 고정·hugepages·VFIO·TPM·OVMF 는 모두 QEMU 옵션이라 없어도 된다. VM 이 없으면 도는 것이 없다 |
+| VM 정의 저장 | `/boot/config/vms/<이름>.yaml` | RAM OS. 설정 백업에 VM 정의가 포함. 작고 드물게 바뀜 |
 | VM 영구 상태 | UEFI 변수(NVRAM)·TPM 상태는 **캐시 풀의 `system/libvirt/<VM>/`** | VM 이 켜질 때마다 바뀌는 파일이라 USB(쓰기 최소화)에도, 어레이(패리티)에도 두지 않는다. VM 백업에 같이 들어간다 |
 | 기본 공유 | 캐시를 만들 때 **`domains`**(VM 디스크), **`isos`**(설치 ISO·virtio 드라이버), **`system`** 을 캐시 전용 공유로 (design-cache-pool.md §4) | Unraid 와 같은 이름·구조 — 넘어오는 사람에게 익숙. SMB 로 ISO 를 넣을 수 있다 |
 | VM 디스크 위치 | ① **디스크·NVMe 통째 패스스루** (최고 성능) ② **`domains` 의 raw 이미지** (기본, 캐시 풀에 직접 — FUSE 우회) ③ qcow2 (스냅샷이 필요할 때만, 느림). VM 마다 위치 바꾸기 가능. **어레이(mergerfs 풀) 금지** | FUSE 위의 VM 디스크는 매우 느리다. Unraid 는 어레이에 둘 수 있되 느릴 뿐이지만, freeRaid 는 SnapRAID 패리티를 망쳐 **다른 디스크의 복구까지** 실패시키므로 아예 막는다 |
@@ -141,4 +141,4 @@ Unraid 는 7.1 에서 CPU 고정을 오히려 선택 사항으로 돌렸고, hug
 - Debian 13 libvirt 모듈형 데몬 구성, 소켓 활성화로 VM 없을 때 상주하지 않는지
 - RAM OS 에서 libvirt 상태(`/var/lib/libvirt`)를 어디까지 RAM 에 두고 무엇을 캐시의 `system/libvirt` 로 옮길지 (NVRAM·TPM 은 캐시로 결정, §2)
 - 캐시 풀이 없을 때 VM 기능을 막을지, 데이터 디스크 하나에 직접 두게 할지
-- 이미지 크기 증가분 (QEMU + OVMF 는 수백 MB 가능 — "가볍고 빠르게" 목표와 균형: 별도 확장 패키지로 분리할지 검토)
+- ~~이미지 크기 증가분~~ 측정: 압축 **+17 MB** (libvirt 없이, 다른 CPU 용 에뮬레이터·펌웨어 제외). 확장 패키지로 분리하지 않고 기본 이미지에 넣는다

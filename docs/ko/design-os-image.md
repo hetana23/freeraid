@@ -80,10 +80,14 @@ FREERAID (FAT32)
 **Debian `live-boot` 를 사용** 한다. squashfs + overlayfs + `toram` + 라벨로 매체 찾기를 이미 지원하고 오래 검증됐다. 커널 인자는 다음과 같다.
 
 ```
-boot=live toram live-media=/dev/disk/by-label/FREERAID live-media-path=/images/a quiet
+boot=live toram=rootfs.squashfs live-media=/dev/disk/by-label/FREERAID live-media-path=/images/a quiet
 ```
 
 직접 만든 initrd(dracut 모듈 등)는 live-boot 로 부족한 점이 확인될 때 다시 검토한다.
+
+### `toram=rootfs.squashfs` — 파일 하나만
+
+값 없이 `toram` 만 쓰면 live-boot 이 **USB 전체**를 RAM 에 복사한다: 커널·initrd(54 MB)와, 업데이트 뒤에는 쓰지 않는 다른 슬롯까지(약 340 MB 더). 파일 이름을 주면 그것만 올린다. 예전 항목은 업데이트할 때 자동으로 바뀐다.
 
 ### `toram` 이후 USB
 OS 는 RAM에서 돌기 때문에 USB를 빼도 시스템은 계속 동작한다. 다만 설정을 저장할 수 없으므로, freeraidd 가 `/boot` 접근 실패를 감지하면 **헤더에 Error 배지와 "부팅 USB 없음" 알림** 을 띄우고 설정 변경을 막는다.

@@ -39,3 +39,6 @@ disable containerd.service
 # recovery menu instead of a login prompt (docs/ko/design-settings.md §4).
 enable freeraid-net.service
 enable freeraid-console.service
+# Its helper binary is not in the image (RemoveFiles in mkosi.conf).
+disable qemu-vmsr-helper.socket
+disable qemu-vmsr-helper.service
