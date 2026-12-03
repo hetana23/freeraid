@@ -59,6 +59,17 @@ type SystemConfig struct {
 	Network NetworkConfig `yaml:"network,omitempty"`
 	// WakeOnLAN lets a magic packet turn the machine on.
 	WakeOnLAN bool `yaml:"wake_on_lan,omitempty"`
+	// UPSMinutes is how long the NAS stays on during a power failure (0: 5,
+	// -1: until the battery is low).
+	UPSMinutes int `yaml:"ups_minutes,omitempty"`
+	// PowerSchedule turns the NAS off and on every day.
+	PowerSchedule PowerSchedule `yaml:"power_schedule,omitempty"`
+}
+
+// PowerSchedule holds clock times like 00:30 (both empty: not used).
+type PowerSchedule struct {
+	Off string `yaml:"off,omitempty" json:"off"`
+	On  string `yaml:"on,omitempty" json:"on"`
 }
 
 // ServerConfig controls the HTTP daemon.

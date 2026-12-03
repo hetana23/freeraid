@@ -91,7 +91,8 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] OS settings in the web UI (control panel): network (DHCP/static with confirm-or-revert), firewall and open ports per running service, web UI ports/HTTPS, storage behaviour (schedules, safety, disk spin down), app settings, shutdown, config backup/restore (docs/ko/design-settings.md)
 - [x] Settings: log viewer, Wake-on-LAN, domain name with a Let's Encrypt certificate (DNS-01; tested against Pebble, not yet with a real DuckDNS/Cloudflare account)
 - [x] Join network ports (active-backup): either cable may be unplugged (VM)
-- [ ] Settings later: 802.3ad and VLAN, reverse proxy, UPS, scheduled power
+- [x] UPS on USB and scheduled power (VM, simulated UPS)
+- [ ] Settings later: 802.3ad, reverse proxy (VLAN: decided against)
 - [x] VMs: QEMU/KVM without libvirt, noVNC console, NAT and LAN bridge, performance mode (CPU pinning), PCI/USB devices (VM; no Windows guest or real GPU yet) — docs/ko/design-vms.md
 - [ ] VM clones, templates, snapshots, scheduled backups, virtiofs, evdev
 - [ ] LXC/Incus: to be considered if users ask

@@ -31,6 +31,7 @@ import (
 	"github.com/freeraid/freeraid/internal/netconf"
 	"github.com/freeraid/freeraid/internal/netinfo"
 	"github.com/freeraid/freeraid/internal/notify"
+	"github.com/freeraid/freeraid/internal/power"
 	"github.com/freeraid/freeraid/internal/schedule"
 	"github.com/freeraid/freeraid/internal/shares"
 	"github.com/freeraid/freeraid/internal/sshsvc"
@@ -44,6 +45,7 @@ import (
 	"github.com/freeraid/freeraid/internal/sysinfo"
 	"github.com/freeraid/freeraid/internal/tlscert"
 	"github.com/freeraid/freeraid/internal/update"
+	"github.com/freeraid/freeraid/internal/ups"
 	"github.com/freeraid/freeraid/internal/version"
 	"github.com/freeraid/freeraid/internal/vms"
 )
@@ -365,6 +367,56 @@ func run() error {
 		go domainMgr.Run(ctx)
 	}
 
+	// A UPS on USB is found by itself.
+	var upsMgr *ups.Manager
+	if *fallbackPath != "" {
+		upsMgr = ups.New(*cfgPath, layout.Writable, cfg.System.UPSMinutes)
+		upsMgr.Test = os.Getenv("FREERAID_UPS_TEST")
+		upsMgr.Notify = func(title, msg string) { notifier.Notify(notify.LevelWarning, title, msg) }
+		upsMgr.Shutdown = func() {
+			// A running sync or copy is stopped first; both can continue later.
+			if jobManager != nil {
+				if j, running := jobManager.Current(); running {
+					_ = jobManager.Cancel(j.ID)
+					done := make(chan struct{})
+					go func() { jobManager.Wait(); close(done) }()
+					select {
+					case <-done:
+					case <-time.After(time.Minute):
+						slog.Warn("job did not stop before the shutdown", "job", j.Kind)
+					}
+				}
+			}
+			powerOff()
+		}
+		go upsMgr.Watch(ctx)
+	}
+
+	// Off and on at set times.
+	var powerMgr *power.Manager
+	if *fallbackPath != "" {
+		powerMgr = power.New(*cfgPath, layout.Writable, cfg.System.PowerSchedule)
+		powerMgr.Missed = func(in func(time.Time) bool) (out []string) {
+			names := map[string]string{"sync": "패리티 동기화", "scrub": "패리티 검사", "app-backup": "앱 백업"}
+			for _, e := range sched.Within(in) {
+				if n := names[e.Name]; n != "" {
+					out = append(out, n+" "+e.Spec)
+				}
+			}
+			return out
+		}
+		powerMgr.Busy = func() bool {
+			if jobManager == nil {
+				return false
+			}
+			_, running := jobManager.Current()
+			return running
+		}
+		powerMgr.Notify = func(title, msg string) { notifier.Notify(notify.LevelWarning, title, msg) }
+		powerMgr.Shutdown = powerOff
+		go powerMgr.Watch(ctx)
+	}
+
 	// Firewall: LAN only, on the installed OS (in development it would
 	// change the developer's machine).
 	web := &access.Listeners{Failed: make(chan error, 4)}
@@ -429,6 +481,8 @@ func run() error {
 		},
 		TLS:      certs,
 		Domain:   domainMgr,
+		UPS:      upsMgr,
+		Power:    powerMgr,
 		System:   sysMgr,
 		Notify:   notifier,
 		Network:  network,

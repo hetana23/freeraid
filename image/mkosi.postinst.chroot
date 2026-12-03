@@ -47,3 +47,13 @@ rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/apt/eipp.log.xz
 rm -f /usr/bin/ctr /usr/bin/containerd-shim /usr/bin/containerd-shim-runc-v1
 # Compose v2 runs standalone (there is no docker CLI in the image).
 ln -sf /usr/libexec/docker/cli-plugins/docker-compose /usr/bin/docker-compose
+
+# UPS: keep the USB drivers NUT's device table names (about 2 MB of 9).
+# The simulated one is for VM tests and stays out of release images.
+keep="usbhid-ups nutdrv_qx bcmxcp_usb richcomm_usb riello_usb tripplite_usb"
+case " ${PROFILES:-} " in *" dev "*) keep="$keep dummy-ups" ;; esac
+for f in /usr/lib/nut/*; do
+	case " $keep " in *" ${f##*/} "*) ;; *) rm -f "$f" ;; esac
+done
+# NUT's own shutdown hook and the parts freeRaid does not start.
+rm -f /usr/lib/systemd/system-shutdown/nutshutdown /usr/share/nut/driver.list /usr/bin/nut-scanner

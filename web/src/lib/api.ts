@@ -458,6 +458,24 @@ export interface TLSInfo {
 	certificate?: { fingerprint: string; names: string[]; ips: string[]; notAfter: string; custom?: boolean; managed?: boolean; issuer?: string; warnings?: string[] };
 }
 
+export interface UPSStatus {
+	present: boolean;
+	name?: string;
+	onBattery: boolean;
+	charge: number; // -1: unknown
+	runtimeSec: number;
+	load: number;
+	minutes: number; // -1: only when the battery is low
+	problem?: string;
+}
+
+export interface PowerSchedule {
+	supported: boolean;
+	off: string; // 00:30, '' when not used
+	on: string;
+	missed?: string[];
+}
+
 export interface DomainStatus {
 	provider: '' | 'duckdns' | 'cloudflare';
 	domain: string;
@@ -526,6 +544,10 @@ export const api = {
 	tls: () => get<TLSInfo>('/system/tls'),
 	installTLS: (cert: string, key: string) => post<TLSInfo>('/system/tls', { cert, key }, 'PUT'),
 	removeCustomTLS: () => post<TLSInfo>('/system/tls', undefined, 'DELETE'),
+	powerSchedule: () => get<PowerSchedule>('/system/power-schedule'),
+	setPowerSchedule: (off: string, on: string) => post<PowerSchedule>('/system/power-schedule', { off, on }, 'PUT'),
+	ups: () => get<UPSStatus>('/system/ups'),
+	setUPS: (minutes: number) => post<UPSStatus>('/system/ups', { minutes }, 'PUT'),
 	domain: () => get<DomainStatus>('/system/domain'),
 	setDomain: (provider: string, domain: string, token: string) =>
 		post<DomainStatus>('/system/domain', { provider, domain, token, acceptTerms: true }, 'PUT'),

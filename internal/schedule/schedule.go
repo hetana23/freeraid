@@ -60,8 +60,9 @@ func mustNext(spec string) time.Time {
 // Scheduler runs a set of entries that can be replaced while running —
 // settings changes apply without restarting the daemon.
 type Scheduler struct {
-	mu sync.Mutex
-	c  *cron.Cron
+	mu      sync.Mutex
+	c       *cron.Cron
+	entries []Entry
 }
 
 // NewScheduler stops its entries when ctx ends.
@@ -101,7 +102,30 @@ func (s *Scheduler) Set(entries []Entry) error {
 	if s.c != nil {
 		s.c.Stop() // a running task finishes on its own
 	}
-	s.c = c
+	s.c, s.entries = c, entries
 	c.Start()
 	return nil
+}
+
+// Within lists the entries (name and clock time) that run at a clock time
+// for which in is true.
+func (s *Scheduler) Within(in func(time.Time) bool) (out []Entry) {
+	s.mu.Lock()
+	entries := s.entries
+	s.mu.Unlock()
+	for _, e := range entries {
+		sp, err := cron.ParseStandard(e.Spec)
+		if err != nil {
+			continue // off
+		}
+		now := time.Now().In(time.Local)
+		// A month covers daily, weekly and monthly tasks.
+		for t := sp.Next(now); !t.IsZero() && t.Before(now.AddDate(0, 0, 32)); t = sp.Next(t) {
+			if in(t) {
+				out = append(out, Entry{Name: e.Name, Spec: t.Format("15:04")})
+				break
+			}
+		}
+	}
+	return out
 }

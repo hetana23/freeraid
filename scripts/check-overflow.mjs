@@ -43,6 +43,8 @@ const fakes = {
 		]
 	},
 	'/api/v1/system/domain': { provider: '', domain: '', busy: false },
+	'/api/v1/system/ups': { present: true, name: 'American Power Conversion Back-UPS ES 700G FW:871.O4 .I', onBattery: true, charge: 87, runtimeSec: 1800, load: 21, minutes: 5 },
+	'/api/v1/system/power-schedule': { supported: true, off: '00:30', on: '07:00', missed: ['패리티 동기화 02:15', '패리티 검사 05:00', '앱 백업 04:00'] },
 	'/api/v1/system/wake': { enabled: true, macs: ['00:15:5d:01:02:03', '00:15:5d:01:02:04'] },
 	'/api/v1/system/logs': { log: ('2026-12-03T14:26:15+09:00 freeraidd[830]: ' + 'a very long line '.repeat(20) + '\n').repeat(50) },
 	'/api/v1/apps/settings': { backup: '0 4 * * 1', keep: 4 }
