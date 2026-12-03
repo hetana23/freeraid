@@ -272,3 +272,20 @@ func TestBridge(t *testing.T) {
 		t.Errorf("left over: %v", l)
 	}
 }
+
+func TestWake(t *testing.T) {
+	e := newEnv(t)
+	on := map[string]bool{}
+	e.m.WakeSupported = func(i string) bool { return i == "enp3s0" }
+	e.m.SetWake = func(i string, v bool) error { on[i] = v; return nil }
+	if err := e.m.SaveWake(true); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := config.Load(e.cfg, false)
+	if w := e.m.Wake(); !w.Enabled || len(w.MACs) != 1 || !on["enp3s0"] || !c.System.WakeOnLAN {
+		t.Errorf("%+v %v %v", w, on, c.System.WakeOnLAN)
+	}
+	if err := wol("no-such-port", &wolInfo{cmd: ethtoolGWOL}); err == nil {
+		t.Error("the ioctl must report a missing port")
+	}
+}

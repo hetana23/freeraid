@@ -194,6 +194,9 @@ type Manager struct {
 	// OnActivated runs after new settings took effect (the HTTPS
 	// certificate is renewed for the new address).
 	OnActivated func()
+	// Wake-on-LAN per port (wol.go).
+	WakeSupported func(iface string) bool
+	SetWake       func(iface string, on bool) error
 	// ApplyDelay lets the HTTP answer reach the browser before the address
 	// changes under it.
 	ApplyDelay time.Duration
@@ -201,6 +204,7 @@ type Manager struct {
 	mu      sync.Mutex
 	saved   config.NetworkConfig
 	pending *pendingChange
+	wakeOn  bool
 }
 
 type pendingChange struct {
@@ -215,8 +219,9 @@ func New(saved config.NetworkConfig, configPath string, writable bool) *Manager 
 	return &Manager{
 		Dir: Dir, ConfigPath: configPath, Writable: writable, Window: Window,
 		Links: SystemLinks, DNS: SystemDNS, Gateways: SystemGateways,
-		Hostname:   func() string { h, _ := os.Hostname(); return h },
-		Run:        sysexec.Run,
+		Hostname:      func() string { h, _ := os.Hostname(); return h },
+		Run:           sysexec.Run,
+		WakeSupported: wakeSupported, SetWake: setWake,
 		ApplyDelay: 1500 * time.Millisecond,
 		saved:      saved,
 	}

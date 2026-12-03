@@ -167,6 +167,7 @@ func New(d Deps) *Server {
 	s.routeNetconf()
 	s.routeSecurity()
 	s.routeBackup()
+	s.routeLogs()
 	s.routeVMs()
 	s.mux.HandleFunc("GET /api/v1/network", func(w http.ResponseWriter, r *http.Request) {
 		if s.network != nil {

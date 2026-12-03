@@ -27,6 +27,15 @@ func (s *Server) routeNetconf() {
 			writeJSON(w, http.StatusAccepted, p)
 		}
 	}))
+	s.mux.HandleFunc("GET /api/v1/system/wake", s.withNetconf(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, s.netconf.Wake())
+	}))
+	s.mux.HandleFunc("PUT /api/v1/system/wake", s.withNetconf(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Enabled bool }
+		if decode(w, r, &body) && !netError(w, s.netconf.SaveWake(body.Enabled)) {
+			writeJSON(w, http.StatusOK, s.netconf.Wake())
+		}
+	}))
 	s.mux.HandleFunc("GET /api/v1/system/network/pending", s.withNetconf(func(w http.ResponseWriter, r *http.Request) {
 		d, err := s.netconf.PendingDeadline(r.URL.Query().Get("token"))
 		if !netError(w, err) {

@@ -14,6 +14,21 @@
 	let error = $state('');
 	let notice = $state('');
 
+	// Wake-on-LAN (installed OS only).
+	let wake = $state<{ enabled: boolean; macs: string[] } | null>(null);
+	$effect(() => {
+		api.wake().then((w) => (wake = w), () => {});
+	});
+	async function setWake(on: boolean) {
+		error = notice = '';
+		try {
+			wake = await api.setWake(on);
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+			wake = await api.wake().catch(() => null);
+		}
+	}
+
 	async function go() {
 		error = '';
 		try {
@@ -44,6 +59,12 @@
 		</div>
 		{#if running}<p class="caption warn">작업이 실행 중입니다 — 끝난 뒤에 다시 시작·종료할 수 있습니다.</p>{/if}
 		<p class="caption muted">앱 → 공유 → 디스크 순서로 안전하게 멈춘 뒤 다시 시작하거나 끕니다.</p>
+		{#if wake}
+			<label class="check"><input type="checkbox" checked={wake.enabled} disabled={!writable || !wake.macs.length} onchange={(e) => setWake(e.currentTarget.checked)} /> 네트워크로 켜기 (Wake-on-LAN)</label>
+			<p class="caption muted">
+				{#if wake.macs.length}꺼져 있을 때 휴대폰이나 PC 의 Wake-on-LAN 앱으로 켤 수 있습니다. 앱에 넣을 MAC 주소: <span class="mono">{wake.macs.join(', ')}</span>. BIOS 설정에서도 켜야 하는 PC 가 있습니다.{:else}이 PC 의 랜 포트는 지원하지 않습니다.{/if}
+			</p>
+		{/if}
 		{#if confirming}
 			<div class="panel" role="dialog" aria-label={confirming === 'reboot' ? '다시 시작 확인' : '종료 확인'}>
 				<p>{confirming === 'reboot' ? '서버를 다시 시작할까요? 1~2분 동안 공유 폴더·앱·이 화면을 쓸 수 없습니다.' : '서버를 끌까요? 공유 폴더·앱·이 화면을 쓸 수 없게 됩니다.'}</p>
@@ -99,6 +120,10 @@
 	.caption {
 		font-size: var(--fs-caption);
 		margin: 0;
+	}
+
+	.mono {
+		font-family: ui-monospace, monospace;
 	}
 
 	.warn {

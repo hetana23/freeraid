@@ -25,8 +25,9 @@ cp "$ISO" "$FR_WSL_DIR/alpine.iso"
 vps "$(FR_SCHEME=https tlsok)\$c=New-Object Net.WebClient; \$c.UploadFile('https://$IP/api/v1/isos/alpine.iso','PUT','$FR_WIN_DIR\\alpine.iso') | Out-Null; 'uploaded'"
 push_file scripts/vm/guestkeys.py /root/k.py
 push_file scripts/vm/rig.py /root/rig.py
-con 'nohup python3 /root/rig.py /mnt/disk1/system/isos/alpine.iso /root/rig.png > /root/rig.log 2>&1 & echo started' | tail -1
-for i in $(seq 1 60); do sleep 10; con 'pgrep -f "[r]ig.py" >/dev/null && echo busy || echo finished' | grep -q '^finished' && break; done
+# As a unit: the console session ends with each command and takes its children along.
+con 'systemd-run --quiet --unit=rig --collect -p StandardOutput=file:/root/rig.log -p StandardError=file:/root/rig.log python3 -u /root/rig.py /mnt/disk1/system/isos/alpine.iso /root/rig.png; echo started' | tail -1
+for i in $(seq 1 60); do sleep 10; con 'echo "state=$(systemctl is-active rig)"' | grep -q '^state=inactive' && break; done
 pull_file /root/rig.log "$TMP/rig.log"; cat "$TMP/rig.log"
 mkdir -p dist/vm-shots; pull_file /root/rig.png dist/vm-shots/vm-devices.png
 at "$IP" DELETE /api/v1/isos/alpine.iso | cut -c1-30; echo

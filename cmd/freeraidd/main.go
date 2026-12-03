@@ -301,6 +301,7 @@ func run() error {
 	var netMgr *netconf.Manager
 	if *fallbackPath != "" {
 		netMgr = netconf.New(cfg.System.Network, *cfgPath, layout.Writable)
+		netMgr.ApplyWake(cfg.System.WakeOnLAN)
 		if _, port, err := net.SplitHostPort(cfg.Server.TLSListen); err == nil {
 			netMgr.HTTPSPort = port
 		}

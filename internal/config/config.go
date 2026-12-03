@@ -57,6 +57,8 @@ type SystemConfig struct {
 	UpdateURL string `yaml:"update_url,omitempty"`
 	// Network addressing; interfaces not listed use DHCP.
 	Network NetworkConfig `yaml:"network,omitempty"`
+	// WakeOnLAN lets a magic packet turn the machine on.
+	WakeOnLAN bool `yaml:"wake_on_lan,omitempty"`
 }
 
 // ServerConfig controls the HTTP daemon.
