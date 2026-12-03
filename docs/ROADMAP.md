@@ -55,7 +55,8 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] `create-usb.sh` for real USB sticks: USB/removable whole disks only, never the running system, preview + confirm, verify after writing, backs up an existing freeRaid config (not yet run on a real stick); docs/ko/install.md
 - [x] Host name, time zone (taken from the browser at first setup; schedules follow it), NTP servers + sync status; systemd-timesyncd
 - [x] Release images have no root login (account locked); the console shows the web UI address; `make image-dev` adds root/freeraid for VM tests
-- [ ] Firmware and CPU microcode for real hardware (decision pending); Secure Boot
+- [x] CPU microcode and wired network firmware in the image (boots in the VM; cards not tried on real PCs)
+- [ ] Secure Boot
 - [x] Measure image size and RAM use in the VM (squashfs 253 MiB, 685 MB used after boot, 4.8 s kernel+userspace); real-hardware numbers still to come
 
 ### Security

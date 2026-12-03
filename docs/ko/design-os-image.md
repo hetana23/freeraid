@@ -313,7 +313,7 @@ VM 에서 통과한 것은 **"VM 에서 확인됨"** 이지 실제 하드웨어�
 | 디스크 식별 | `scsi-3600224…` | 실물은 `ata-모델_시리얼`, `nvme-…`, USB 브리지는 시리얼이 없거나 중복될 수 있음 |
 | 부팅 매체 | SCSI 가상 디스크 | USB 인식 지연(live-boot 대기), USB 2.0 속도로 `toram` 복사 시간, 저가 USB 의 읽기 오류 |
 | 펌웨어 / 부트로더 | Hyper-V UEFI, Secure Boot 끔 | 메인보드마다 다른 UEFI 동작, 기본으로 켜진 Secure Boot, 부팅 순서, CSM(레거시) 모드 |
-| 드라이버 | Hyper-V 가상 장치(hv_*) | 실제 NIC(Realtek, Intel i225/i226), SATA/HBA(AHCI, mpt3sas), NVMe. **non-free 펌웨어와 CPU 마이크로코드가 이미지에 아직 없음** |
+| 드라이버 | Hyper-V 가상 장치(hv_*) | 실제 NIC(Realtek, Intel i225/i226), SATA/HBA(AHCI, mpt3sas), NVMe. 유선 랜카드 펌웨어는 넣었지만 실물로 확인하지 않음 |
 | 전원 / 장애 | 깔끔한 종료·재시작만 | 정전, 디스크 기동 전류, 디스크 핫플러그·탈락, 실행 중 USB 제거 |
 | 성능 | 호스트 SSD 위 가상 디스크 | 패리티 sync/scrub 속도, 여러 HDD 동시 처리량, RAM 사용량 |
 | 네트워크 | Default Switch(NAT) | 실제 LAN 에서 SMB 공유 검색, mDNS 이름, DHCP 환경 차이 |
@@ -346,8 +346,7 @@ VM 에서 통과한 것은 **"VM 에서 확인됨"** 이지 실제 하드웨어�
 
 ### 9.3 실제 하드웨어 대비 이미지 보강 (검토 대기)
 
-- `non-free-firmware` 저장소 활성화 후 `firmware-realtek`, `firmware-misc-nonfree`, `firmware-amd-graphics` 등 포함 여부
-- `amd64-microcode`, `intel-microcode` 포함
+- **결정 (2026-12-03):** CPU 마이크로코드(Intel·AMD, initrd 에서 적용)와 유선 랜카드 펌웨어(Realtek·Broadcom)를 넣는다. 그래픽카드·와이파이·블루투스는 넣지 않는다 (영상 변환 가속이 필요해지면 그래픽카드 추가)
 - 가상 디스크처럼 SMART 값이 의미 없는 장치를 구분할 방법 (모델명 `Virtual Disk` 등) — 최소한 UI 에 "가상 장치" 표시
 
 ---
@@ -371,10 +370,10 @@ VM 에서 통과한 것은 **"VM 에서 확인됨"** 이지 실제 하드웨어�
 
 | 항목 | 값 | 비고 |
 |---|---|---|
-| squashfs / initrd / 커널 | 253 / 40 / 12 MiB | zstd 15 |
-| 부팅 후 RAM 사용 | 685 MB | 이 중 359 MB 는 toram 으로 RAM 에 복사한 이미지 |
+| squashfs / initrd / 커널 | 293 / 56 / 12 MiB | Docker·QEMU·UPS·펌웨어 포함. 커널과 initrd 를 squashfs 에서 빼 70 MB 줄임 |
+| 부팅 후 RAM 사용 | 685 MB | 이 중 307 MB 는 toram 으로 RAM 에 복사한 이미지 |
 | 실행 중 프로세스 (RSS) | smbd 26 MB, freeraidd 19 MB, systemd 계열 각 8–15 MB | SMB 공유 있음, Docker·VM 없음 |
-| 부팅 시간 | 커널 2.5 s + 사용자 공간 2.3 s = 4.8 s | 펌웨어(POST)·USB 읽기 제외. USB 2.0 이면 이미지 복사에 약 10 s 더 |
+| 부팅 시간 | 커널 2.2 s + 사용자 공간 3.6 s = 5.8 s | 펌웨어(POST)·USB 읽기 제외. USB 2.0 이면 이미지 복사에 약 10 s 더 |
 
 실제 하드웨어에서 다시 재서 최소 사양을 확정한다 (§9.2).
 

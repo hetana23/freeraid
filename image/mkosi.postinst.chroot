@@ -27,9 +27,17 @@ EOF
 # event_activation at its default (1) — setting it to 0 would make the
 # lvm2-activation-generator activate every VG at boot instead.
 
+# Firmware: wired network only (the Realtek package is mostly Wi-Fi/Bluetooth).
+for d in /usr/lib/firmware/rtl_bt /usr/lib/firmware/rtlwifi /usr/lib/firmware/rtw88 /usr/lib/firmware/rtw89 /usr/lib/firmware/RTL8192E; do
+	rm -rf "$d"
+done
+
 # Rebuild the initrd now that live-boot is installed (it adds the
 # boot=live / toram logic).
 update-initramfs -u -k all || update-initramfs -c -k all
+
+# The CPU fixes are loaded from the initrd; a second copy would only take RAM.
+rm -rf /usr/lib/firmware/intel-ucode /usr/lib/firmware/amd-ucode
 
 # Never ship SSH host keys inside the image: every install would share them.
 # freeraid-persist generates per-machine keys on first boot.
