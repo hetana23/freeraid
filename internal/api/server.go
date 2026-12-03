@@ -21,6 +21,7 @@ import (
 	"github.com/freeraid/freeraid/internal/access"
 	"github.com/freeraid/freeraid/internal/apps"
 	"github.com/freeraid/freeraid/internal/auth"
+	"github.com/freeraid/freeraid/internal/backup"
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
@@ -61,6 +62,8 @@ type Deps struct {
 	Shares *shares.Manager
 	// Apps manages Docker apps; nil serves the mock inventory.
 	Apps *apps.Manager
+	// Backup saves and restores the settings; nil on development machines.
+	Backup *backup.Manager
 	// Access is the firewall and the web UI ports; nil on development machines.
 	Access *access.Manager
 	// Netconf changes network addressing; nil on development machines.
@@ -110,6 +113,7 @@ type Server struct {
 	apps    *apps.Manager
 	netconf *netconf.Manager
 	access  *access.Manager
+	backup  *backup.Manager
 	auth    *auth.Store
 	limiter *auth.Limiter
 	ssh     *sshsvc.Manager
@@ -134,7 +138,7 @@ func New(d Deps) *Server {
 	s := &Server{
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
-		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps, netconf: d.Netconf, access: d.Access,
+		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps, netconf: d.Netconf, access: d.Access, backup: d.Backup,
 		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, liveWarnings: d.LiveWarnings, tls: d.TLS, sysconf: d.System, notify: d.Notify, network: d.Network, update: d.Update, reboot: d.Reboot, shutdown: d.Shutdown,
 	}
 	if s.plans == nil {
@@ -158,6 +162,7 @@ func New(d Deps) *Server {
 	s.routeStorageSettings()
 	s.routeNetconf()
 	s.routeSecurity()
+	s.routeBackup()
 	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
 	s.mux.HandleFunc("GET /api/v1/network", func(w http.ResponseWriter, r *http.Request) {
 		if s.network != nil {

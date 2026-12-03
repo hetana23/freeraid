@@ -1,6 +1,6 @@
 # OS 설정을 웹 화면에서 (제어판)
 
-- 상태: **1~3단계 구현됨** (VM 시험) — 설정 섹션, 저장소·앱, 전원, 네트워크, 보안. 4~5단계는 설계
+- 상태: **1~4단계 구현됨** (VM 시험). 5단계(링크 묶기·VLAN, Let's Encrypt·DDNS, UPS 등)는 설계
 - 관련: [design-os-image.md](design-os-image.md) (RAM OS, USB 설정), [design-auth.md](design-auth.md) (방화벽, HTTPS, SSH), [design-snapraid-backend.md](design-snapraid-backend.md) (스케줄, 안전장치), [design-docker.md](design-docker.md) (host 네트워크 앱), [design-notify.md](design-notify.md)
 
 ## 1. 목표
@@ -175,7 +175,9 @@ system:
    - "HTTP → HTTPS 이동 끄기"는 넣지 않음 (비밀번호가 평문으로 나감). 이동은 307 (308 은 브라우저가 예전 포트를 기억)
    - host 네트워크 앱의 포트는 compose 의 `x-freeraid: { ports: [8123, "1900/udp"] }` 로 선언
    - 콘솔에서 끈 방화벽은 재시작하거나 보안 설정을 다시 저장할 때까지 꺼진 채로 둔다
-4. **설정 백업·복원.** VM: 내려받기 → 공유·앱 지우기 → 복원 → 원래대로
+4. ~~**설정 백업·복원**~~ **구현됨** (2026-12-03, VM 시험 통과: 돌고 있는 어레이, 빈 USB, 디스크가 하나 빠진 빈 USB). 설계와 다른 점:
+   - 지금 어레이가 있으면 디스크 구성은 바꾸지 않고 동작 설정만 가져온다. 어레이가 없으면 모든 디스크가 있고 **라벨(FR-DISK1 …)이 백업의 역할과 같을 때만** 되살린다 (백업 뒤에 교체·패리티 이동을 했으면 예전 역할로 연결하면 안 됨). 라벨이 다른 가져온 어레이는 "어레이 가져오기"를 쓴다
+   - IP 주소, 방화벽, 관리 화면 포트, 관리자 계정은 복원하지 않고 지금 값을 유지 (접속이 끊기지 않게)
 5. (2단계) bond·VLAN·MTU, Wake-on-LAN, Let's Encrypt·DDNS·역방향 프록시, UPS, 예약 전원, 로그 보기
 
 ## 12. 열린 질문

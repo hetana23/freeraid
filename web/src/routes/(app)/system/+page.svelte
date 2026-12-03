@@ -8,12 +8,12 @@
 	import TLSCard from '#lib/components/TLSCard.svelte';
 	import NotifyCard from '#lib/components/NotifyCard.svelte';
 	import UpdateCard from '#lib/components/UpdateCard.svelte';
+	import BackupCard from '#lib/components/settings/BackupCard.svelte';
 	import SecuritySection from '#lib/components/settings/SecuritySection.svelte';
 	import NetworkSection from '#lib/components/settings/NetworkSection.svelte';
 	import StorageSettingsCard from '#lib/components/settings/StorageSettingsCard.svelte';
 	import AppSettingsCard from '#lib/components/settings/AppSettingsCard.svelte';
 	import PowerCard from '#lib/components/settings/PowerCard.svelte';
-	import Card from '#lib/ui/Card.svelte';
 	import { api } from '#lib/api.ts';
 	import { useSystem } from '#lib/live.svelte.ts';
 	import Globe from '@lucide/svelte/icons/globe';
@@ -95,9 +95,7 @@
 			<div class="grid"><UpdateCard /></div>
 		{:else if current === 'backup'}
 			<div class="grid">
-				<Card title="설정 백업">
-					<p class="muted">설정 백업·복원은 다음 단계에서 추가됩니다 (공유·사용자·앱·알림·어레이 구성을 파일 하나로).</p>
-				</Card>
+				<BackupCard {writable} />
 			</div>
 		{/if}
 	</section>

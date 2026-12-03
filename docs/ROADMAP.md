@@ -88,7 +88,8 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] Docker apps (engine + Compose): every app is a Compose project (compose.yaml on the USB, project dir = appdata), engine runs only while apps exist and the array is up, data-root on the cache or disk1/system, port-conflict and risky-setting checks, start/stop/edit/delete/logs, published ports LAN-only (docs/ko/design-docker.md)
 - [x] Docker: simple single-container form, built-in catalog, image update check/apply with rollback, CPU/memory per app, weekly appdata backup to the array
 - [ ] Docker: host-network apps through the firewall, community catalog / Unraid templates, appdata move to a new cache, restore from backup, Docker as a sysext
-- [ ] OS settings in the web UI (control panel): network (DHCP/static with confirm-or-revert), firewall and open ports per running service, web UI ports/HTTPS, storage behaviour (schedules, safety, disk spin down), app settings, shutdown, config backup/restore (docs/ko/design-settings.md)
+- [x] OS settings in the web UI (control panel): network (DHCP/static with confirm-or-revert), firewall and open ports per running service, web UI ports/HTTPS, storage behaviour (schedules, safety, disk spin down), app settings, shutdown, config backup/restore (docs/ko/design-settings.md)
+- [ ] Settings later: bonding and VLAN, Let's Encrypt / DDNS / reverse proxy, UPS, Wake-on-LAN, scheduled power, log viewer
 - [ ] VMs, performance first: KVM/QEMU + libvirt, one-switch "performance mode" (pinning, hugepages, NUMA, iothreads, vhost multiqueue), disk/NVMe/GPU/USB-controller passthrough (VFIO), evdev, OVMF + swtpm, templates/clones/snapshots, scheduled VM backups, virtiofs, noVNC; Unraid 7.4 parity checked (currently mock) — docs/ko/design-vms.md
 - [ ] LXC/Incus: to be considered if users ask
 - [ ] NonRAID realtime parity backend

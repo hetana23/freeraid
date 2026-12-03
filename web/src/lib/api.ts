@@ -229,6 +229,15 @@ export interface SecurityPending {
 	port: number;
 }
 
+export interface RestorePreview {
+	created: string;
+	hostname: string;
+	version: string;
+	restores: string[];
+	keeps: string[];
+	warnings: string[];
+}
+
 export interface AppSettings {
 	backup: string; // cron or "off"
 	keep: number;
@@ -531,6 +540,14 @@ export const api = {
 	storageSettings: () => get<StorageSettings>('/storage/settings'),
 	setStorageSettings: (v: StorageSettings) => post<StorageSettings>('/storage/settings', v, 'PUT'),
 	shutdown: () => post('/system/shutdown'),
+	// The file itself is the body (post() sends JSON).
+	restoreConfig: async (file: File, apply: boolean): Promise<RestorePreview> => {
+		const res = await fetch(`/api/v1/system/config-restore${apply ? '?apply=1' : ''}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/gzip' } });
+		toLogin(res);
+		const j = await res.json().catch(() => null);
+		if (!res.ok) throw new Error(j?.error ?? `${res.status} ${res.statusText}`);
+		return j;
+	},
 	security: () => get<SecurityStatus>('/system/security'),
 	setSecurity: (s: SecuritySettings) => post<{ pending: SecurityPending | null }>('/system/security', s, 'PUT'),
 	securityPending: (token: string) => get<{ deadline: string; secondsLeft: number }>(`/system/security/pending?token=${encodeURIComponent(token)}`),

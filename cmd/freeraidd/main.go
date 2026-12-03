@@ -21,6 +21,7 @@ import (
 	"github.com/freeraid/freeraid/internal/api"
 	"github.com/freeraid/freeraid/internal/apps"
 	"github.com/freeraid/freeraid/internal/auth"
+	"github.com/freeraid/freeraid/internal/backup"
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/firewall"
 	"github.com/freeraid/freeraid/internal/inventory"
@@ -329,7 +330,10 @@ func run() error {
 	// change the developer's machine).
 	web := &access.Listeners{Failed: make(chan error, 4)}
 	var accessMgr *access.Manager
+	var backupMgr *backup.Manager
 	if *fallbackPath != "" {
+		backupMgr = &backup.Manager{ConfigPath: *cfgPath, Writable: layout.Writable, Restart: layout.Restart,
+			Disks: func() ([]storage.Disk, error) { return store.Disks(ctx) }}
 		var err error
 		if accessMgr, err = access.New(cfg.Server, *cfgPath, layout.Writable, web); err != nil {
 			return fmt.Errorf("server.listen: %w", err)
@@ -368,6 +372,7 @@ func run() error {
 		Apps:          appsMgr,
 		Netconf:       netMgr,
 		Access:        accessMgr,
+		Backup:        backupMgr,
 		Auth:          authStore,
 		ConfigWarnings: func() []string {
 			if cfg.SharesProblem != nil {
