@@ -208,6 +208,27 @@ export interface NetworkPending {
 	urls: string[];
 }
 
+// Firewall and web UI ports (docs/ko/design-settings.md §6).
+export interface SecuritySettings {
+	firewall: boolean;
+	allow: string[]; // empty: the private ranges
+	httpPort: number;
+	httpsPort: number; // 0: no HTTPS
+}
+
+export interface SecurityStatus extends SecuritySettings {
+	defaultAllow: string[];
+	client: string; // this browser's address
+	services: { name: string; reason: string; tcp: number[] | null; udp: number[] | null; open: boolean; forwarded: boolean }[];
+	pending?: string;
+}
+
+export interface SecurityPending {
+	token: string;
+	deadline: string;
+	port: number;
+}
+
 export interface AppSettings {
 	backup: string; // cron or "off"
 	keep: number;
@@ -510,6 +531,11 @@ export const api = {
 	storageSettings: () => get<StorageSettings>('/storage/settings'),
 	setStorageSettings: (v: StorageSettings) => post<StorageSettings>('/storage/settings', v, 'PUT'),
 	shutdown: () => post('/system/shutdown'),
+	security: () => get<SecurityStatus>('/system/security'),
+	setSecurity: (s: SecuritySettings) => post<{ pending: SecurityPending | null }>('/system/security', s, 'PUT'),
+	securityPending: (token: string) => get<{ deadline: string; secondsLeft: number }>(`/system/security/pending?token=${encodeURIComponent(token)}`),
+	confirmSecurity: (token: string) => post('/system/security/confirm', { token }),
+	cancelSecurity: (token: string) => post('/system/security/cancel', { token }),
 	networkStatus: () => get<NetworkStatus>('/system/network'),
 	setNetwork: (c: InterfaceConfig) => post<NetworkPending>('/system/network', c, 'PUT'),
 	networkPending: (token: string) => get<{ deadline: string; secondsLeft: number }>(`/system/network/pending?token=${encodeURIComponent(token)}`),

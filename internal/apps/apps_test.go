@@ -172,7 +172,10 @@ func TestCheck(t *testing.T) {
 		"privileged":      {"services:\n  a:\n    image: x\n    privileged: true\n", nil, []string{"privileged"}},
 		"docker socket":   {"services:\n  a:\n    image: x\n    volumes: [\"/var/run/docker.sock:/var/run/docker.sock\"]\n", nil, []string{"Docker 소켓"}},
 		"host path":       {"services:\n  a:\n    image: x\n    volumes: [{type: bind, source: /etc, target: /h}]\n", nil, []string{"/etc"}},
-		"host network":    {"services:\n  a:\n    image: x\n    network_mode: host\n", nil, []string{"host"}},
+		"host network":    {"services:\n  a:\n    image: x\n    network_mode: host\n", nil, []string{"host", "x-freeraid"}},
+		"host declared":   {"services:\n  a:\n    image: x\n    network_mode: host\nx-freeraid: {ports: [8123, \"1900/udp\"]}\n", nil, []string{"host"}},
+		"host clash":      {"services:\n  a:\n    image: x\n    network_mode: host\nx-freeraid: {ports: [445]}\n", []string{"SMB"}, []string{"host"}},
+		"host bad port":   {"services:\n  a:\n    image: x\n    network_mode: host\nx-freeraid: {ports: [web]}\n", []string{"x-freeraid"}, []string{"host"}},
 		"fine":            {"services:\n  a:\n    image: x\n    ports: [\"8090:80\", 9000]\n    volumes: [\"./cfg:/cfg\", \"data:/data\", \"/mnt/cache/appdata/a:/x\"]\n", nil, nil},
 		"dup in one file": {"services:\n  a:\n    image: x\n    ports: [\"8090:80\"]\n  b:\n    image: y\n    ports: [\"8090:81\"]\n", []string{"같이"}, nil},
 	}
@@ -451,7 +454,8 @@ func TestCatalogEntriesAreClean(t *testing.T) {
 	e := newEnv(t)
 	for _, tp := range cat {
 		r, err := e.m.Check(context.Background(), Input{Name: tp.ID, Compose: tp.Compose}, false)
-		if err != nil || len(r.Errors) > 0 || len(r.Warnings) > 0 {
+		hostOnly := len(r.Warnings) == 1 && len(r.HostTCP) > 0 // the one accepted warning: host network with declared ports
+		if err != nil || len(r.Errors) > 0 || (len(r.Warnings) > 0 && !hostOnly) {
 			t.Errorf("%s: %v %v %v", tp.ID, err, r.Errors, r.Warnings)
 		}
 		if !slices.Contains(r.Ports, tp.Port) {
@@ -488,5 +492,23 @@ func TestSettingsSave(t *testing.T) {
 	}
 	if err := ValidName("settings"); err == nil {
 		t.Error("reserved name")
+	}
+}
+
+func TestExposed(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.m.Create(ctx, Input{Name: "web", Compose: whoami}, false)
+	host := "services:\n  a:\n    image: x\n    network_mode: host\nx-freeraid: {ports: [8123, \"1900/udp\"]}\n"
+	if err := e.m.Create(ctx, Input{Name: "ha", Compose: host}, true); err != nil {
+		t.Fatal(err)
+	}
+	x := e.m.Exposed()
+	if len(x) != 2 || x[0].App != "ha" || !x[0].Host || x[0].TCP[0] != 8123 || x[0].UDP[0] != 1900 || x[1].Host || x[1].TCP[0] != 8081 {
+		t.Errorf("exposed %+v", x)
+	}
+	e.m.SetRunning(ctx, "ha", false)
+	if x := e.m.Exposed(); len(x) != 1 || x[0].App != "web" {
+		t.Errorf("a stopped app exposes nothing: %+v", x)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/freeraid/freeraid/internal/sysexec"
@@ -19,11 +20,10 @@ var DefaultLAN = []string{
 	"fc00::/7", "fe80::/10",
 }
 
-// Services open to the allowed networks.
-var (
-	tcpPorts = []int{22, 80, 443, 445, 5355, 5357} // SSH, web UI, SMB, LLMNR, WS-Discovery HTTP
-	udpPorts = []int{3702, 5353, 5355}             // WS-Discovery, mDNS, LLMNR
-)
+// Ports are open to the allowed networks: those of the services that run.
+type Ports struct {
+	TCP, UDP []int
+}
 
 // Table is the nftables table freeRaid owns.
 const Table = "freeraid"
@@ -39,7 +39,7 @@ func Validate(allow []string) error {
 }
 
 // Render returns the nft script that replaces the freeraid table.
-func Render(allow []string) (string, error) {
+func Render(allow []string, ports Ports) (string, error) {
 	if len(allow) == 0 {
 		allow = DefaultLAN
 	}
@@ -55,12 +55,17 @@ func Render(allow []string) (string, error) {
 			v6 = append(v6, n.String())
 		}
 	}
-	join := func(p []int) string {
+	// accept is the rule for a port list ("" when empty: nft rejects {}).
+	accept := func(proto string, p []int) string {
+		p = slices.Compact(slices.Sorted(slices.Values(p)))
+		if len(p) == 0 {
+			return ""
+		}
 		s := make([]string, len(p))
 		for i, x := range p {
 			s[i] = fmt.Sprint(x)
 		}
-		return strings.Join(s, ", ")
+		return fmt.Sprintf("\t\t%s dport { %s } accept\n", proto, strings.Join(s, ", "))
 	}
 	var b strings.Builder
 	// "add + delete + define" replaces the table in one transaction, so the
@@ -110,20 +115,18 @@ func Render(allow []string) (string, error) {
 	chain lan {
 		icmp type echo-request accept
 		icmpv6 type echo-request accept
-		tcp dport { %s } accept
-		udp dport { %s } accept
-	}
+%s%s	}
 }
-`, join(tcpPorts), join(udpPorts))
+`, accept("tcp", ports.TCP), accept("udp", ports.UDP))
 	return b.String(), nil
 }
 
 // Apply loads the rules (enabled) or removes the table (disabled).
-func Apply(ctx context.Context, runInput func(ctx context.Context, in []byte, name string, args ...string) (sysexec.Result, error), enabled bool, allow []string) error {
+func Apply(ctx context.Context, runInput func(ctx context.Context, in []byte, name string, args ...string) (sysexec.Result, error), enabled bool, allow []string, ports Ports) error {
 	script := fmt.Sprintf("add table inet %s\ndelete table inet %s\n", Table, Table)
 	if enabled {
 		var err error
-		if script, err = Render(allow); err != nil {
+		if script, err = Render(allow, ports); err != nil {
 			return err
 		}
 	}

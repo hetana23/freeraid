@@ -113,6 +113,20 @@ func (m *Manager) Status(ctx context.Context) Status {
 		Keys: keys, AuthorizedKeys: string(text)}
 }
 
+// Listening reports whether sshd is meant to run (Apply starts it only
+// with a way to log in).
+func (m *Manager) Listening() bool {
+	m.mu.Lock()
+	enabled, password := m.enabled, m.password
+	m.mu.Unlock()
+	if !enabled {
+		return false
+	}
+	keys, _ := ParseKeys(readFile(m.KeysPath))
+	admin, _ := m.savedAdmin()
+	return len(keys) > 0 || (password && admin != "")
+}
+
 // Apply starts or stops sshd to match the config (at boot and after changes).
 // The image keeps ssh.service disabled, so "start" lasts until the next boot,
 // when Apply runs again.

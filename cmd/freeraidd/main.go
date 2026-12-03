@@ -4,13 +4,11 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -19,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/freeraid/freeraid/internal/access"
 	"github.com/freeraid/freeraid/internal/api"
 	"github.com/freeraid/freeraid/internal/apps"
 	"github.com/freeraid/freeraid/internal/auth"
@@ -200,13 +199,7 @@ func run() error {
 			}
 			return "UTC"
 		}
-		for _, l := range []string{cfg.Server.Listen, cfg.Server.TLSListen} {
-			if _, port, err := net.SplitHostPort(l); err == nil {
-				if n, err := strconv.Atoi(port); err == nil {
-					appsMgr.Reserved[n] = "관리 화면"
-				}
-			}
-		}
+		appsMgr.SetReserved(reservedPorts(listenPort(cfg.Server.Listen), listenPort(cfg.Server.TLSListen)))
 		// Sync/scrub and app maintenance, rebuilt whenever a setting changes.
 		reschedule = func() { setSchedules(ctx, sched, jobManager, b, appsMgr) }
 		b.OnSettings = reschedule
@@ -334,11 +327,32 @@ func run() error {
 
 	// Firewall: LAN only, on the installed OS (in development it would
 	// change the developer's machine).
+	web := &access.Listeners{Failed: make(chan error, 4)}
+	var accessMgr *access.Manager
 	if *fallbackPath != "" {
-		on := cfg.Server.Firewall != "off"
-		if err := firewall.Apply(ctx, sysexec.RunInput, on, cfg.Server.FirewallAllow); err != nil {
-			slog.Error("firewall", "err", err)
+		var err error
+		if accessMgr, err = access.New(cfg.Server, *cfgPath, layout.Writable, web); err != nil {
+			return fmt.Errorf("server.listen: %w", err)
 		}
+		accessMgr.Services = func() []access.Service { return reachable(sshMgr, sharesMgr, appsMgr) }
+		accessMgr.LoadRules = func(on bool, allow []string, ports firewall.Ports) error {
+			return firewall.Apply(context.Background(), sysexec.RunInput, on, allow, ports)
+		}
+		accessMgr.RulesPresent = func() bool {
+			r, err := sysexec.Run(context.Background(), "nft", "list", "table", "inet", firewall.Table)
+			return err == nil && r.ExitCode == 0
+		}
+		accessMgr.Notify = func(title, msg string) { notifier.Notify(notify.LevelWarning, title, msg) }
+		accessMgr.OnSaved = func(a access.Settings) {
+			if netMgr != nil {
+				netMgr.SetHTTPSPort(a.HTTPSPort)
+			}
+			if appsMgr != nil {
+				appsMgr.SetReserved(reservedPorts(a.HTTPPort, a.HTTPSPort))
+			}
+		}
+		accessMgr.Reconcile() // rules before the first connection
+		go accessMgr.Run(ctx)
 	}
 
 	handler := api.New(api.Deps{
@@ -353,6 +367,7 @@ func run() error {
 		Shares:        sharesMgr,
 		Apps:          appsMgr,
 		Netconf:       netMgr,
+		Access:        accessMgr,
 		Auth:          authStore,
 		ConfigWarnings: func() []string {
 			if cfg.SharesProblem != nil {
@@ -385,12 +400,15 @@ func run() error {
 			return append(w, bootUSBProblems()...)
 		},
 	})
-	srv := &http.Server{Addr: cfg.Server.Listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	var srvTLS *http.Server
+	web.Plain, web.Secure = handler, handler
 	if certs != nil {
-		srv.Handler = api.RedirectToHTTPS(handler, cfg.Server.TLSListen)
-		srvTLS = &http.Server{Addr: cfg.Server.TLSListen, Handler: handler, ReadHeaderTimeout: 10 * time.Second,
-			TLSConfig: &tls.Config{GetCertificate: certs.GetCertificate, MinVersion: tls.VersionTLS12}}
+		web.GetCertificate = certs.GetCertificate
+		web.Plain = api.RedirectToHTTPS(handler, func() string {
+			if accessMgr != nil {
+				return accessMgr.HTTPSAddr()
+			}
+			return cfg.Server.TLSListen
+		})
 	}
 
 	// Without an array that starts at boot, a running API is the health check.
@@ -409,30 +427,20 @@ func run() error {
 		return out
 	})
 
-	errCh := make(chan error, 1)
-	go func() {
-		slog.Info("freeraidd listening", "addr", cfg.Server.Listen, "backend", store.Name(),
-			"web", cfg.Server.WebDir, "version", version.Version)
-		errCh <- srv.ListenAndServe()
-	}()
-	if srvTLS != nil {
-		go func() {
-			slog.Info("freeraidd listening (HTTPS)", "addr", cfg.Server.TLSListen)
-			errCh <- srvTLS.ListenAndServeTLS("", "")
-		}()
+	slog.Info("freeraidd starting", "backend", store.Name(), "web", cfg.Server.WebDir, "version", version.Version)
+	if err := web.Open(false, cfg.Server.Listen); err != nil {
+		return err
 	}
-	shutdown := func(ctx context.Context) error {
-		if srvTLS != nil {
-			_ = srvTLS.Shutdown(ctx)
-		}
-		return srv.Shutdown(ctx)
-	}
-
-	select {
-	case err := <-errCh:
-		if !errors.Is(err, http.ErrServerClosed) {
+	if certs != nil {
+		if err := web.Open(true, cfg.Server.TLSListen); err != nil {
 			return err
 		}
+	}
+	shutdown := web.Shutdown
+
+	select {
+	case err := <-web.Failed:
+		return err
 	case <-restart:
 		slog.Info("restarting to switch the storage backend")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -445,7 +453,6 @@ func run() error {
 		defer cancel()
 		return shutdown(shutdownCtx)
 	}
-	return nil
 }
 
 // setSchedules (re)builds the scheduled tasks from the current settings:
@@ -695,4 +702,50 @@ func newBackend(ctx context.Context, sc config.StorageConfig) (storage.Backend, 
 	default:
 		return nil, fmt.Errorf("unknown storage backend %q", sc.Backend)
 	}
+}
+
+func listenPort(addr string) int {
+	_, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(p)
+	return n
+}
+
+// reservedPorts are the host ports apps may not publish. 80 and 443 are
+// free for an app (a reverse proxy) once the web UI uses other ports.
+func reservedPorts(http, https int) map[int]string {
+	m := map[int]string{22: "SSH", 445: "SMB", http: "관리 화면", https: "관리 화면"}
+	delete(m, 0)
+	return m
+}
+
+// reachable lists what the NAS offers on the network besides the web UI;
+// the firewall opens the ports of what runs, and only those.
+func reachable(ssh *sshsvc.Manager, sh *shares.Manager, am *apps.Manager) []access.Service {
+	smb := access.Service{Name: "공유 폴더 (SMB)", Reason: "공유가 없거나 어레이가 멈춤", TCP: []int{445}}
+	find := access.Service{Name: "네트워크에서 이 서버 찾기 (Windows·macOS)", Reason: smb.Reason, TCP: []int{5357}, UDP: []int{3702, 5353}}
+	if sh != nil {
+		if n := sh.Serving(); n > 0 {
+			smb.Open, smb.Reason = true, fmt.Sprintf("공유 %d개", n)
+			find.Open, find.Reason = true, "공유가 있을 때"
+		}
+	}
+	sshd := access.Service{Name: "SSH", Reason: "설정 › 터미널에서 꺼짐", TCP: []int{22}}
+	if ssh != nil && ssh.Listening() {
+		sshd.Open, sshd.Reason = true, "설정 › 터미널에서 켜짐"
+	}
+	out := []access.Service{smb, find,
+		{Name: "이름으로 찾기 (LLMNR)", Reason: "항상", TCP: []int{5355}, UDP: []int{5355}, Open: true}, sshd}
+	if am != nil {
+		for _, x := range am.Exposed() {
+			why := "앱 포트 (컨테이너로 전달)"
+			if x.Host {
+				why = "host 네트워크 앱"
+			}
+			out = append(out, access.Service{Name: x.App, Reason: why, TCP: x.TCP, UDP: x.UDP, Open: true, Forwarded: !x.Host})
+		}
+	}
+	return out
 }

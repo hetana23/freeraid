@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/freeraid/freeraid/internal/access"
 	"github.com/freeraid/freeraid/internal/apps"
 	"github.com/freeraid/freeraid/internal/auth"
 	"github.com/freeraid/freeraid/internal/config"
@@ -60,6 +61,8 @@ type Deps struct {
 	Shares *shares.Manager
 	// Apps manages Docker apps; nil serves the mock inventory.
 	Apps *apps.Manager
+	// Access is the firewall and the web UI ports; nil on development machines.
+	Access *access.Manager
 	// Netconf changes network addressing; nil on development machines.
 	Netconf *netconf.Manager
 	// Auth is the web UI login. Nil (tests, development) keeps the old
@@ -106,6 +109,7 @@ type Server struct {
 	shares  *shares.Manager
 	apps    *apps.Manager
 	netconf *netconf.Manager
+	access  *access.Manager
 	auth    *auth.Store
 	limiter *auth.Limiter
 	ssh     *sshsvc.Manager
@@ -130,7 +134,7 @@ func New(d Deps) *Server {
 	s := &Server{
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
-		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps, netconf: d.Netconf,
+		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps, netconf: d.Netconf, access: d.Access,
 		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, liveWarnings: d.LiveWarnings, tls: d.TLS, sysconf: d.System, notify: d.Notify, network: d.Network, update: d.Update, reboot: d.Reboot, shutdown: d.Shutdown,
 	}
 	if s.plans == nil {
@@ -153,6 +157,7 @@ func New(d Deps) *Server {
 	s.routeApps()
 	s.routeStorageSettings()
 	s.routeNetconf()
+	s.routeSecurity()
 	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
 	s.mux.HandleFunc("GET /api/v1/network", func(w http.ResponseWriter, r *http.Request) {
 		if s.network != nil {
@@ -184,6 +189,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mux.ServeHTTP(w, r)
+	if s.access != nil && isWrite(r) {
+		s.access.Kick() // a service may have been switched on or off
+	}
 	slog.Debug("request", "method", r.Method, "path", r.URL.Path, "dur", time.Since(start))
 }
 

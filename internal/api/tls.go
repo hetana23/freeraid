@@ -10,16 +10,17 @@ import (
 )
 
 // RedirectToHTTPS sends browsers on plain HTTP to the HTTPS address
-// (tlsAddr like ":443"). This machine itself (CLI, local screen) and the
-// health check stay on HTTP.
-func RedirectToHTTPS(next http.Handler, tlsAddr string) http.Handler {
-	_, port, _ := net.SplitHostPort(tlsAddr)
+// (tlsAddr returns e.g. ":443"). This machine itself (CLI, local screen)
+// and the health check stay on HTTP. The redirect is temporary: browsers
+// remember permanent ones and would keep going to an old port.
+func RedirectToHTTPS(next http.Handler, tlsAddr func() string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip := clientIP(r)
 		if r.TLS != nil || (ip != nil && ip.IsLoopback()) || r.URL.Path == "/api/v1/health" {
 			next.ServeHTTP(w, r)
 			return
 		}
+		_, port, _ := net.SplitHostPort(tlsAddr())
 		host := r.Host
 		if h, _, err := net.SplitHostPort(r.Host); err == nil {
 			host = h
@@ -30,7 +31,7 @@ func RedirectToHTTPS(next http.Handler, tlsAddr string) http.Handler {
 		if port != "" && port != "443" {
 			host += ":" + port
 		}
-		http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusPermanentRedirect)
+		http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusTemporaryRedirect)
 	})
 }
 

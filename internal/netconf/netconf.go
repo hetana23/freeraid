@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -196,6 +197,13 @@ func New(saved config.NetworkConfig, configPath string, writable bool) *Manager 
 	}
 }
 
+// SetHTTPSPort follows a changed web UI port (for the confirmation links).
+func (m *Manager) SetHTTPSPort(p int) {
+	m.mu.Lock()
+	m.HTTPSPort = strconv.Itoa(p)
+	m.mu.Unlock()
+}
+
 // Status implements GET /system/network.
 func (m *Manager) Status() Status {
 	m.mu.Lock()
@@ -358,9 +366,14 @@ func (m *Manager) answers(ctx context.Context, iface string, ip net.IP) bool {
 // urls: where to confirm — the new static address, else the addresses the
 // interface has now (a DHCP lease usually stays) and the .local name.
 func (m *Manager) urls(l Link, c config.InterfaceConfig, token string) []string {
-	port := ""
-	if m.HTTPSPort != "" && m.HTTPSPort != "443" {
-		port = ":" + m.HTTPSPort
+	m.mu.Lock()
+	port := m.HTTPSPort
+	m.mu.Unlock()
+	if port == "443" {
+		port = ""
+	}
+	if port != "" {
+		port = ":" + port
 	}
 	var hosts []string
 	if c.Mode == "static" {

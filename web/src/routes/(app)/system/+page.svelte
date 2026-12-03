@@ -8,6 +8,7 @@
 	import TLSCard from '#lib/components/TLSCard.svelte';
 	import NotifyCard from '#lib/components/NotifyCard.svelte';
 	import UpdateCard from '#lib/components/UpdateCard.svelte';
+	import SecuritySection from '#lib/components/settings/SecuritySection.svelte';
 	import NetworkSection from '#lib/components/settings/NetworkSection.svelte';
 	import StorageSettingsCard from '#lib/components/settings/StorageSettingsCard.svelte';
 	import AppSettingsCard from '#lib/components/settings/AppSettingsCard.svelte';
@@ -36,7 +37,7 @@
 	const sections = [
 		{ id: 'general', label: '일반', icon: Globe, lead: '서버 이름과 시간.' },
 		{ id: 'network', label: '네트워크', icon: Network, lead: '이 서버의 주소와 DNS. 잘못 바꿔도 90초 안에 확인하지 않으면 원래대로 돌아갑니다.' },
-		{ id: 'security', label: '보안', icon: Shield, lead: '관리자 계정과 HTTPS 인증서. 방화벽은 LAN(집·사무실 네트워크)에서 오는 연결만 받습니다.' },
+		{ id: 'security', label: '보안', icon: Shield, lead: '누가 이 서버에 접속할 수 있는지: 방화벽, 관리 화면 포트, 관리자 계정, HTTPS 인증서.' },
 		{ id: 'terminal', label: '터미널', icon: Terminal, lead: 'SSH 로 접속하기.' },
 		{ id: 'storage', label: '저장소', icon: HardDrive, lead: '패리티 동기화·검사 일정과 디스크 동작. 저장하면 바로 적용됩니다 (재시작 없음).' },
 		{ id: 'apps', label: '앱', icon: Box, lead: 'Docker 앱 데이터 백업.' },
@@ -79,7 +80,7 @@
 		{:else if current === 'network'}
 			<NetworkSection {writable} />
 		{:else if current === 'security'}
-			<div class="grid"><AdminPasswordCard {username} /><TLSCard /></div>
+			<div class="grid"><SecuritySection {writable} /><AdminPasswordCard {username} /><TLSCard {writable} /></div>
 		{:else if current === 'terminal'}
 			<div class="grid"><SSHCard /></div>
 		{:else if current === 'storage'}

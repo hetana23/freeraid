@@ -31,6 +31,10 @@ var publicAPI = map[string]bool{
 	"GET /api/v1/system/network/pending":  true,
 	"POST /api/v1/system/network/confirm": true,
 	"POST /api/v1/system/network/cancel":  true,
+	// The same for a new HTTPS port.
+	"GET /api/v1/system/security/pending":  true,
+	"POST /api/v1/system/security/confirm": true,
+	"POST /api/v1/system/security/cancel":  true,
 }
 
 func (s *Server) routeAuth() {

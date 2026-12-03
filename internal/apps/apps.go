@@ -141,6 +141,14 @@ func New(dir string, writable bool, locate func() (Paths, error), engine Engine)
 	}
 }
 
+// SetReserved replaces the host ports apps may not publish (the web UI's
+// ports can change while running).
+func (m *Manager) SetReserved(r map[int]string) {
+	m.mu.Lock()
+	m.Reserved = r
+	m.mu.Unlock()
+}
+
 func (m *Manager) appDir(name string) string { return filepath.Join(m.Dir, name) }
 
 // Names lists the apps: folders under Dir holding a compose.yaml.
@@ -455,6 +463,10 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 				}
 			}
 		}
+		if len(a.Ports) == 0 && a.Running > 0 { // host network: the declared ports
+			data, _ := os.ReadFile(filepath.Join(m.appDir(n), "compose.yaml"))
+			a.Ports = append(a.Ports, analyze(string(data)).HostTCP...)
+		}
 		slices.Sort(a.Ports)
 		if len(a.Ports) > 0 {
 			a.WebPort = a.Ports[0]
@@ -514,8 +526,11 @@ func (m *Manager) Check(ctx context.Context, in Input, update bool) (Report, err
 			others[p] = n
 		}
 	}
+	m.mu.Lock()
+	reserved := m.Reserved
+	m.mu.Unlock()
 	for _, p := range r.Ports {
-		if what, ok := m.Reserved[p]; ok {
+		if what, ok := reserved[p]; ok {
 			r.Errors = append(r.Errors, fmt.Sprintf("포트 %d는 %s가 씁니다 — 다른 포트를 고르세요 (예: \"%d:%d\")", p, what, 8000+p%1000, p))
 		} else if app, ok := others[p]; ok {
 			r.Errors = append(r.Errors, fmt.Sprintf("포트 %d는 앱 %s가 이미 씁니다", p, app))

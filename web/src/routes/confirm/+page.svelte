@@ -5,6 +5,11 @@
 	import { api } from '#lib/api.ts';
 	import Button from '#lib/ui/Button.svelte';
 
+	// kind=port: a new web UI port; otherwise a network change.
+	const port = typeof location !== 'undefined' && new URLSearchParams(location.search).get('kind') === 'port';
+	const calls = port
+		? { pending: api.securityPending, confirm: api.confirmSecurity, cancel: api.cancelSecurity, back: '/system#security', what: '포트' }
+		: { pending: api.networkPending, confirm: api.confirmNetwork, cancel: api.cancelNetwork, back: '/system#network', what: '주소' };
 	const token = typeof location === 'undefined' ? '' : (new URLSearchParams(location.search).get('token') ?? '');
 	let left = $state<number | null>(null);
 	let phase = $state<'waiting' | 'confirmed' | 'cancelled' | 'gone'>('waiting');
@@ -12,7 +17,7 @@
 
 	async function poll() {
 		try {
-			left = (await api.networkPending(token)).secondsLeft;
+			left = (await calls.pending(token)).secondsLeft;
 		} catch {
 			if (phase === 'waiting') phase = 'gone';
 		}
@@ -30,25 +35,25 @@
 	async function confirm() {
 		error = '';
 		try {
-			await api.confirmNetwork(token);
+			await calls.confirm(token);
 			phase = 'confirmed';
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
 	}
 	async function cancel() {
-		await api.cancelNetwork(token).catch(() => {});
+		await calls.cancel(token).catch(() => {});
 		phase = 'cancelled';
 	}
 	const R = 52;
 	const C = 2 * Math.PI * R;
 </script>
 
-<svelte:head><title>새 네트워크 설정 확인 · freeRaid</title></svelte:head>
+<svelte:head><title>새 설정 확인 · freeRaid</title></svelte:head>
 
 <main>
 	<section class="card">
-		<h1>새 네트워크 설정 확인</h1>
+		<h1>{port ? '새 관리 화면 포트 확인' : '새 네트워크 설정 확인'}</h1>
 		{#if phase === 'waiting' && left !== null}
 			<div class="ring">
 				<svg viewBox="0 0 120 120" aria-hidden="true">
@@ -57,7 +62,7 @@
 				</svg>
 				<b>{left}<small>초 남음</small></b>
 			</div>
-			<p>이 페이지가 열렸다면 새 주소가 잘 동작합니다.</p>
+			<p>이 페이지가 열렸다면 새 {calls.what}가 잘 동작합니다.</p>
 			<p class="caption muted">확인을 누르면 설정이 부팅 USB 에 저장됩니다. 누르지 않으면 원래 설정으로 돌아갑니다.</p>
 			{#if error}<p class="caption error" role="alert">{error}</p>{/if}
 			<div class="actions">
@@ -66,13 +71,13 @@
 			</div>
 		{:else if phase === 'confirmed'}
 			<p class="ok">저장했습니다. 앞으로 이 주소({location.host})를 쓰세요.</p>
-			<p class="caption muted">공유 폴더(SMB)와 앱도 새 주소로 다시 연결하세요.</p>
-			<div class="actions"><a class="btn" href="/system#network">설정으로</a></div>
+			{#if !port}<p class="caption muted">공유 폴더(SMB)와 앱도 새 주소로 다시 연결하세요.</p>{/if}
+			<div class="actions"><a class="btn" href={calls.back}>설정으로</a></div>
 		{:else if phase === 'cancelled'}
-			<p>원래 설정으로 되돌립니다. 몇 초 뒤 예전 주소로 접속하세요.</p>
+			<p>원래 설정으로 되돌립니다. 몇 초 뒤 예전 {calls.what}로 접속하세요.</p>
 		{:else if phase === 'gone'}
 			<p>확인할 변경이 없습니다. 시간이 지나 원래 설정으로 돌아갔거나, 이미 확인했습니다.</p>
-			<div class="actions"><a class="btn" href="/system#network">설정으로</a></div>
+			<div class="actions"><a class="btn" href={calls.back}>설정으로</a></div>
 		{:else}
 			<p class="muted">불러오는 중…</p>
 		{/if}

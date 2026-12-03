@@ -122,6 +122,16 @@ func (m *Manager) served() []config.Share {
 	return out
 }
 
+// Serving is the number of shares reachable now (0: Samba is stopped).
+func (m *Manager) Serving() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.PoolUp() {
+		return 0
+	}
+	return len(m.served())
+}
+
 // List returns the configured shares.
 func (m *Manager) List() []Share {
 	m.mu.Lock()

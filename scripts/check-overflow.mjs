@@ -22,6 +22,25 @@ const fakes = {
 		staged: false
 	},
 	'/api/v1/system/tls': { enabled: true, certificate: { fingerprint: 'SHA256:3F:A1:9C:…:7E', names: ['mynas', 'mynas.local'], ips: ['192.168.0.23'], notAfter: '2027-12-01T00:00:00Z' } },
+	'/api/v1/system/network': {
+		links: [{ name: 'enp3s0', mac: '00:15:5d:01:02:03', up: true, speedMbps: 1000, addrs: ['192.168.0.23/24'], gateway: '192.168.0.1', config: { mac: '00:15:5d:01:02:03', mode: 'dhcp', address: '', gateway: '', dns: null, mtu: 0 } }],
+		dns: ['192.168.0.1']
+	},
+	'/api/v1/system/network/pending': { deadline: now, secondsLeft: 62 },
+	'/api/v1/system/security': {
+		firewall: true, allow: [], httpPort: 80, httpsPort: 443, client: '192.168.0.12',
+		defaultAllow: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', 'fc00::/7', 'fe80::/10'],
+		services: [
+			{ name: '관리 화면 (HTTPS)', reason: '항상', tcp: [443], udp: null, open: true },
+			{ name: '관리 화면 → HTTPS 로 이동', reason: '항상', tcp: [80], udp: null, open: true },
+			{ name: '공유 폴더 (SMB)', reason: '공유 3개', tcp: [445], udp: null, open: true },
+			{ name: '네트워크에서 이 서버 찾기 (Windows·macOS)', reason: '공유가 있을 때', tcp: [5357], udp: [3702, 5353], open: true },
+			{ name: '이름으로 찾기 (LLMNR)', reason: '항상', tcp: [5355], udp: [5355], open: true },
+			{ name: 'SSH', reason: '설정 › 터미널에서 꺼짐', tcp: [22], udp: null, open: false },
+			{ name: 'home-assistant', reason: 'host 네트워크 앱', tcp: [8123], udp: null, open: true },
+			{ name: 'jellyfin', reason: '앱 포트 (컨테이너로 전달)', tcp: [8096], udp: null, open: true, forwarded: true }
+		]
+	},
 	'/api/v1/apps/settings': { backup: '0 4 * * 1', keep: 4 }
 };
 
@@ -31,6 +50,7 @@ const pages = [
 	...['general', 'network', 'security', 'terminal', 'storage', 'apps', 'notify', 'power', 'update', 'backup'].map((s) => [`/system#${s}`, null]),
 	['/system#storage', `[...document.querySelectorAll('button.link')].find(b=>b.textContent.includes('새 파일 위치'))?.click()`],
 	['/system#security', `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('내 인증서 올리기'))?.click()`],
+	['/system#network', `[...document.querySelectorAll('.seg button')].find(b=>b.textContent==='고정 IP')?.click()`],
 	['/system#power', `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('종료…'))?.click()`],
 	['/apps', `[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent.includes('간단 폼'))?.click()`],
 	['/shares', null]

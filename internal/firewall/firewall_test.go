@@ -9,7 +9,7 @@ import (
 )
 
 func TestRenderDefault(t *testing.T) {
-	s, err := Render(nil)
+	s, err := Render(nil, Ports{TCP: []int{443, 80, 445, 80}, UDP: []int{5353}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -19,8 +19,8 @@ func TestRenderDefault(t *testing.T) {
 		"elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }",
 		"elements = { fc00::/7, fe80::/10 }",
 		"ip saddr @lan4 jump lan",
-		"tcp dport { 22, 80, 443, 445, 5355, 5357 } accept",
-		"udp dport { 3702, 5353, 5355 } accept",
+		"tcp dport { 80, 443, 445 } accept",
+		"udp dport { 5353 } accept",
 		// Docker-published ports: LAN only.
 		"ct status dnat ip saddr @lan4 accept\n\t\tct status dnat ip6 saddr @lan6 accept\n\t\tct status dnat drop",
 	} {
@@ -36,11 +36,11 @@ func TestRenderDefault(t *testing.T) {
 }
 
 func TestRenderCustomAndInvalid(t *testing.T) {
-	s, err := Render([]string{"10.20.0.0/16"})
+	s, err := Render([]string{"10.20.0.0/16"}, Ports{TCP: []int{443}})
 	if err != nil || !strings.Contains(s, "elements = { 10.20.0.0/16 }") || strings.Contains(s, "lan6") {
 		t.Errorf("custom v4 only: %v\n%s", err, s)
 	}
-	if _, err := Render([]string{"192.168.1.1"}); err == nil {
+	if _, err := Render([]string{"192.168.1.1"}, Ports{TCP: []int{443}}); err == nil {
 		t.Error("an address without a prefix length must be refused")
 	}
 }
@@ -51,10 +51,10 @@ func TestApply(t *testing.T) {
 		got = name + " " + strings.Join(args, " ") + "\n" + string(in)
 		return sysexec.Result{}, nil
 	}
-	if err := Apply(context.Background(), run, true, nil); err != nil || !strings.HasPrefix(got, "nft -f -\nadd table") || !strings.Contains(got, "policy drop") {
+	if err := Apply(context.Background(), run, true, nil, Ports{TCP: []int{443}}); err != nil || !strings.HasPrefix(got, "nft -f -\nadd table") || !strings.Contains(got, "policy drop") {
 		t.Errorf("enable: %v %q", err, got)
 	}
-	if err := Apply(context.Background(), run, false, nil); err != nil || strings.Contains(got, "policy drop") || !strings.Contains(got, "delete table inet freeraid") {
+	if err := Apply(context.Background(), run, false, nil, Ports{TCP: []int{443}}); err != nil || strings.Contains(got, "policy drop") || !strings.Contains(got, "delete table inet freeraid") {
 		t.Errorf("disable: %v %q", err, got)
 	}
 }

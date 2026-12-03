@@ -34,6 +34,11 @@ type Report struct {
 	Warnings []string `json:"warnings"`
 	Services []string `json:"services"`
 	Ports    []int    `json:"ports"` // published host ports
+	// Ports a host-network service listens on, from x-freeraid.ports: a
+	// container in the host's network publishes nothing, so the firewall
+	// cannot know them otherwise.
+	HostTCP []int `json:"hostTCP,omitempty"`
+	HostUDP []int `json:"hostUDP,omitempty"`
 }
 
 // Host folders an app may use without a warning: the shares, the cache
@@ -54,6 +59,27 @@ type service struct {
 
 type composeFile struct {
 	Services map[string]service `yaml:"services"`
+	// Compose ignores x- keys; this one is freeRaid's.
+	Ext struct {
+		Ports []any `yaml:"ports"` // 8123 or "1900/udp"
+	} `yaml:"x-freeraid"`
+}
+
+// hostPorts reads x-freeraid.ports.
+func (f composeFile) hostPorts() (tcp, udp []int, err error) {
+	for _, v := range f.Ext.Ports {
+		num, proto, _ := strings.Cut(fmt.Sprint(v), "/")
+		n, cerr := strconv.Atoi(num)
+		if cerr != nil || n < 1 || n > 65535 || (proto != "" && proto != "tcp" && proto != "udp") {
+			return nil, nil, fmt.Errorf("x-freeraid.ports: %v 는 포트가 아닙니다 (예: 8123, \"1900/udp\")", v)
+		}
+		if proto == "udp" {
+			udp = append(udp, n)
+		} else {
+			tcp = append(tcp, n)
+		}
+	}
+	return tcp, udp, nil
 }
 
 // analyze reads a compose file for the things freeRaid checks itself:
@@ -75,6 +101,7 @@ func analyze(text string) Report {
 	}
 	sort.Strings(r.Services)
 	seen := map[int]string{}
+	host := false
 	for _, name := range r.Services {
 		s := f.Services[name]
 		if s.Image == "" && s.Build == nil {
@@ -87,7 +114,8 @@ func analyze(text string) Report {
 			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: privileged — 컨테이너가 서버 전체를 제어할 수 있습니다", name))
 		}
 		if s.NetworkMode == "host" {
-			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: network_mode: host — 서버의 네트워크를 그대로 쓰고 포트 충돌 검사를 건너뜁니다", name))
+			host = true
+			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: network_mode: host — 서버의 네트워크를 그대로 씁니다", name))
 		}
 		if s.Pid == "host" {
 			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: pid: host — 서버의 모든 프로세스가 보입니다", name))
@@ -121,6 +149,21 @@ func analyze(text string) Report {
 					seen[hp] = name
 					r.Ports = append(r.Ports, hp)
 				}
+			}
+		}
+	}
+	if host {
+		tcp, udp, err := f.hostPorts()
+		switch {
+		case err != nil:
+			r.Errors = append(r.Errors, err.Error())
+		case len(tcp)+len(udp) == 0:
+			r.Warnings = append(r.Warnings, "host 네트워크 앱의 포트를 알 수 없어 방화벽이 막습니다 — 파일 끝에 x-freeraid: { ports: [8123] } 처럼 적으면 LAN 에 열립니다")
+		}
+		r.HostTCP, r.HostUDP = tcp, udp
+		for _, p := range tcp {
+			if !slices.Contains(r.Ports, p) {
+				r.Ports = append(r.Ports, p) // conflicts are checked like published ones
 			}
 		}
 	}
