@@ -21,7 +21,7 @@ LDFLAGS := -s -w \
 	-X github.com/freeraid/freeraid/internal/version.Version=$(VERSION) \
 	-X github.com/freeraid/freeraid/internal/version.Commit=$(COMMIT)
 
-.PHONY: help build build-go build-web run run-host dev-api dev-web test test-go test-web fmt clean image image-dev usb-img vhdx release-dev test-vm
+.PHONY: release-img help build build-go build-web run run-host dev-api dev-web test test-go test-web fmt clean image image-dev usb-img vhdx release-dev test-vm
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -89,6 +89,9 @@ usb-img: ## Turn the rootfs tarball into a bootable FREERAID disk image (dist/fr
 	@test -f image/mkosi.output/freeraid-rootfs.tar || { echo "run 'make image' first"; exit 1; }
 	mkdir -p dist
 	VERSION=$(VERSION) scripts/make-usb-image.sh image/mkosi.output/freeraid-rootfs.tar dist/freeraid-usb.img
+
+release-img: ## Build and check the install image for real PCs (dist/freeraid-<version>.img)
+	scripts/release-img.sh
 
 test-vm: ## Run the VM end-to-end tests (DESTROYS the test VM's disks); TESTS="shares auth" for a subset
 	scripts/vm/run-all.sh $(TESTS)

@@ -11,10 +11,10 @@
 
 ## 1. USB 만들기
 
-이미지 빌드: `make image usb-img` → `dist/freeraid-usb.img`
+이미지 빌드: `make release-img` → `dist/freeraid-<버전>.img` (개발용 로그인이 들어 있으면 멈춤). ISO 가 아니라 USB 에 그대로 쓰는 파일이다 — 설정을 같은 USB 에 저장하기 때문
 
 - **Linux:** `sudo scripts/create-usb.sh` — USB 디스크 목록에서 고르면 미리보기를 보여주고 확인 후 씁니다. 시스템 디스크·마운트된 디스크·USB 가 아닌 디스크는 거부합니다. 이미 freeRaid USB 면 기존 설정(`config/`)을 먼저 백업합니다.
-- **Windows / macOS:** [balenaEtcher](https://etcher.balena.io/) 로 `freeraid-usb.img` 를 USB 에 씁니다 (Rufus 는 "DD 이미지" 모드).
+- **Windows / macOS:** [balenaEtcher](https://etcher.balena.io/) 로 `freeraid-<버전>.img` 를 USB 에 씁니다 (Rufus 는 "DD 이미지" 모드).
 
 ## 2. 부팅
 
