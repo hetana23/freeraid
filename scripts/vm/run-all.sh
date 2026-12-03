@@ -8,7 +8,7 @@
 set -u
 cd "$(dirname "$0")/../.."
 # create first: it builds the standard 1 parity + 3 data array the others expect.
-ALL=(create plans import single-disk replace swap-copyin copyin-vfat shr shares auth ssh hardening cache apps settings network network-multi security backup domain bond ups power-schedule logs-wake vms vms-lan vms-devices stage3)
+ALL=(create plans import single-disk replace swap-copyin copyin-vfat copyin-ntfs shr shares auth ssh hardening cache apps settings network network-multi security backup domain bond ups power-schedule logs-wake vms vms-lan vms-devices stage3)
 TESTS=("$@")
 [ ${#TESTS[@]} -eq 0 ] && TESTS=("${ALL[@]}")
 mkdir -p dist/vm-logs
@@ -23,7 +23,8 @@ for t in "${TESTS[@]}"; do
 	echo ">> $t"
 	"$script" >"$log" 2>&1
 	rc=$?
-	fails=$(grep -c "FAIL" "$log" || true)
+	# Not the echoed commands (###) nor systemd's TEMPFAIL on a planned restart.
+	fails=$(grep -av '^###' "$log" | grep -v TEMPFAIL | grep -c FAIL || true)
 	secs=$(( $(date +%s) - start ))
 	if [ $rc -ne 0 ] || [ "$fails" -gt 0 ]; then
 		SUMMARY+=("FAIL  $t  (exit $rc, $fails FAIL lines, ${secs}s) — $log")

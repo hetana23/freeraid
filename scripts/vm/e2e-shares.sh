@@ -15,7 +15,7 @@ api_call() { # <method> <path> [json]: print "HTTP <code> <body>"
 smb() { # <share> <user|-> <password|-> <powershell using X:>: map the share, run, unmap
 	local cred=""
 	[ "$2" != "-" ] && cred="/user:$2 $3"
-	vps "net use X: /delete /y 2>\$null | Out-Null; \$o = net use X: \\\\$(vmip)\\$1 $cred 2>&1; if (\$LASTEXITCODE -ne 0) { 'MAP FAILED: ' + (\$o -join ' ') } else { 'mapped'; $4; net use X: /delete /y | Out-Null }"
+	vps "net use X: /delete /y 2>\$null | Out-Null; \$o = net use X: \\\\$(vmip)\\$1 $cred 2>&1; if (\$LASTEXITCODE -ne 0) { 'not mapped: ' + (\$o -join ' ') } else { 'mapped'; $4; net use X: /delete /y | Out-Null }"
 }
 
 echo "===== 0. new image, same array config"
