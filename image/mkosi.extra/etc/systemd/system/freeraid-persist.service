@@ -1,6 +1,7 @@
 [Unit]
 Description=Restore freeRaid settings from the boot USB
-After=boot.mount
+# freeraid-net: "erase all settings" happens there, first thing at boot.
+After=boot.mount freeraid-net.service
 Before=freeraidd.service ssh.service sshd-keygen.service
 
 [Service]

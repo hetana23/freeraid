@@ -50,6 +50,7 @@ type Store struct {
 
 	mu      sync.Mutex
 	key     []byte
+	memory  bool                 // the key could not be written to KeyPath
 	revoked map[string]time.Time // logged-out session nonces until their expiry
 }
 
@@ -65,6 +66,7 @@ func New(hashPath, keyPath string) (*Store, error) {
 			return nil, err
 		}
 		if err := writeSecret(keyPath, key); err != nil {
+			s.memory = true
 			fmt.Fprintf(os.Stderr, "auth: session key kept in memory only: %v\n", err)
 		}
 	}
@@ -78,10 +80,11 @@ func (s *Store) rotateKey() error {
 		return err
 	}
 	s.mu.Lock()
-	s.key = key
+	defer s.mu.Unlock()
+	s.key, s.memory = key, false
 	s.revoked = map[string]time.Time{}
-	s.mu.Unlock()
 	if err := writeSecret(s.KeyPath, key); err != nil {
+		s.memory = true
 		fmt.Fprintf(os.Stderr, "auth: session key kept in memory only: %v\n", err)
 	}
 	return nil
@@ -101,6 +104,11 @@ func (s *Store) NewSession() (string, time.Time, error) {
 
 func (s *Store) sign(payload []byte) []byte {
 	s.mu.Lock()
+	// A password set on the monitor (freeraid console) replaced the file:
+	// that ends the sessions here too.
+	if k, err := os.ReadFile(s.KeyPath); err == nil && len(k) == 32 && !s.memory {
+		s.key = k
+	}
 	key := s.key
 	s.mu.Unlock()
 	h := hmac.New(sha256.New, key)

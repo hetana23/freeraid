@@ -26,7 +26,7 @@ Commands:
 
 Local (on the NAS itself, no API):
   network render            write the network files from the boot USB
-  console [action]          monitor menu; actions: reset-network, firewall-off, reset-ports
+  console [action]          setup and recovery menu on the monitor; actions: reset-network, firewall-off, reset-ports
 `
 
 func main() {

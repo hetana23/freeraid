@@ -1,5 +1,5 @@
 [Unit]
-Description=freeRaid console: addresses and recovery menu on the monitor
+Description=freeRaid console: setup and recovery menu on the monitor
 # docs/ko/design-settings.md §4: someone at the server can undo network,
 # firewall and port settings that lock them out of the web UI.
 After=systemd-user-sessions.service freeraid-persist.service
@@ -14,6 +14,9 @@ TTYPath=/dev/tty1
 TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes
+# For the shell in the menu.
+IgnoreSIGPIPE=no
+WorkingDirectory=/root
 Restart=always
 RestartSec=1
 
