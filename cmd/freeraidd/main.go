@@ -460,9 +460,15 @@ func run() error {
 		}
 	}
 
+	// Sample shares, apps and VMs belong to the sample disks only.
+	var samples inventory.Provider = inventory.Empty{}
+	if store.Name() == "mock" {
+		samples = inventory.NewMock()
+	}
+
 	handler := api.New(api.Deps{
 		Storage:       store,
-		Inventory:     inventory.NewMock(), // TODO: real Samba/Docker/libvirt providers
+		Inventory:     samples,
 		Sys:           sys,
 		WebDir:        cfg.Server.WebDir,
 		ConfigSource:  source,

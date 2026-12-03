@@ -126,7 +126,7 @@
 {#if notice}<p class="msg ok" role="status">{notice}</p>{/if}
 
 {#if !real}
-	<p class="muted">공유 폴더는 어레이가 있을 때 만들 수 있습니다. 지금 보이는 목록은 예시 데이터입니다.</p>
+	<p class="muted">공유 폴더는 어레이를 만든 뒤에 쓸 수 있습니다. {#if system.data?.backend === 'mock'}지금 보이는 목록은 예시 데이터입니다.{:else}먼저 <a href="/storage">디스크 화면</a>에서 어레이를 만드세요.{/if}</p>
 {/if}
 
 <div class="grid">

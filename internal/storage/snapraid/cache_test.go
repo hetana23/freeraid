@@ -164,10 +164,10 @@ func TestCacheMissingIsAProblemNotAFailure(t *testing.T) {
 	sc := testConfig()
 	sc.Cache = &config.CacheConfig{Devices: []string{"nvme-SSD-gone"}}
 	e.b.layout = NewLayout(sc)
+	e.mountAll() // before Start: it reads the mounts in the background
 	if err := e.b.Start(context.Background()); err != nil {
 		t.Fatalf("a missing cache must not stop the array: %v", err)
 	}
-	e.mountAll()
 	a, _ := e.b.Array(context.Background())
 	if !slices.ContainsFunc(a.Problems, func(p string) bool { return strings.Contains(p, "캐시 SSD 를 찾을 수 없습니다") }) {
 		t.Errorf("problems = %v", a.Problems)

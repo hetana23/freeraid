@@ -194,7 +194,7 @@
 {#if notice}<p class="msg ok" role="status">{notice}</p>{/if}
 
 {#if !real}
-	<p class="muted intro">앱은 어레이가 있을 때 만들 수 있습니다. 지금 보이는 목록은 예시 데이터입니다.</p>
+	<p class="muted intro">앱은 어레이를 만든 뒤에 쓸 수 있습니다. {#if system.data?.backend === 'mock'}지금 보이는 목록은 예시 데이터입니다.{:else}먼저 <a href="/storage">디스크 화면</a>에서 어레이를 만드세요.{/if}</p>
 {:else if !hasCache}
 	<p class="caption warn intro">SSD 캐시가 없어 앱 데이터가 disk1 에 놓입니다 — 앱이 HDD 를 계속 깨웁니다. 디스크 화면에서 SSD 캐시를 만드는 것을 권장합니다.</p>
 {/if}
