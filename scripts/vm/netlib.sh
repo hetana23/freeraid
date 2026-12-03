@@ -11,3 +11,11 @@ except Exception: print('  (no status)'); sys.exit()
 for l in s['links']: print('  ', l['name'], l['mac'], l['addrs'], 'gw', l['gateway'], '| saved', l['config']['mode'], l['config'].get('address') or '', l['config'].get('dns'))
 print('   dns', s['dns'], '| pending' if s.get('pending') else '')"; }
 pending_token() { python3 -c "import sys,json; t=sys.stdin.read(); print(json.loads(t.split(' ',2)[2])['token'] if t.startswith('HTTP 20') and 'token' in t else '')"; }
+# browser <path> <out.png> [js...]: the real UI in Chrome on the Windows host.
+browser() {
+	local path=$1 out=$2 steps="" s; shift 2
+	for s in "$@"; do steps+="'${s//\'/\'\'}',"; done
+	vm_sync_scripts
+	vps "& '$FR_WIN_DIR\\Invoke-Browser.ps1' -Url 'https://$IP$path' -Out '$FR_WIN_DIR\\page.png' ${steps:+-Steps ${steps%,}}"
+	mkdir -p "$(dirname "$out")" && cp "$FR_WSL_DIR/page.png" "$out" && echo "   page: $out"
+}

@@ -1,5 +1,368 @@
 <script lang="ts">
-	import ComingSoon from '#lib/components/ComingSoon.svelte';
+	// Virtual machines — docs/ko/design-vms.md.
+	import { api, type VM, type VMInput } from '#lib/api.ts';
+	import { useArray, useSystem, useVMs } from '#lib/live.svelte.ts';
+	import { bytes } from '#lib/format.ts';
+	import Card from '#lib/ui/Card.svelte';
+	import DataTable from '#lib/ui/DataTable.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import StatusBadge from '#lib/ui/StatusBadge.svelte';
+	import UsageBar from '#lib/ui/UsageBar.svelte';
+	import VMConsole from '#lib/components/VMConsole.svelte';
+
+	const vms = useVMs();
+	const system = useSystem();
+	const array = useArray();
+	let real = $derived(system.data?.backend === 'snapraid');
+	let writable = $derived(!!system.data?.writable);
+	const disabledTitle = '변경하려면 로그인하세요';
+
+	let error = $state('');
+	let notice = $state('');
+	let busy = $state('');
+	async function run(what: string, fn: () => Promise<unknown>, done: string) {
+		error = notice = '';
+		busy = what;
+		try {
+			await fn();
+			notice = done;
+			return true;
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+			return false;
+		} finally {
+			busy = '';
+			await useVMs.refresh();
+		}
+	}
+	const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+	let isos = $state<string[]>([]);
+	const loadISOs = () => api.isos().then((l) => (isos = l), () => {});
+	$effect(() => {
+		if (real) loadISOs();
+	});
+
+	const stateLabel: Record<string, string> = { running: '실행 중', paused: '일시 정지', stopped: '꺼짐', stopping: '끄는 중' };
+	const stateStatus = (s: string) => (s === 'running' ? 'ok' : s === 'stopped' ? 'unknown' : 'warn');
+
+	const blank = (): VMInput => ({ name: '', os: 'linux', cpus: 2, memoryMB: 2048, diskGB: 32, iso: '', autostart: false });
+	let form = $state<VMInput>(blank());
+	let editing = $state('');
+	let cores = $derived(system.data?.cpuCores ?? 1);
+	const mem = (mb: number) => (mb < 1024 ? `${mb}MB` : `${mb / 1024}GB`);
+	let totalGB = $derived(Math.round((system.data?.memTotalBytes ?? 0) / 2 ** 30));
+	function pickOS(os: 'linux' | 'windows') {
+		form.os = os;
+		// Windows 11's minimum.
+		form.memoryMB = os === 'windows' ? 4096 : 2048;
+		form.diskGB = os === 'windows' ? 64 : 32;
+	}
+	function edit(v: VM) {
+		editing = v.name;
+		form = { name: v.name, os: v.os as 'linux' | 'windows', cpus: v.cpus ?? v.vcpus, memoryMB: v.memoryMB ?? 2048, diskGB: v.diskGB ?? 32, iso: v.iso ?? '', autostart: !!v.autostart };
+	}
+	function reset() {
+		editing = '';
+		form = blank();
+	}
+	async function save() {
+		const v = { ...form, name: form.name.trim() };
+		const ok = editing
+			? await run('save', () => api.updateVM(v), `${v.name} 을(를) 저장했습니다`)
+			: await run('save', () => api.createVM(v), `${v.name} 을(를) 만들었습니다 — "시작"을 누르고 "화면"에서 설치하세요`);
+		if (ok) reset();
+	}
+
+	// Upload with progress (fetch cannot report it).
+	let upload = $state<{ name: string; pct: number; xhr: XMLHttpRequest } | null>(null);
+	function uploadISO(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const f = input.files?.[0];
+		input.value = '';
+		if (!f) return;
+		error = notice = '';
+		const xhr = new XMLHttpRequest();
+		upload = { name: f.name, pct: 0, xhr };
+		xhr.open('PUT', `/api/v1/isos/${encodeURIComponent(f.name)}`);
+		xhr.upload.onprogress = (p) => upload && (upload.pct = Math.floor((p.loaded / p.total) * 100));
+		xhr.onloadend = () => {
+			upload = null;
+			if (xhr.status >= 200 && xhr.status < 300) {
+				notice = `${f.name} 을(를) 올렸습니다`;
+				form.iso ||= f.name;
+			} else if (xhr.status) {
+				let msg = '';
+				try {
+					msg = JSON.parse(xhr.responseText).error;
+				} catch {
+					/* not JSON */
+				}
+				error = msg || `올리지 못했습니다 (${xhr.status})`;
+			} else error = '올리기를 멈췄습니다';
+			loadISOs();
+		};
+		xhr.send(f);
+	}
+
+	let console_ = $state('');
+	let deleting = $state('');
+	let withDisk = $state(false);
 </script>
 
-<ComingSoon title="가상머신" items={['libvirt/QEMU VM 생성', '웹 콘솔 (noVNC)', 'GPU / USB 패스스루']} />
+<h1 class="page-title">가상 머신</h1>
+
+{#if error}<p class="msg error" role="alert">{error}</p>{/if}
+{#if notice}<p class="msg ok" role="status">{notice}</p>{/if}
+{#if !real}
+	<p class="muted intro">가상 머신은 어레이가 있을 때 만들 수 있습니다. 지금 보이는 목록은 예시 데이터입니다.</p>
+{:else if !array.data?.cache}
+	<p class="caption warn intro">SSD 캐시가 없어 VM 디스크가 disk1(HDD)에 놓입니다 — 느리고, 디스크가 쉬지 못합니다. 디스크 화면에서 SSD 캐시를 만드는 것을 권장합니다.</p>
+{/if}
+
+{#if console_}<VMConsole name={console_} onclose={() => (console_ = '')} />{/if}
+
+<div class="grid">
+	<div class="wide">
+		<Card title="가상 머신 목록">
+			<DataTable caption="가상 머신" columns={[{ label: '상태' }, { label: '이름' }, { label: '종류' }, { label: 'CPU', numeric: true }, { label: '메모리', numeric: true }, { label: '작업', hideLabel: true }]} rows={vms.data ?? []} key={(v) => v.name}>
+				{#snippet row(v)}
+					<td><StatusBadge status={stateStatus(v.state)} label={stateLabel[v.state] ?? v.state} /></td>
+					<td><strong>{v.name}</strong>{#if v.error}<div class="caption error">{v.error}</div>{/if}</td>
+					<td>{v.os === 'windows' ? 'Windows' : v.os === 'linux' ? 'Linux' : v.os}</td>
+					<td class="num">{v.vcpus}</td>
+					<td class="num">{v.memoryMB ? mem(v.memoryMB) : bytes(v.memBytes)}</td>
+					<td class="actions">
+						{#if real}
+							{#if v.state === 'stopped'}
+								<Button variant="primary" disabled={!writable || !!busy} title={!writable ? disabledTitle : undefined} onclick={() => run(v.name, () => api.startVM(v.name), `${v.name} 을(를) 시작했습니다`)}>{busy === v.name ? '시작하는 중…' : '시작'}</Button>
+								<Button disabled={!writable || !!busy} onclick={() => edit(v)}>편집</Button>
+								<Button variant="danger" disabled={!writable || !!busy} onclick={() => ((deleting = v.name), (withDisk = false))}>지우기…</Button>
+							{:else}
+								<Button onclick={() => (console_ = v.name)}>화면</Button>
+								<Button disabled={!writable || !!busy} title="VM 의 전원 버튼을 누른 것과 같습니다" onclick={() => run(v.name, () => api.stopVM(v.name, false), `${v.name} 에 종료 신호를 보냈습니다`)}>종료</Button>
+								<Button variant="danger" disabled={!writable || !!busy} title="전원 코드를 뽑은 것과 같습니다" onclick={() => confirm(`${v.name} 을(를) 강제로 끌까요? 저장하지 않은 내용을 잃습니다.`) && run(v.name, () => api.stopVM(v.name, true), `${v.name} 을(를) 강제로 껐습니다`)}>강제 종료</Button>
+							{/if}
+						{/if}
+					</td>
+				{/snippet}
+			</DataTable>
+			{#if real && (vms.data ?? []).length === 0}<p class="muted">아직 가상 머신이 없습니다.</p>{/if}
+			{#if deleting}
+				<div class="panel" role="dialog" aria-label="VM 지우기">
+					<p>가상 머신 <strong>{deleting}</strong> 을(를) 지울까요?</p>
+					<label class="check caption"><input type="checkbox" bind:checked={withDisk} /> VM 디스크도 지우기 — 안에 있는 파일을 모두 잃고 되돌릴 수 없습니다</label>
+					<div class="actions">
+						<Button onclick={() => (deleting = '')}>취소</Button>
+						<Button variant="danger" onclick={async () => (await run('delete', () => api.deleteVM(deleting, withDisk), `${deleting} 을(를) 지웠습니다${withDisk ? '' : ' (디스크는 남김)'}`)) && (deleting = '')}>지우기</Button>
+					</div>
+				</div>
+			{/if}
+		</Card>
+	</div>
+
+	{#if real}
+		<Card title={editing ? `편집: ${editing}` : '새 가상 머신'}>
+			<form class="form" onsubmit={(e) => { e.preventDefault(); save(); }}>
+				{#if !editing}
+					<div class="seg">
+						<button type="button" class:on={form.os === 'linux'} aria-pressed={form.os === 'linux'} onclick={() => pickOS('linux')}>Linux</button>
+						<button type="button" class:on={form.os === 'windows'} aria-pressed={form.os === 'windows'} onclick={() => pickOS('windows')}>Windows</button>
+					</div>
+					<label><span class="caption muted">이름 (영문 소문자·숫자·-)</span><input bind:value={form.name} placeholder={form.os === 'windows' ? 'win11' : 'ubuntu'} maxlength="31" disabled={!writable} /></label>
+				{/if}
+				<div class="fields">
+					<label><span class="caption muted">CPU (이 PC 는 {cores}개)</span><input type="number" min="1" max={cores} bind:value={form.cpus} disabled={!writable} /></label>
+					<label>
+						<span class="caption muted">메모리 (이 PC 는 {totalGB}GB)</span>
+						<select bind:value={form.memoryMB} disabled={!writable}>
+							{#each [...new Set([512, 1024, 2048, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, form.memoryMB])].sort((a, b) => a - b) as m (m)}<option value={m}>{mem(m)}</option>{/each}
+						</select>
+					</label>
+					<label><span class="caption muted">디스크 (GB)</span><input type="number" min="1" bind:value={form.diskGB} disabled={!writable} /></label>
+				</div>
+				<label>
+					<span class="caption muted">설치 ISO</span>
+					<select bind:value={form.iso} disabled={!writable}>
+						<option value="">없음</option>
+						{#each isos as i (i)}<option value={i}>{i}</option>{/each}
+					</select>
+				</label>
+				<label class="check caption"><input type="checkbox" bind:checked={form.autostart} disabled={!writable} /> 서버가 켜질 때 자동 시작</label>
+				<p class="caption muted">디스크는 쓰는 만큼만 공간을 차지합니다. VM 은 공유 폴더와 인터넷에 접속할 수 있고, 다른 PC 에서 VM 으로 직접 접속할 수는 없습니다.</p>
+				<div class="actions">
+					{#if editing}<Button onclick={reset}>취소</Button>{/if}
+					<Button variant="primary" type="submit" disabled={!writable || !!busy || !form.name.trim()} title={!writable ? disabledTitle : undefined}>{editing ? '저장' : '만들기'}</Button>
+				</div>
+			</form>
+		</Card>
+
+		<Card title="설치 ISO">
+			<div class="form">
+				{#if isos.length}
+					<ul class="isos">
+						{#each isos as i (i)}
+							<li><span>{i}</span><Button disabled={!writable} onclick={() => confirm(`${i} 을(를) 지울까요?`) && api.deleteISO(i).then(loadISOs, (e) => (error = message(e)))}>지우기</Button></li>
+						{/each}
+					</ul>
+				{:else}
+					<p class="muted">운영체제를 설치할 ISO 파일을 올리세요.</p>
+				{/if}
+				<p class="caption muted">Windows 를 빠르게 쓰려면 VM 을 만들기 전에 virtio-win ISO 도 올리세요. 설치 중 "드라이버 로드"에서 고르면 됩니다.</p>
+				{#if upload}
+					<div><span class="caption">{upload.name} 올리는 중 {upload.pct}%</span><UsageBar value={upload.pct} /></div>
+					<div class="actions"><Button onclick={() => upload?.xhr.abort()}>멈추기</Button></div>
+				{:else}
+					<div class="actions"><label class="file" class:off={!writable}><input type="file" accept=".iso" disabled={!writable} onchange={uploadISO} />ISO 올리기…</label></div>
+				{/if}
+			</div>
+		</Card>
+	{/if}
+</div>
+
+<style>
+	.page-title {
+		font-size: var(--fs-page-title);
+		font-weight: var(--fw-semibold);
+		margin-bottom: var(--sp-4);
+	}
+
+	.intro,
+	.msg {
+		margin-bottom: var(--sp-3);
+	}
+
+	.grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+		gap: var(--sp-4);
+		align-items: start;
+	}
+
+	.wide {
+		grid-column: 1 / -1;
+		min-width: 0;
+	}
+
+	.msg {
+		padding: var(--sp-2) var(--sp-3);
+		border: 1px solid currentColor;
+		border-radius: var(--r-control);
+	}
+
+	.form,
+	.form label:not(.check, .file) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--sp-1);
+	}
+
+	.form {
+		gap: var(--sp-3);
+	}
+
+	.fields {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+		gap: var(--sp-3);
+		align-items: end;
+	}
+
+	.seg {
+		display: inline-flex;
+		justify-self: start;
+		border: 1px solid var(--border);
+		border-radius: var(--r-control);
+		overflow: hidden;
+	}
+
+	.seg button {
+		background: none;
+		border: 0;
+		padding: var(--sp-1) var(--sp-4);
+		color: var(--text-muted);
+		cursor: pointer;
+		font: inherit;
+	}
+
+	.seg button.on {
+		background: var(--surface-2);
+		color: var(--text);
+		box-shadow: inset 0 -2px 0 var(--accent-start);
+	}
+
+	.check {
+		display: flex;
+		gap: var(--sp-2);
+		align-items: flex-start;
+	}
+
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: var(--sp-2);
+	}
+
+	.panel {
+		display: grid;
+		gap: var(--sp-2);
+		margin-top: var(--sp-3);
+		padding: var(--sp-3);
+		border: 1px solid var(--border);
+		border-radius: var(--r-control);
+	}
+
+	.isos {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: var(--sp-2);
+	}
+
+	.isos li {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--sp-2);
+		overflow-wrap: anywhere;
+	}
+
+	.file {
+		position: relative;
+		padding: var(--sp-1) var(--sp-3);
+		border: 1px solid var(--border);
+		border-radius: var(--r-control);
+		background: var(--surface-2);
+		font-weight: var(--fw-semibold);
+		cursor: pointer;
+	}
+
+	.file input {
+		position: absolute;
+		inset: 0;
+		opacity: 0;
+		cursor: pointer;
+	}
+
+	.off {
+		opacity: 0.5;
+	}
+
+	.caption {
+		font-size: var(--fs-caption);
+	}
+
+	.warn {
+		color: var(--warn);
+	}
+
+	.error {
+		color: var(--danger);
+	}
+
+	.ok {
+		color: var(--ok);
+	}
+</style>

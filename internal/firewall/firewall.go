@@ -88,6 +88,8 @@ func Render(allow []string, ports Ports) (string, error) {
 		# DHCP replies (v4 broadcast, v6 link-local)
 		udp dport 68 accept
 		ip6 saddr fe80::/10 udp dport 546 accept
+		# VMs ask this machine for their address
+		iifname "vmbr0" udp dport 67 accept
 `)
 	if len(v4) > 0 {
 		b.WriteString("\t\tip saddr @lan4 jump lan\n")
@@ -110,7 +112,9 @@ func Render(allow []string, ports Ports) (string, error) {
 	if len(v6) > 0 {
 		b.WriteString("\t\tct status dnat ip6 saddr @lan6 accept\n")
 	}
-	b.WriteString("\t\tct status dnat drop\n")
+	// This machine forwards for containers and VMs, not between its network
+	// ports: nobody on the LAN may reach an unpublished port behind it.
+	b.WriteString("\t\tct status dnat drop\n\t\tct state new iifname \"en*\" drop\n\t\tct state new iifname \"eth*\" drop\n")
 	fmt.Fprintf(&b, `	}
 	chain lan {
 		icmp type echo-request accept

@@ -53,7 +53,13 @@ var allowed = map[string]bool{
 	// Network settings: networkd reload/reconfigure, and a ping to see
 	// whether a chosen static address is already taken.
 	"networkctl": true,
-	"ping":       true,
+	// VMs: QEMU and the software TPM run as their own units (VM names and
+	// file names are checked), network ports, and QEMU's message when a VM
+	// does not start.
+	"systemd-run": true,
+	"ip":          true,
+	"journalctl":  true,
+	"ping":        true,
 }
 
 // Result is a finished command.

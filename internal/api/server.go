@@ -37,6 +37,7 @@ import (
 	"github.com/freeraid/freeraid/internal/tlscert"
 	"github.com/freeraid/freeraid/internal/update"
 	"github.com/freeraid/freeraid/internal/version"
+	"github.com/freeraid/freeraid/internal/vms"
 )
 
 // Deps are the services the API exposes.
@@ -62,6 +63,8 @@ type Deps struct {
 	Shares *shares.Manager
 	// Apps manages Docker apps; nil serves the mock inventory.
 	Apps *apps.Manager
+	// VMs runs virtual machines; nil serves the mock inventory.
+	VMs *vms.Manager
 	// Backup saves and restores the settings; nil on development machines.
 	Backup *backup.Manager
 	// Access is the firewall and the web UI ports; nil on development machines.
@@ -114,6 +117,7 @@ type Server struct {
 	netconf *netconf.Manager
 	access  *access.Manager
 	backup  *backup.Manager
+	vms     *vms.Manager
 	auth    *auth.Store
 	limiter *auth.Limiter
 	ssh     *sshsvc.Manager
@@ -138,7 +142,7 @@ func New(d Deps) *Server {
 	s := &Server{
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
-		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps, netconf: d.Netconf, access: d.Access, backup: d.Backup,
+		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps, netconf: d.Netconf, access: d.Access, backup: d.Backup, vms: d.VMs,
 		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, liveWarnings: d.LiveWarnings, tls: d.TLS, sysconf: d.System, notify: d.Notify, network: d.Network, update: d.Update, reboot: d.Reboot, shutdown: d.Shutdown,
 	}
 	if s.plans == nil {
@@ -163,7 +167,7 @@ func New(d Deps) *Server {
 	s.routeNetconf()
 	s.routeSecurity()
 	s.routeBackup()
-	s.mux.HandleFunc("GET /api/v1/vms", list(s.inv.VMs))
+	s.routeVMs()
 	s.mux.HandleFunc("GET /api/v1/network", func(w http.ResponseWriter, r *http.Request) {
 		if s.network != nil {
 			list(s.network.Interfaces)(w, r)

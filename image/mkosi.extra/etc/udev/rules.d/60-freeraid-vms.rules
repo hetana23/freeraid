@@ -1,0 +1,2 @@
+# QEMU runs as nobody in the kvm group: in-kernel networking for its VMs.
+KERNEL=="vhost-net", GROUP="kvm", MODE="0660", OPTIONS+="static_node=vhost-net"

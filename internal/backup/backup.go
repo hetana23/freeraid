@@ -39,7 +39,7 @@ const (
 // included are the files of the settings folder that go into a backup, and
 // the only ones a restore writes. Left out on purpose: the admin password
 // (admin.*), session and recovery keys, SSH host keys.
-var included = regexp.MustCompile(`^(freeraid\.yaml|notifications\.yaml|samba/smbpasswd|ssh/authorized_keys|apps/[a-z0-9][a-z0-9_-]{0,62}/(compose\.yaml|\.env|stopped))$`)
+var included = regexp.MustCompile(`^(freeraid\.yaml|notifications\.yaml|samba/smbpasswd|ssh/authorized_keys|apps/[a-z0-9][a-z0-9_-]{0,62}/(compose\.yaml|\.env|stopped)|vms/[a-z0-9][a-z0-9-]{0,30}\.yaml)$`)
 
 // tlsFiles are the user's own certificate (only when asked for).
 var tlsFiles = regexp.MustCompile(`^tls/custom-(cert|key)\.pem$`)
@@ -212,6 +212,15 @@ func (a *Archive) Plan(cur config.Config, disks []storage.Disk) (Preview, config
 	}
 	if apps > 0 {
 		does("앱 %d개의 설정 (앱 데이터는 들어 있지 않음)", apps)
+	}
+	n := 0
+	for f := range a.files {
+		if strings.HasPrefix(f, "vms/") {
+			n++
+		}
+	}
+	if n > 0 {
+		does("가상 머신 %d개의 설정 (디스크는 들어 있지 않음)", n)
 	}
 	if a.files["notifications.yaml"] != nil {
 		does("알림 설정")

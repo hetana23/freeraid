@@ -281,12 +281,24 @@ export interface AppReport {
 	ports: number[];
 }
 
-export interface VM {
+export interface VMInput {
+	name: string;
+	os: 'linux' | 'windows';
+	cpus: number;
+	memoryMB: number;
+	diskGB: number;
+	iso: string;
+	autostart: boolean;
+}
+
+// The mock inventory has only the first five fields.
+export interface VM extends Partial<Omit<VMInput, 'name' | 'os'>> {
 	name: string;
 	os: string;
-	state: 'running' | 'stopped' | 'paused';
+	state: 'running' | 'paused' | 'stopped' | 'stopping';
 	vcpus: number;
 	memBytes: number;
+	error?: string; // why it did not start
 }
 
 // A 401 means the session ended (or never existed): go to the login page,
@@ -515,6 +527,13 @@ export const api = {
 	shares: () => get<Share[]>('/shares'),
 	apps: () => get<App[]>('/apps'),
 	vms: () => get<VM[]>('/vms'),
+	createVM: (v: VMInput) => post('/vms', v),
+	updateVM: (v: VMInput) => post(`/vms/${encodeURIComponent(v.name)}`, v, 'PUT'),
+	deleteVM: (name: string, disk: boolean) => post(`/vms/${encodeURIComponent(name)}${disk ? '?disk=1' : ''}`, undefined, 'DELETE'),
+	startVM: (name: string) => post(`/vms/${encodeURIComponent(name)}/start`),
+	stopVM: (name: string, force: boolean) => post(`/vms/${encodeURIComponent(name)}/stop${force ? '?force=1' : ''}`),
+	isos: () => get<string[]>('/isos'),
+	deleteISO: (name: string) => post(`/isos/${encodeURIComponent(name)}`, undefined, 'DELETE'),
 	network: () => get<NetInterface[]>('/network'),
 	notifications: () => get<Notification[]>('/notifications'),
 	jobs: () => get<Job[]>('/jobs'),

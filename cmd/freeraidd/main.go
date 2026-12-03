@@ -43,6 +43,7 @@ import (
 	"github.com/freeraid/freeraid/internal/tlscert"
 	"github.com/freeraid/freeraid/internal/update"
 	"github.com/freeraid/freeraid/internal/version"
+	"github.com/freeraid/freeraid/internal/vms"
 )
 
 // errRestart asks systemd to start the daemon again (Restart=on-failure).
@@ -171,6 +172,7 @@ func run() error {
 	}
 	var sharesMgr *shares.Manager // SMB shares, with a real array only
 	var appsMgr *apps.Manager     // Docker apps, with a real array only
+	var vmsMgr *vms.Manager       // virtual machines, with a real array only
 	scrubDefaults := storage.ScrubOptions{Percent: 8, OlderThanDays: 10}
 	if b, ok := store.(*snapraid.Backend); ok {
 		jobManager = jobs.NewManager(filepath.Join(b.SystemDir(), "jobs.json"), onJob)
@@ -187,6 +189,13 @@ func run() error {
 			return apps.Paths{DataRoot: dr, AppData: ad}, err
 		}, apps.NewSocketEngine("/run/docker.sock"))
 		appsMgr.Chown = shares.ChownNobodyUsers
+		// VM disks next to the apps' data: the SSD cache, or disk1/system.
+		vmsMgr = vms.New(filepath.Join(filepath.Dir(*cfgPath), "vms"), layout.Writable, func() (vms.Paths, error) {
+			_, ad, err := b.AppPaths()
+			d := filepath.Dir(ad)
+			return vms.Paths{Domains: filepath.Join(d, "domains"), ISOs: filepath.Join(d, "isos")}, err
+		})
+		vmsMgr.Chown = shares.ChownNobodyUsers
 		appsMgr.SetConfig(cfg.Apps, *cfgPath)
 		appsMgr.BackupRoot = func() (string, error) {
 			if !isMountPoint(b.PoolMount()) {
@@ -213,8 +222,12 @@ func run() error {
 			}
 			// Apps after the storage they live on; pulls can take a while.
 			go appsMgr.Start(context.WithoutCancel(ctx))
+			go vmsMgr.StartAll(context.WithoutCancel(ctx))
 		}
 		b.BeforeStop = func(ctx context.Context) error {
+			if err := vmsMgr.StopAll(ctx); err != nil {
+				return err
+			}
 			if err := appsMgr.Stop(ctx); err != nil {
 				return fmt.Errorf("앱을 멈추지 못했습니다: %w", err)
 			}
@@ -373,6 +386,7 @@ func run() error {
 		Netconf:       netMgr,
 		Access:        accessMgr,
 		Backup:        backupMgr,
+		VMs:           vmsMgr,
 		Auth:          authStore,
 		ConfigWarnings: func() []string {
 			if cfg.SharesProblem != nil {

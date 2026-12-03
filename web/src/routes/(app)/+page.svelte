@@ -99,7 +99,7 @@
 		}
 	}
 
-	const vmLabel = { running: '실행 중', paused: '일시 정지', stopped: '정지' } as const;
+	const vmLabel = { running: '실행 중', paused: '일시 정지', stopped: '꺼짐', stopping: '끄는 중' } as const;
 </script>
 
 {#if array.error}
