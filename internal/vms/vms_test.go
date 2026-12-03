@@ -169,3 +169,99 @@ func TestStopAll(t *testing.T) {
 		t.Errorf("a VM that ignores the button is cut off: %v %v", e.up, e.calls)
 	}
 }
+
+func TestPick(t *testing.T) {
+	if c := parseList("0-1,8"); len(c) != 3 || c[2] != 8 {
+		t.Error(c)
+	}
+	all := [][]int{{0, 4}, {1, 5}, {2, 6}, {3, 7}}
+	cpus, host, err := pick(all, nil, 4)
+	if err != nil || !slices.Equal(cpus, []int{3, 7, 2, 6}) || !slices.Equal(host, []int{0, 4, 1, 5}) {
+		t.Errorf("%v %v %v", cpus, host, err)
+	}
+	cpus, host, err = pick(all, map[int]bool{3: true, 7: true}, 3)
+	if err != nil || !slices.Equal(cpus, []int{2, 6, 1}) || !slices.Equal(host, []int{0, 4}) {
+		t.Errorf("next VM (the sibling thread of its core stays idle): %v %v %v", cpus, host, err)
+	}
+	if _, _, err := pick(all, nil, 7); err == nil {
+		t.Error("the first core stays with the NAS")
+	}
+}
+
+// sysfs builds a small PC: a GPU with its audio function in one group, a
+// USB controller with the boot stick, an idle and a used network port.
+func sysfs(t *testing.T, m *Manager) {
+	t.Helper()
+	m.Sys = t.TempDir()
+	w := func(p, c string) {
+		p = filepath.Join(m.Sys, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c+"\n"), 0o644)
+	}
+	ln := func(to, from string) {
+		p := filepath.Join(m.Sys, from)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.Symlink(filepath.Join(m.Sys, to), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, x := range map[string][2]string{"0000:01:00.0": {"0x030000", "1"}, "0000:01:00.1": {"0x040300", "1"}, "0000:00:14.0": {"0x0c0330", "2"},
+		"0000:02:00.0": {"0x020000", "3"}, "0000:03:00.0": {"0x020000", "4"}, "0000:00:01.0": {"0x060400", "1"}} {
+		w("devices/pci/"+id+"/class", x[0])
+		ln("devices/pci/"+id, "bus/pci/devices/"+id)
+		ln("devices/pci/"+id, "groups/"+x[1]+"/devices/"+id)
+		ln("groups/"+x[1], "devices/pci/"+id+"/iommu_group")
+	}
+	w("devices/pci/0000:00:14.0/usb1/1-1/block/sda/size", "1")
+	ln("devices/pci/0000:00:14.0/usb1/1-1/block/sda", "block/sda")
+	for n, d := range map[string]string{"1-1": "0781", "1-2": "046d"} {
+		w("devices/pci/0000:00:14.0/usb1/"+n+"/idVendor", d)
+		w("devices/pci/0000:00:14.0/usb1/"+n+"/idProduct", "c52b")
+		ln("devices/pci/0000:00:14.0/usb1/"+n, "bus/usb/devices/"+n)
+	}
+	for n, x := range map[string][2]string{"eth0": {"0000:02:00.0", "up"}, "eth1": {"0000:03:00.0", "down"}} {
+		w("devices/pci/"+x[0]+"/net/"+n+"/operstate", x[1])
+		ln("devices/pci/"+x[0]+"/net/"+n, "class/net/"+n)
+	}
+	m.DiskInUse = func(string) bool { return true }
+}
+
+func TestDevices(t *testing.T) {
+	e := newEnv(t)
+	sysfs(t, e.m)
+	got := map[string]Device{}
+	d := e.m.Devices()
+	for _, x := range slices.Concat(d.PCI, d.USB) {
+		got[x.ID] = x
+	}
+	if len(d.PCI) != 5 || !d.IOMMU {
+		t.Errorf("no bridges: %+v", d.PCI)
+	}
+	for id, free := range map[string]bool{"0000:01:00.0": true, "0000:03:00.0": true, "046d:c52b": true,
+		"0000:00:14.0": false, "0000:02:00.0": false, "0781:c52b": false} {
+		if (got[id].Blocked == "") != free {
+			t.Errorf("%s: %q", id, got[id].Blocked)
+		}
+	}
+	v := linux
+	v.PCI = []string{"0000:01:00.0"}
+	v.USB = []string{"046d:c52b"}
+	if err := e.m.Create(v); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := e.m.Get("ubuntu")
+	if !slices.Equal(s.PCI, []string{"0000:01:00.0", "0000:01:00.1"}) {
+		t.Errorf("the whole group goes along: %v", s.PCI)
+	}
+	if a := strings.Join(e.m.args(s, e.p), " "); !strings.Contains(a, "vfio-pci,host=0000:01:00.1,bus=rp1") || !strings.Contains(a, "usb-host,vendorid=0x046d,productid=0xc52b") {
+		t.Error(a)
+	}
+	for _, x := range []VM{{PCI: []string{"0000:00:14.0"}}, {PCI: []string{"0000:02:00.0"}}, {PCI: []string{"0000:01:00.1"}}, {USB: []string{"0781:c52b"}}, {USB: []string{"1111:2222"}}, {PCI: []string{"0000:01:00.0,x=y"}}} {
+		o := linux
+		o.Name, o.PCI, o.USB = "two", x.PCI, x.USB
+		var r *RefusedError
+		if err := e.m.Create(o); !errors.As(err, &r) {
+			t.Errorf("%v %v: %v", x.PCI, x.USB, err)
+		}
+	}
+}

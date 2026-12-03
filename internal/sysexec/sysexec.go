@@ -57,6 +57,7 @@ var allowed = map[string]bool{
 	// file names are checked), network ports, and QEMU's message when a VM
 	// does not start.
 	"systemd-run": true,
+	"modprobe":    true, // vfio-pci, when a VM gets a PCI device
 	"ip":          true,
 	"journalctl":  true,
 	"ping":        true,

@@ -29,7 +29,8 @@
 			gateway: c.mode === 'static' ? c.gateway : l.gateway,
 			dns: (c.dns && c.dns.length ? c.dns : dns).join(', '),
 			customDNS: !!(c.dns && c.dns.length),
-			mtu: c.mtu || 0
+			mtu: c.mtu || 0,
+			bridge: !!c.bridge
 		};
 	}
 	// The section remounts the card after a change, so the start values are enough.
@@ -46,15 +47,15 @@
 	function wanted(): InterfaceConfig {
 		const dnsList = f.dns.split(/[\s,]+/).filter(Boolean);
 		if (f.mode === 'static') {
-			return { mac: link.mac, mode: 'static', address: `${f.ip.trim()}/${f.prefix}`, gateway: f.gateway.trim(), dns: dnsList, mtu: f.mtu || 0 };
+			return { mac: link.mac, mode: 'static', address: `${f.ip.trim()}/${f.prefix}`, gateway: f.gateway.trim(), dns: dnsList, mtu: f.mtu || 0, bridge: f.bridge };
 		}
-		return { mac: link.mac, mode: 'dhcp', address: '', gateway: '', dns: f.customDNS ? dnsList : [], mtu: f.mtu || 0 };
+		return { mac: link.mac, mode: 'dhcp', address: '', gateway: '', dns: f.customDNS ? dnsList : [], mtu: f.mtu || 0, bridge: f.bridge };
 	}
 	let before = $derived(link.config);
 	let after = $derived(wanted());
 	let changed = $derived(
 		before.mode !== after.mode || (after.mode === 'static' && (before.address !== after.address || before.gateway !== after.gateway)) ||
-			(before.dns ?? []).join() !== (after.dns ?? []).join() || (before.mtu || 0) !== (after.mtu || 0)
+			(before.dns ?? []).join() !== (after.dns ?? []).join() || (before.mtu || 0) !== (after.mtu || 0) || !!before.bridge !== after.bridge
 	);
 	const modeText = (m: string) => (m === 'static' ? '고정 IP' : '자동 (DHCP)');
 	let rows = $derived(
@@ -63,6 +64,7 @@
 			['IP 주소', before.mode === 'static' ? before.address : v4(link) + ' (DHCP)', after.mode === 'static' ? after.address : '공유기가 정함'],
 			['게이트웨이', before.mode === 'static' ? before.gateway : link.gateway, after.mode === 'static' ? after.gateway : '공유기가 정함'],
 			['DNS', (before.dns?.length ? before.dns : dns).join(', '), after.dns?.length ? after.dns.join(', ') : '공유기가 정함'],
+			['VM 직접 연결', before.bridge ? '켜짐' : '꺼짐', after.bridge ? '켜짐' : '꺼짐'],
 			['MTU', String(before.mtu || '기본'), String(after.mtu || '기본')]
 		].filter(([, a, b]) => a !== b)
 	);
@@ -176,6 +178,7 @@
 					<label><span class="caption muted">DNS 서버 (여러 개는 쉼표로)</span><input bind:value={f.dns} disabled={!writable} spellcheck="false" /></label>
 				{/if}
 			{/if}
+			<label class="check caption"><input type="checkbox" bind:checked={f.bridge} disabled={!writable} /> 가상 머신이 이 포트로 공유기에 직접 연결 (VM 마다 공유기에서 IP 를 받음)</label>
 			{#if !showAdvanced}
 				<button type="button" class="link caption" onclick={() => (showAdvanced = true)}>고급 (MTU)</button>
 			{:else}

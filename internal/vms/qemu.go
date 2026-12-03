@@ -58,9 +58,15 @@ func tap(name string) string {
 }
 
 // network makes sure the bridge exists and adds the VM's port to it.
-func (m *Manager) network(ctx context.Context, name string) error {
+func (m *Manager) network(ctx context.Context, v VM) error {
 	const dir = "/run/systemd/network"
-	if _, err := os.Stat("/sys/class/net/" + Bridge); err != nil {
+	bridge := Bridge
+	if v.Network != "" {
+		bridge = v.Network
+		if _, err := os.Stat("/sys/class/net/" + bridge); err != nil {
+			return refuse("VM 이 쓰던 랜 연결이 꺼져 있습니다 — 설정 › 네트워크에서 켜거나 VM 의 네트워크를 바꾸세요")
+		}
+	} else if _, err := os.Stat("/sys/class/net/" + Bridge); err != nil {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
@@ -78,13 +84,13 @@ func (m *Manager) network(ctx context.Context, name string) error {
 		}
 		waitFor("/sys/class/net/" + Bridge)
 	}
-	t := tap(name)
+	t := tap(v.Name)
 	if _, err := os.Stat("/sys/class/net/" + t); err != nil {
 		if r, err := m.Run(ctx, "ip", "tuntap", "add", "dev", t, "mode", "tap", "user", "nobody"); err != nil || r.ExitCode != 0 {
 			return fmt.Errorf("VM network port: %v %s", err, r.Output)
 		}
 	}
-	if r, err := m.Run(ctx, "ip", "link", "set", t, "master", Bridge, "up"); err != nil || r.ExitCode != 0 {
+	if r, err := m.Run(ctx, "ip", "link", "set", t, "master", bridge, "up"); err != nil || r.ExitCode != 0 {
 		return fmt.Errorf("VM network port: %v %s", err, r.Output)
 	}
 	return nil
@@ -116,6 +122,9 @@ func (m *Manager) args(v VM, p Paths) []string {
 		"-vnc", "unix:" + filepath.Join(rd, "vnc.sock"),
 		"-qmp", "unix:" + filepath.Join(rd, "qmp.sock") + ",server=on,wait=off",
 	}
+	if v.Performance { // memory ready at start and never swapped
+		a = append(a, "-overcommit", "mem-lock=on")
+	}
 	if v.OS == "windows" {
 		a = append(a, "-global", "driver=cfi.pflash01,property=secure,value=on",
 			"-chardev", "socket,id=tpm,path="+filepath.Join(rd, "tpm.sock"), "-tpmdev", "emulator,id=tpm0,chardev=tpm", "-device", "tpm-crb,tpmdev=tpm0",
@@ -135,6 +144,7 @@ func (m *Manager) args(v VM, p Paths) []string {
 		net += ",vhost=on"
 	}
 	a = append(a, "-netdev", net, "-device", nic+",netdev=net0,mac="+v.MAC)
+	a = append(a, deviceArgs(v)...)
 	cd := func(i int, path string) {
 		a = append(a, "-drive", fmt.Sprintf("if=none,id=cd%d,media=cdrom,readonly=on,format=raw,file=%s", i, path),
 			"-device", fmt.Sprintf("ide-cd,drive=cd%d,bootindex=%d", i, i+2))
@@ -175,7 +185,7 @@ func qmp(ctx context.Context, socket, command string) (map[string]any, error) {
 				return nil, err
 			}
 			var m struct {
-				Return map[string]any
+				Return any
 				Error  *struct{ Desc string }
 				Event  string
 			}
@@ -186,7 +196,11 @@ func qmp(ctx context.Context, socket, command string) (map[string]any, error) {
 				return nil, errors.New(m.Error.Desc)
 			}
 			if m.Event == "" {
-				out = m.Return
+				if l, ok := m.Return.([]any); ok {
+					out = map[string]any{"list": l}
+				} else {
+					out, _ = m.Return.(map[string]any)
+				}
 				break
 			}
 		}

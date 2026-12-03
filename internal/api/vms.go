@@ -82,6 +82,9 @@ func (s *Server) routeVMs() {
 		return nil, s.vms.Stop(r.Context(), r.PathValue("name"), r.URL.Query().Get("force") == "1")
 	}))
 	s.mux.HandleFunc("GET /api/v1/vms/{name}/console", with(s.vmConsole))
+	s.mux.HandleFunc("GET /api/v1/vm-devices", with(func(http.ResponseWriter, *http.Request) (any, error) {
+		return s.vms.Devices(), nil
+	}))
 	s.mux.HandleFunc("GET /api/v1/isos", with(func(http.ResponseWriter, *http.Request) (any, error) {
 		l, err := s.vms.ISOs()
 		return l, err

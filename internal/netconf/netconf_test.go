@@ -240,3 +240,35 @@ func TestTwoPorts(t *testing.T) {
 		t.Errorf("port 1 must not be touched when port 2 changes: %v", e.calls)
 	}
 }
+
+func TestBridge(t *testing.T) {
+	e := newEnv(t)
+	br := BridgeName(mac)
+	c := static
+	c.Bridge = true
+	f := Render(config.NetworkConfig{Interfaces: []config.InterfaceConfig{c}})
+	if len(f) != 3 || !strings.Contains(f[FileName(mac)], "Bridge="+br) || !strings.Contains(f[FileName(mac)], "Type=ether") {
+		t.Fatalf("%v", f)
+	}
+	b := f["10-freeraid-00155d010203-bridge.network"]
+	if !strings.Contains(b, "Name="+br) || !strings.Contains(b, "Address=192.168.0.50/24") || strings.Contains(f[FileName(mac)], "192.168") {
+		t.Errorf("the address moves to the bridge: %v", f)
+	}
+	p, err := e.m.Apply(context.Background(), config.InterfaceConfig{MAC: mac, Mode: "dhcp", Bridge: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.waitCall(t, "networkctl reconfigure enp3s0 "+br)
+	if err := e.m.Confirm(p.Token); err != nil {
+		t.Fatal(err)
+	}
+	// Off again: the files and the device go.
+	e.m.Links = func() []Link { return []Link{{Name: "enp3s0", MAC: mac, Master: br}} }
+	if _, err := e.m.Apply(context.Background(), config.InterfaceConfig{MAC: mac, Mode: "dhcp"}); err != nil {
+		t.Fatal(err)
+	}
+	e.waitCall(t, "networkctl delete "+br)
+	if l, _ := filepath.Glob(filepath.Join(e.m.Dir, "*")); len(l) != 0 {
+		t.Errorf("left over: %v", l)
+	}
+}

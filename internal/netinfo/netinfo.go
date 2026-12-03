@@ -59,7 +59,7 @@ func (s *Sampler) Run(ctx context.Context, interval time.Duration) {
 // skip leaves out loopback and virtual interfaces nobody plugs a cable into
 // (Docker/VM bridges come later with those features).
 func skip(name string) bool {
-	for _, p := range []string{"lo", "docker", "veth", "virbr", "vnet", "tap", "tun", "br-"} {
+	for _, p := range []string{"lo", "docker", "veth", "virbr", "vnet", "tap", "tun", "br-", "vm", "lan"} {
 		if strings.HasPrefix(name, p) {
 			return true
 		}
@@ -129,7 +129,11 @@ func (s *Sampler) Interfaces(context.Context) ([]Interface, error) {
 				RxBps: rates[n][0], TxBps: rates[n][1]},
 			MAC: s.read(n, "address"), MTU: mtu, Addrs: []string{},
 		}
-		if ifc, err := net.InterfaceByName(n); err == nil {
+		dev := n
+		if t, err := os.Readlink(filepath.Join(s.SysDir, "class/net", n, "master")); err == nil {
+			dev = filepath.Base(t) // a bridged port's addresses are on the bridge
+		}
+		if ifc, err := net.InterfaceByName(dev); err == nil {
 			addrs, _ := ifc.Addrs()
 			var v4, v6 []string
 			for _, a := range addrs {

@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Virtual machines — docs/ko/design-vms.md.
-	import { api, type VM, type VMInput } from '#lib/api.ts';
+	import { api, type VM, type VMDevice, type VMInput } from '#lib/api.ts';
 	import { useArray, useSystem, useVMs } from '#lib/live.svelte.ts';
 	import { bytes } from '#lib/format.ts';
 	import Card from '#lib/ui/Card.svelte';
@@ -38,6 +38,19 @@
 	const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 	let isos = $state<string[]>([]);
+	// Ports VMs may attach to (설정 › 네트워크).
+	let lans = $state<{ id: string; label: string }[]>([]);
+	$effect(() => {
+		if (real) api.networkStatus().then((s) => (lans = s.links.flatMap((l, i) => (l.bridge ? [{ id: l.bridge, label: `공유기에 직접 연결 (유선 랜 ${i + 1})` }] : []))), () => {});
+	});
+	// Real devices, loaded when asked for.
+	let devices = $state<{ pci: VMDevice[]; usb: VMDevice[]; iommu: boolean } | null>(null);
+	const showDevices = () => api.vmDevices().then((d) => (devices = d), (e) => (error = message(e)));
+	const kinds: Record<VMDevice['kind'], string> = { gpu: '그래픽카드', audio: '오디오', usb: 'USB', network: '네트워크', storage: '저장장치', other: '기타' };
+	function toggle(list: 'pci' | 'usb', d: VMDevice, on: boolean) {
+		const ids = [d.id, ...(d.group ?? [])];
+		form[list] = on ? [...new Set([...form[list], ...ids])] : form[list].filter((x) => !ids.includes(x));
+	}
 	const loadISOs = () => api.isos().then((l) => (isos = l), () => {});
 	$effect(() => {
 		if (real) loadISOs();
@@ -46,7 +59,7 @@
 	const stateLabel: Record<string, string> = { running: '실행 중', paused: '일시 정지', stopped: '꺼짐', stopping: '끄는 중' };
 	const stateStatus = (s: string) => (s === 'running' ? 'ok' : s === 'stopped' ? 'unknown' : 'warn');
 
-	const blank = (): VMInput => ({ name: '', os: 'linux', cpus: 2, memoryMB: 2048, diskGB: 32, iso: '', autostart: false });
+	const blank = (): VMInput => ({ name: '', os: 'linux', cpus: 2, memoryMB: 2048, diskGB: 32, iso: '', autostart: false, performance: false, network: '', pci: [], usb: [] });
 	let form = $state<VMInput>(blank());
 	let editing = $state('');
 	let cores = $derived(system.data?.cpuCores ?? 1);
@@ -60,7 +73,8 @@
 	}
 	function edit(v: VM) {
 		editing = v.name;
-		form = { name: v.name, os: v.os as 'linux' | 'windows', cpus: v.cpus ?? v.vcpus, memoryMB: v.memoryMB ?? 2048, diskGB: v.diskGB ?? 32, iso: v.iso ?? '', autostart: !!v.autostart };
+		form = { name: v.name, os: v.os as 'linux' | 'windows', cpus: v.cpus ?? v.vcpus, memoryMB: v.memoryMB ?? 2048, diskGB: v.diskGB ?? 32, iso: v.iso ?? '', autostart: !!v.autostart, performance: !!v.performance, network: v.network ?? '', pci: v.pci ?? [], usb: v.usb ?? [] };
+		if (form.pci.length + form.usb.length) showDevices();
 	}
 	function reset() {
 		editing = '';
@@ -188,8 +202,35 @@
 						{#each isos as i (i)}<option value={i}>{i}</option>{/each}
 					</select>
 				</label>
+				<label>
+					<span class="caption muted">네트워크</span>
+					<select bind:value={form.network} disabled={!writable}>
+						<option value="">NAS 뒤에 두기 (다른 PC 에서 VM 으로 접속 안 됨)</option>
+						{#each lans as l (l.id)}<option value={l.id}>{l.label}</option>{/each}
+						{#if form.network && !lans.some((l) => l.id === form.network)}<option value={form.network}>꺼진 랜 연결 ({form.network})</option>{/if}
+					</select>
+					{#if !lans.length}<span class="caption muted">VM 이 공유기에서 직접 IP 를 받게 하려면 <a href="/system#network">설정 › 네트워크</a>에서 켜세요.</span>{/if}
+				</label>
+				{#if devices}
+					<fieldset>
+						<legend class="caption muted">실제 장치 연결 — 고른 장치는 VM 만 쓸 수 있습니다</legend>
+						{#if !devices.iommu}<p class="caption warn">그래픽카드 같은 PCI 장치를 연결하려면 BIOS 설정에서 IOMMU(Intel VT-d 또는 AMD-Vi)를 켜세요.</p>{/if}
+						{#each [['usb', devices.usb], ['pci', devices.pci.filter((d) => d.group || !d.blocked || devices!.iommu)]] as [list, all] (list)}
+							{#each all as VMDevice[] as d (d.id)}
+								{@const taken = d.usedBy && d.usedBy !== editing ? `VM ${d.usedBy} 가 사용` : ''}
+								<label class="check caption">
+									<input type="checkbox" checked={form[list as 'pci' | 'usb'].includes(d.id)} disabled={!writable || !!d.blocked || !!taken} onchange={(e) => toggle(list as 'pci' | 'usb', d, e.currentTarget.checked)} />
+									<span>{kinds[d.kind]} · {d.name}{#if d.blocked || taken}<span class="muted">{` — ${d.blocked || taken}`}</span>{:else if d.group?.length}<span class="muted">{` — 묶인 장치 ${d.group.length}개와 함께`}</span>{/if}</span>
+								</label>
+							{/each}
+						{/each}
+					</fieldset>
+				{:else}
+					<button type="button" class="link caption" onclick={showDevices}>그래픽카드·USB 장치 연결</button>
+				{/if}
+				<label class="check caption"><input type="checkbox" bind:checked={form.performance} disabled={!writable} /> 성능 모드 — CPU 코어를 이 VM 전용으로 쓰고 메모리를 고정합니다 (게임·작업용)</label>
 				<label class="check caption"><input type="checkbox" bind:checked={form.autostart} disabled={!writable} /> 서버가 켜질 때 자동 시작</label>
-				<p class="caption muted">디스크는 쓰는 만큼만 공간을 차지합니다. VM 은 공유 폴더와 인터넷에 접속할 수 있고, 다른 PC 에서 VM 으로 직접 접속할 수는 없습니다.</p>
+				<p class="caption muted">디스크는 쓰는 만큼만 공간을 차지합니다.</p>
 				<div class="actions">
 					{#if editing}<Button onclick={reset}>취소</Button>{/if}
 					<Button variant="primary" type="submit" disabled={!writable || !!busy || !form.name.trim()} title={!writable ? disabledTitle : undefined}>{editing ? '저장' : '만들기'}</Button>
@@ -259,6 +300,25 @@
 
 	.form {
 		gap: var(--sp-3);
+	}
+
+	fieldset {
+		display: grid;
+		gap: var(--sp-2);
+		border: 1px solid var(--border);
+		border-radius: var(--r-control);
+		padding: var(--sp-2) var(--sp-3);
+		min-width: 0;
+	}
+
+	.link {
+		justify-self: start;
+		background: none;
+		border: 0;
+		padding: 0;
+		color: var(--accent-start);
+		cursor: pointer;
+		text-decoration: underline;
 	}
 
 	.fields {

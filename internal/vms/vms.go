@@ -41,6 +41,14 @@ type VM struct {
 	// Virtio disk and network. Windows has no drivers for them, so it gets
 	// them only when a virtio-win ISO was there at creation.
 	Virtio bool `yaml:"virtio" json:"virtio"`
+	// Performance: own CPU cores and locked memory.
+	Performance bool `yaml:"performance,omitempty" json:"performance"`
+	// Network is a LAN bridge (netconf): the VM gets its address from the
+	// router. Empty: the VMs' own network behind the NAS.
+	Network string `yaml:"network,omitempty" json:"network"`
+	// Real devices given to the VM (devices.go).
+	PCI []string `yaml:"pci,omitempty" json:"pci"` // 0000:01:00.0
+	USB []string `yaml:"usb,omitempty" json:"usb"` // 046d:c52b
 }
 
 // Status is a VM as the API lists it.
@@ -69,6 +77,7 @@ func refuse(f string, a ...any) error { return &RefusedError{Reason: fmt.Sprintf
 var ErrNotFound = errors.New("no such VM")
 
 var (
+	lanRE  = regexp.MustCompile(`^lan[0-9a-f]{6}$`)
 	nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
 	isoRE  = regexp.MustCompile(`^[^/\\,\x00-\x1f]{1,120}\.iso$`) // a comma would split QEMU options
 )
@@ -85,7 +94,14 @@ type Manager struct {
 	HasKVM   func() bool
 	Free     func() uint64 // available memory in bytes
 	CPUs     int           // logical CPUs of the machine
-	StopWait time.Duration // before a VM that ignores the power button is cut off
+	Sys      string        // /sys
+	Dev      string        // /dev
+	UdevDB   string        // /run/udev/data
+	// UdevRules is for rules that last until the next boot.
+	UdevRules string
+	// DiskInUse: the NAS uses (or may need) this disk (sda, nvme0n1).
+	DiskInUse func(name string) bool
+	StopWait  time.Duration // before a VM that ignores the power button is cut off
 
 	mu       sync.Mutex
 	stopping map[string]bool
@@ -96,7 +112,7 @@ type Manager struct {
 func New(dir string, writable bool, locate func() (Paths, error)) *Manager {
 	return &Manager{Dir: dir, RunDir: "/run/freeraid/vms", Writable: writable, Locate: locate, Run: sysexec.Run, QMP: qmp,
 		HasKVM: func() bool { _, err := os.Stat("/dev/kvm"); return err == nil }, Free: memAvailable, CPUs: numCPU(),
-		StopWait: 90 * time.Second, stopping: map[string]bool{}, errs: map[string]string{}}
+		Sys: "/sys", Dev: "/dev", UdevDB: "/run/udev/data", UdevRules: "/run/udev/rules.d", StopWait: 90 * time.Second, stopping: map[string]bool{}, errs: map[string]string{}}
 }
 
 func (m *Manager) file(name string) string { return filepath.Join(m.Dir, name+".yaml") }
@@ -224,6 +240,19 @@ func (m *Manager) check(v VM, p Paths) error {
 	case v.DiskGB < 1 || v.DiskGB > 64<<10:
 		return refuse("디스크는 1GB 이상이어야 합니다")
 	}
+	if v.Network != "" && !lanRE.MatchString(v.Network) {
+		return refuse("네트워크를 다시 고르세요")
+	}
+	for _, id := range v.PCI {
+		if !pciRE.MatchString(id) {
+			return refuse("장치를 다시 고르세요")
+		}
+	}
+	for _, id := range v.USB {
+		if !usbRE.MatchString(id) {
+			return refuse("장치를 다시 고르세요")
+		}
+	}
 	if v.ISO != "" {
 		if !isoRE.MatchString(v.ISO) {
 			return refuse("ISO 파일 이름이 올바르지 않습니다")
@@ -283,6 +312,9 @@ func (m *Manager) Create(v VM) error {
 	if err := m.check(v, p); err != nil {
 		return err
 	}
+	if err := m.checkDevices(&v); err != nil {
+		return err
+	}
 	if _, err := m.Get(v.Name); err == nil {
 		return refuse("VM %s 가 이미 있습니다", v.Name)
 	}
@@ -334,6 +366,9 @@ func (m *Manager) Update(ctx context.Context, v VM) error {
 	if err := m.check(v, p); err != nil {
 		return err
 	}
+	if err := m.checkDevices(&v); err != nil {
+		return err
+	}
 	if v.DiskGB < old.DiskGB {
 		return refuse("디스크는 줄일 수 없습니다 (지금 %dGB)", old.DiskGB)
 	}
@@ -342,6 +377,7 @@ func (m *Manager) Update(ctx context.Context, v VM) error {
 			return err
 		}
 	}
+	m.release(slices.DeleteFunc(old.PCI, func(d string) bool { return slices.Contains(v.PCI, d) }))
 	return m.save(v)
 }
 
@@ -351,7 +387,8 @@ func (m *Manager) Delete(ctx context.Context, name string, disk bool) error {
 	if err != nil {
 		return err
 	}
-	if _, err := m.Get(name); err != nil {
+	old, err := m.Get(name)
+	if err != nil {
 		return err
 	}
 	if m.state(ctx, name) != "stopped" {
@@ -365,6 +402,8 @@ func (m *Manager) Delete(ctx context.Context, name string, disk bool) error {
 	if err := os.Remove(m.file(name)); err != nil {
 		return err
 	}
+	m.release(old.PCI)
+	_, _ = m.Run(ctx, "ip", "link", "delete", tap(name)) // absent if it never ran
 	config.SyncFS(m.Dir)
 	m.setErr(name, nil)
 	return nil
@@ -399,10 +438,19 @@ func (m *Manager) Start(ctx context.Context, name string) (err error) {
 	if err := m.check(v, p); err != nil {
 		return err
 	}
+	if err := m.checkDevices(&v); err != nil {
+		return err
+	}
 	// The NAS itself needs some: without it the kernel would kill processes.
 	const reserve = 512 << 20
 	if need, free := uint64(v.MemoryMB)<<20, m.Free(); need+reserve > free {
 		return refuse("메모리가 부족합니다: VM 에 %dMB 가 필요한데 쓸 수 있는 메모리는 %dMB 입니다 (NAS 용 512MB 제외)", v.MemoryMB, (max(free, reserve)-reserve)>>20)
+	}
+	var cpus, host []int
+	if v.Performance {
+		if cpus, host, err = m.choose(ctx, v); err != nil {
+			return err
+		}
 	}
 	dir, rd := filepath.Join(p.Domains, name), m.run(name)
 	if err := os.RemoveAll(rd); err != nil { // stale sockets
@@ -414,7 +462,10 @@ func (m *Manager) Start(ctx context.Context, name string) (err error) {
 	if err := m.firmware(v, dir); err != nil {
 		return err
 	}
-	if err := m.network(ctx, name); err != nil {
+	if err := m.network(ctx, v); err != nil {
+		return err
+	}
+	if err := m.attach(ctx, v); err != nil {
 		return err
 	}
 	if v.OS == "windows" { // Windows 11 asks for a TPM
@@ -430,11 +481,13 @@ func (m *Manager) Start(ctx context.Context, name string) (err error) {
 	if err := m.spawn(ctx, unit(name), "qemu-system-x86_64", m.args(v, p)...); err != nil {
 		return err
 	}
-	for range 50 { // a bad option or file ends QEMU at once
-		if m.state(ctx, name) != "stopped" {
-			return nil
+	if m.waitUp(ctx, name, time.Minute) {
+		if v.Performance {
+			if err := m.pin(ctx, name, cpus, host); err != nil {
+				slog.Warn("VM runs without its own CPU cores", "vm", name, "err", err)
+			}
 		}
-		time.Sleep(100 * time.Millisecond)
+		return nil
 	}
 	r, _ := m.Run(ctx, "journalctl", "-u", unit(name), "-n", "4", "-o", "cat", "--no-pager")
 	_, _ = m.Run(ctx, "systemctl", "stop", unit(name))

@@ -2,6 +2,7 @@ package netconf
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/binary"
 	"encoding/hex"
 	"net"
@@ -37,7 +38,10 @@ func SystemLinks() []Link {
 				l.Speed = n
 			}
 		}
-		if ifc, err := net.InterfaceByName(e.Name()); err == nil {
+		if t, err := os.Readlink(filepath.Join(dir, "master")); err == nil {
+			l.Master = filepath.Base(t)
+		}
+		if ifc, err := net.InterfaceByName(cmp.Or(l.Master, l.Name)); err == nil {
 			addrs, _ := ifc.Addrs()
 			var v4, v6 []string
 			for _, a := range addrs {

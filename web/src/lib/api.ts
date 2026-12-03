@@ -183,6 +183,7 @@ export interface InterfaceConfig {
 	gateway: string;
 	dns: string[] | null;
 	mtu: number;
+	bridge: boolean; // VMs may use this port
 }
 
 export interface NetLink {
@@ -192,6 +193,7 @@ export interface NetLink {
 	speedMbps: number;
 	addrs: string[];
 	gateway: string;
+	bridge?: string; // the bridge VMs attach to
 	config: InterfaceConfig;
 }
 
@@ -289,6 +291,20 @@ export interface VMInput {
 	diskGB: number;
 	iso: string;
 	autostart: boolean;
+	performance: boolean;
+	network: string; // a port's bridge, or "" for the VMs' own network
+	pci: string[];
+	usb: string[];
+}
+
+// Something real that can be given to a VM.
+export interface VMDevice {
+	id: string;
+	kind: 'gpu' | 'audio' | 'usb' | 'network' | 'storage' | 'other';
+	name: string;
+	group?: string[]; // cannot be separated from these
+	blocked?: string;
+	usedBy?: string;
 }
 
 // The mock inventory has only the first five fields.
@@ -532,6 +548,7 @@ export const api = {
 	deleteVM: (name: string, disk: boolean) => post(`/vms/${encodeURIComponent(name)}${disk ? '?disk=1' : ''}`, undefined, 'DELETE'),
 	startVM: (name: string) => post(`/vms/${encodeURIComponent(name)}/start`),
 	stopVM: (name: string, force: boolean) => post(`/vms/${encodeURIComponent(name)}/stop${force ? '?force=1' : ''}`),
+	vmDevices: () => get<{ pci: VMDevice[]; usb: VMDevice[]; iommu: boolean }>('/vm-devices'),
 	isos: () => get<string[]>('/isos'),
 	deleteISO: (name: string) => post(`/isos/${encodeURIComponent(name)}`, undefined, 'DELETE'),
 	network: () => get<NetInterface[]>('/network'),

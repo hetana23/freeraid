@@ -126,15 +126,12 @@ Unraid 는 7.1 에서 CPU 고정을 오히려 선택 사항으로 돌렸고, hug
 
 ## 7. 구현 순서
 
-1. 캐시 풀 + `domains`·`isos`·`system` 공유 (design-cache-pool.md)
-2. 패키지: qemu-system-x86, libvirt(모듈형 데몬), ovmf, swtpm, qemu-guest-agent 연동 — 이미지 크기 측정, 확장 패키지 분리 결정
-3. VM 정의 USB 저장/부팅 시 등록, NVRAM·TPM 을 캐시에, 시작·정지 순서, 목록·상태 API (mock 대체)
-4. 만들기 마법사(템플릿) + noVNC 콘솔, 브리지 네트워크, TRIM·SSD 표시 기본
-5. **성능 모드** (CPU 고정·hugepages·iothread·NUMA·vhost 멀티큐)
-6. IOMMU 그룹 화면, VFIO 바인딩, GPU/USB 컨트롤러/NVMe 패스스루, evdev
-7. 복제·사용자 템플릿, 스냅샷(qcow2), VM 백업 스케줄
-8. virtiofs, VirGL·iGPU SR-IOV
-9. 코어 격리·커널 옵션 편집, 성능 점검 화면, 실제 하드웨어 벤치마크로 §1 목표 확정
+1. ~~패키지, VM 정의·목록·시작·정지, 만들기 화면, ISO 올리기, 웹 콘솔, NAT 네트워크~~ 완료 (VM 시험)
+2. ~~LAN 직접 연결~~ 구현 (설정 › 네트워크에서 포트마다 켬, `lan<MAC 끝 6자리>` 브리지, 90초 확인). 켜기·IP 받기·다른 PC 에서 접속은 VM 시험 통과, 끄기는 고친 뒤 다시 시험할 것
+3. ~~성능 모드~~ 구현: 물리 코어 단위 vCPU 고정(첫 코어는 NAS), 메모리 잠금. hugepages 예약은 하지 않음 — 투명 hugepages 가 기본으로 켜져 있고, 예약분은 VM 이 꺼져도 남는다. CPU 고정 결과는 시험할 것
+4. ~~PCI·USB 장치 연결~~ 구현, **단위 시험만** (`scripts/vm/e2e-vms-devices.sh` 준비됨). 실제 GPU 는 실제 PC 에서
+5. 복제·템플릿, 스냅샷, VM 백업 스케줄
+6. virtiofs, evdev, 코어 격리, 성능 점검 화면과 실측
 
 ## 8. 확인할 것 (구현 때)
 

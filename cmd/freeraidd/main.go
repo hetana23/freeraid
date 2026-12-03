@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -196,6 +197,20 @@ func run() error {
 			return vms.Paths{Domains: filepath.Join(d, "domains"), ISOs: filepath.Join(d, "isos")}, err
 		})
 		vmsMgr.Chown = shares.ChownNobodyUsers
+		// A disk may go to a VM (with its controller) only when the NAS has
+		// no use for it at all. When in doubt it stays.
+		vmsMgr.DiskInUse = func(name string) bool {
+			disks, err := b.Disks(ctx)
+			if err != nil {
+				return true
+			}
+			for _, d := range disks {
+				if filepath.Base(d.Device) == name || d.Name == name {
+					return d.System || d.Role != storage.RoleUnassigned || slices.ContainsFunc(d.Partitions, func(p storage.Partition) bool { return len(p.Mountpoints) > 0 })
+				}
+			}
+			return !strings.HasPrefix(name, "loop") // not a disk it knows
+		}
 		appsMgr.SetConfig(cfg.Apps, *cfgPath)
 		appsMgr.BackupRoot = func() (string, error) {
 			if !isMountPoint(b.PoolMount()) {

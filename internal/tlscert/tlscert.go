@@ -302,16 +302,28 @@ func generate(names []string, ips []net.IP, now time.Time) (certPEM, keyPEM []by
 		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}), nil
 }
 
-// LocalIPs returns this machine's non-loopback unicast addresses.
+// LocalIPs returns the addresses others reach this machine at. The internal
+// networks of containers and VMs do not count: starting the first app must
+// not make a new certificate (and a new browser warning).
 func LocalIPs() []net.IP {
 	var out []net.IP
-	addrs, _ := net.InterfaceAddrs()
-	for _, a := range addrs {
-		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() && !n.IP.IsLinkLocalUnicast() {
-			out = append(out, n.IP)
+	ifs, _ := net.Interfaces()
+	for _, i := range ifs {
+		if internal(i.Name) {
+			continue
+		}
+		addrs, _ := i.Addrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() && !n.IP.IsLinkLocalUnicast() {
+				out = append(out, n.IP)
+			}
 		}
 	}
 	return out
+}
+
+func internal(name string) bool {
+	return slices.ContainsFunc([]string{"docker", "br-", "veth", "vm"}, func(p string) bool { return strings.HasPrefix(name, p) })
 }
 
 func writeFile(path string, data []byte, mode os.FileMode) error {

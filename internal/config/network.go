@@ -22,6 +22,9 @@ type InterfaceConfig struct {
 	Gateway string   `yaml:"gateway,omitempty" json:"gateway"`
 	DNS     []string `yaml:"dns,omitempty" json:"dns"` // static: required; dhcp: replaces the router's
 	MTU     int      `yaml:"mtu,omitempty" json:"mtu"`
+	// Bridge lets VMs use this port like a switch: each gets its own address
+	// from the router. The NAS's address moves to the bridge.
+	Bridge bool `yaml:"bridge,omitempty" json:"bridge"`
 }
 
 var macRE = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
