@@ -90,7 +90,8 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [ ] Docker: host-network apps through the firewall, community catalog / Unraid templates, appdata move to a new cache, restore from backup, Docker as a sysext
 - [x] OS settings in the web UI (control panel): network (DHCP/static with confirm-or-revert), firewall and open ports per running service, web UI ports/HTTPS, storage behaviour (schedules, safety, disk spin down), app settings, shutdown, config backup/restore (docs/ko/design-settings.md)
 - [ ] Settings later: bonding and VLAN, Let's Encrypt / DDNS / reverse proxy, UPS, Wake-on-LAN, scheduled power, log viewer
-- [ ] VMs, performance first: KVM/QEMU + libvirt, one-switch "performance mode" (pinning, hugepages, NUMA, iothreads, vhost multiqueue), disk/NVMe/GPU/USB-controller passthrough (VFIO), evdev, OVMF + swtpm, templates/clones/snapshots, scheduled VM backups, virtiofs, noVNC; Unraid 7.4 parity checked (currently mock) — docs/ko/design-vms.md
+- [x] VMs: QEMU/KVM without libvirt, noVNC console, NAT and LAN bridge, performance mode (CPU pinning), PCI/USB devices (VM; no Windows guest or real GPU yet) — docs/ko/design-vms.md
+- [ ] VM clones, templates, snapshots, scheduled backups, virtiofs, evdev
 - [ ] LXC/Incus: to be considered if users ask
 - [ ] NonRAID realtime parity backend
 - [ ] Remove a data disk

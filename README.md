@@ -26,7 +26,8 @@ Docker apps and VMs — managed from a web browser.
 - **System:** runs from RAM off a USB stick, A/B updates with automatic
   fallback, web login with a recovery key, HTTPS, LAN-only firewall, SSH
   (keys or the admin password), notifications (email, Telegram, Discord).
-- **Planned:** VMs, VM/cache backups — see [docs/ROADMAP.md](docs/ROADMAP.md).
+- **VMs:** QEMU/KVM with a web console, LAN bridge, performance mode, PCI/USB devices (tested in a VM only).
+- **Planned:** VM snapshots and backups, cache backups — see [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ![Dashboard (mock data)](docs/screenshot-dashboard.png)
 
