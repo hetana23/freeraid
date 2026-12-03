@@ -15,6 +15,8 @@ SKIP_BUILD=${SKIP_BUILD:-0}
 TMP=${TMPDIR:-/tmp}
 NIC2=freeraid-nic2
 source scripts/vm/netlib.sh
+# The VM has two adapters here: follow port 1 (IPv4).
+vmip() { vps "(Get-VMNetworkAdapter -VMName $FR_VM | Where-Object Name -ne '$NIC2').IPAddresses | Where-Object { \$_ -notmatch ':' } | Select-Object -First 1"; }
 token() { python3 -c "import sys,json; t=sys.stdin.read(); print(json.loads(t.split(' ',2)[2]).get('token','') if t.startswith('HTTP 20') and 'token' in t else '')"; }
 bootinfo() { con 'systemd-analyze | head -1; systemctl show -p ActiveEnterTimestampMonotonic -p InactiveExitTimestampMonotonic systemd-networkd-wait-online.service | tr "\n" " "; echo' | tail -2; }
 
@@ -52,6 +54,7 @@ R=$(at "$IP" PUT /api/v1/system/network "{\"mac\":\"$MAC2\",\"mode\":\"static\",
 echo "$R" | cut -c1-260
 T=$(echo "$R" | token)
 sleep 10
+echo "  port 1 before $IP, after $(vmip | tr -d '\r') (must be the same)"
 echo "  confirm at port 1 ($IP): $(at "$IP" POST /api/v1/system/network/confirm "{\"token\":\"$T\"}" | cut -c1-40)"
 status "$IP"
 con 'ip -4 -br addr show | grep -v "^lo"; ip route | grep default' | tail -4
@@ -74,6 +77,6 @@ bootinfo
 echo "===== 6. cleanup"
 con 'freeraid console reset-network && echo reset-ok' | tail -1
 vps "Get-VMNetworkAdapter -VMName $FR_VM | Where-Object Name -eq '$NIC2' | Remove-VMNetworkAdapter" >/dev/null
-sleep 10
-status "$(vmip | tr -d '\r')"
+for i in $(seq 1 20); do sleep 3; IP=$(vmip | tr -d '\r'); at "$IP" GET /api/v1/health | grep -q 'HTTP 200' && break; done
+status "$IP"
 echo done

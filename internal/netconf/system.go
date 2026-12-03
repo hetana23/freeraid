@@ -49,7 +49,7 @@ func SystemLinks() []Link {
 					}
 				}
 			}
-			l.Addrs = append(v4, v6...)
+			l.Addrs = append(append(l.Addrs, v4...), v6...) // never nil: the UI reads a list
 		}
 		out = append(out, l)
 	}

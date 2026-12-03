@@ -403,8 +403,31 @@ func (m *Manager) link(mac string) (Link, bool) {
 	return Link{}, false
 }
 
-// activate writes the files and makes networkd use them now.
+// changedFiles names the files that n adds, removes or rewrites in dir.
+func changedFiles(dir string, n config.NetworkConfig) map[string]bool {
+	out := map[string]bool{}
+	want := Render(n)
+	old, _ := filepath.Glob(filepath.Join(dir, prefix+"*.network"))
+	for _, p := range old {
+		if _, keep := want[filepath.Base(p)]; !keep {
+			out[filepath.Base(p)] = true
+		}
+	}
+	for name, content := range want {
+		if have, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(have) != content {
+			out[name] = true
+		}
+	}
+	return out
+}
+
+// activate writes the files and makes networkd use them now. Only the
+// ports whose file changed are reconfigured: touching the others drops
+// their connections, and a DHCP port may come back with another address
+// (seen in the VM: changing port 2 moved port 1, so the user could not
+// confirm through it).
 func (m *Manager) activate(ctx context.Context, n config.NetworkConfig) error {
+	changed := changedFiles(m.Dir, n)
 	if err := WriteFiles(m.Dir, n); err != nil {
 		return err
 	}
@@ -413,7 +436,9 @@ func (m *Manager) activate(ctx context.Context, n config.NetworkConfig) error {
 	}
 	var names []string
 	for _, l := range m.Links() {
-		names = append(names, l.Name)
+		if changed[FileName(l.MAC)] {
+			names = append(names, l.Name)
+		}
 	}
 	if len(names) > 0 {
 		if err := m.networkctl(ctx, append([]string{"reconfigure"}, names...)...); err != nil {

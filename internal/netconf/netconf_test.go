@@ -233,5 +233,10 @@ func TestTwoPorts(t *testing.T) {
 	if len(p.URLs) < 2 || !strings.HasPrefix(p.URLs[0], "https://10.10.0.5/") || !strings.HasPrefix(p.URLs[1], "https://192.168.0.23/") {
 		t.Errorf("urls %v", p.URLs)
 	}
-	e.waitCall(t, "networkctl reconfigure enp3s0 enp4s0")
+	e.waitCall(t, "networkctl reconfigure enp4s0")
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if strings.Contains(strings.Join(e.calls, "\n"), "reconfigure enp3s0") {
+		t.Errorf("port 1 must not be touched when port 2 changes: %v", e.calls)
+	}
 }
