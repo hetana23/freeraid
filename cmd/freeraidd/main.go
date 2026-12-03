@@ -367,31 +367,6 @@ func run() error {
 		go domainMgr.Run(ctx)
 	}
 
-	// A UPS on USB is found by itself.
-	var upsMgr *ups.Manager
-	if *fallbackPath != "" {
-		upsMgr = ups.New(*cfgPath, layout.Writable, cfg.System.UPSMinutes)
-		upsMgr.Test = os.Getenv("FREERAID_UPS_TEST")
-		upsMgr.Notify = func(title, msg string) { notifier.Notify(notify.LevelWarning, title, msg) }
-		upsMgr.Shutdown = func() {
-			// A running sync or copy is stopped first; both can continue later.
-			if jobManager != nil {
-				if j, running := jobManager.Current(); running {
-					_ = jobManager.Cancel(j.ID)
-					done := make(chan struct{})
-					go func() { jobManager.Wait(); close(done) }()
-					select {
-					case <-done:
-					case <-time.After(time.Minute):
-						slog.Warn("job did not stop before the shutdown", "job", j.Kind)
-					}
-				}
-			}
-			powerOff()
-		}
-		go upsMgr.Watch(ctx)
-	}
-
 	// Off and on at set times.
 	var powerMgr *power.Manager
 	if *fallbackPath != "" {
@@ -415,6 +390,32 @@ func run() error {
 		powerMgr.Notify = func(title, msg string) { notifier.Notify(notify.LevelWarning, title, msg) }
 		powerMgr.Shutdown = powerOff
 		go powerMgr.Watch(ctx)
+	}
+
+	// A UPS on USB is found by itself.
+	var upsMgr *ups.Manager
+	if *fallbackPath != "" {
+		upsMgr = ups.New(*cfgPath, layout.Writable, cfg.System.UPSMinutes)
+		upsMgr.Test = os.Getenv("FREERAID_UPS_TEST")
+		upsMgr.Notify = func(title, msg string) { notifier.Notify(notify.LevelWarning, title, msg) }
+		upsMgr.Shutdown = func() {
+			// A running sync or copy is stopped first; both can continue later.
+			if jobManager != nil {
+				if j, running := jobManager.Current(); running {
+					_ = jobManager.Cancel(j.ID)
+					done := make(chan struct{})
+					go func() { jobManager.Wait(); close(done) }()
+					select {
+					case <-done:
+					case <-time.After(time.Minute):
+						slog.Warn("job did not stop before the shutdown", "job", j.Kind)
+					}
+				}
+			}
+			powerMgr.BeforeShutdown(false, time.Now())
+			powerOff()
+		}
+		go upsMgr.Watch(ctx)
 	}
 
 	// Firewall: LAN only, on the installed OS (in development it would
@@ -448,6 +449,15 @@ func run() error {
 		}
 		accessMgr.Reconcile() // rules before the first connection
 		go accessMgr.Run(ctx)
+	}
+
+	// Switched off from the web UI: still on again at the scheduled time.
+	userOff := powerOff
+	if powerMgr != nil {
+		userOff = func() {
+			powerMgr.BeforeShutdown(true, time.Now())
+			powerOff()
+		}
 	}
 
 	handler := api.New(api.Deps{
@@ -488,7 +498,7 @@ func run() error {
 		Network:  network,
 		Update:   updater,
 		Reboot:   reboot,
-		Shutdown: powerOff,
+		Shutdown: userOff,
 		LiveWarnings: func() []string {
 			var w []string
 			if appsMgr != nil && appsMgr.Problem() != "" {

@@ -56,7 +56,7 @@
 				{#if enabled}
 					{@render clock('끄기', off, (v) => (off = v))}
 					{@render clock('켜기', on, (v) => (on = v))}
-					<p class="muted">동기화 같은 작업이 돌고 있으면 끝난 뒤에 끕니다. 공유 폴더나 앱을 쓰는 중이어도 꺼집니다. 처음 한 번은 아침에 켜지는지 확인하세요 — BIOS 에서 "RTC 알람"을 켜야 하는 PC 가 있습니다.</p>
+					<p class="muted">동기화 같은 작업이 돌고 있으면 끝난 뒤에 끕니다. 공유 폴더나 앱을 쓰는 중이어도 꺼집니다. 화면에서 직접 종료해도 켜는 시각에 다시 켜집니다. 처음 한 번은 아침에 켜지는지 확인하세요 — BIOS 에서 "RTC 알람"을 켜야 하는 PC 가 있습니다.</p>
 				{/if}
 				{#if p.missed?.length}<p class="warn">꺼져 있는 시간이라 실행되지 않는 작업: {p.missed.join(', ')}</p>{/if}
 				<div class="row end"><Button variant="primary" disabled={!writable || !changed} onclick={save}>저장</Button></div>

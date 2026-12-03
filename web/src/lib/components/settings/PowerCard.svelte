@@ -19,6 +19,7 @@
 	$effect(() => {
 		api.wake().then((w) => (wake = w), () => {});
 	});
+	let wakesAt = $state(''); // scheduled power: on again by itself
 	async function setWake(on: boolean) {
 		error = notice = '';
 		try {
@@ -48,6 +49,8 @@
 		confirming = what;
 		understood = false;
 		error = notice = '';
+		wakesAt = '';
+		if (what === 'shutdown') api.powerSchedule().then((p) => (wakesAt = p.off ? p.on : ''), () => {});
 	}
 </script>
 
@@ -69,7 +72,8 @@
 			<div class="panel" role="dialog" aria-label={confirming === 'reboot' ? '다시 시작 확인' : '종료 확인'}>
 				<p>{confirming === 'reboot' ? '서버를 다시 시작할까요? 1~2분 동안 공유 폴더·앱·이 화면을 쓸 수 없습니다.' : '서버를 끌까요? 공유 폴더·앱·이 화면을 쓸 수 없게 됩니다.'}</p>
 				{#if confirming === 'shutdown'}
-					<label class="check caption"><input type="checkbox" bind:checked={understood} /> 다시 켜려면 서버 앞에서 전원 버튼을 눌러야 한다는 것을 압니다</label>
+					<label class="check caption"><input type="checkbox" bind:checked={understood} /> {wakesAt ? `예약 전원에 따라 다음 ${wakesAt}에 저절로 켜진다는 것을 압니다. 그 전에 켜려면 전원 버튼을 눌러야 합니다` : '다시 켜려면 서버 앞에서 전원 버튼을 눌러야 한다는 것을 압니다'}</label>
+					{#if wakesAt}<p class="caption warn">PC 를 열어 부품을 만지려면 전원 케이블을 뽑으세요.</p>{/if}
 				{/if}
 				<div class="row end">
 					<Button onclick={() => (confirming = null)}>취소</Button>

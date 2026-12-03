@@ -97,3 +97,22 @@ func TestTick(t *testing.T) {
 		t.Error("would never come back on")
 	}
 }
+
+func TestBeforeShutdown(t *testing.T) {
+	m, _ := newEnv(t)
+	alarm := func() string { b, _ := os.ReadFile(filepath.Join(m.RTC, "wakealarm")); return string(b) }
+	if m.BeforeShutdown(true, at(20, 0)); alarm() != "" {
+		t.Error("no schedule: the BIOS alarm is not ours")
+	}
+	m.set = config.PowerSchedule{Off: "23:30", On: "07:00"}
+	if m.BeforeShutdown(true, at(20, 0)); alarm() != strconv.Itoa(1000+11*3600-5) {
+		t.Errorf("alarm %s", alarm())
+	}
+	if m.BeforeShutdown(false, at(20, 0)); alarm() != "0" {
+		t.Error("stays off after a power failure")
+	}
+	m.BeforeShutdown(true, at(20, 0))
+	if err := m.Save(config.PowerSchedule{}); err != nil || alarm() != "0" {
+		t.Error("turning the schedule off removes the alarm", err)
+	}
+}

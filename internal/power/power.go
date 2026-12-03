@@ -119,8 +119,12 @@ func (m *Manager) Save(s config.PowerSchedule) error {
 		return err
 	}
 	m.mu.Lock()
+	was := m.set
 	m.set, m.due = s, time.Time{}
 	m.mu.Unlock()
+	if s.Off == "" && was.Off != "" {
+		m.clear() // one may still be waiting
+	}
 	return nil
 }
 
@@ -178,6 +182,26 @@ func next(now time.Time, hhmm string) time.Time {
 	return t
 }
 
+// BeforeShutdown is for a shutdown outside the schedule: with wake the NAS
+// still comes on at the set time, without (power failure) it stays off. An
+// alarm set in the BIOS is left alone when there is no schedule.
+func (m *Manager) BeforeShutdown(wake bool, now time.Time) {
+	m.mu.Lock()
+	s := m.set
+	m.mu.Unlock()
+	switch {
+	case s.Off == "":
+	case !wake:
+		m.clear()
+	default:
+		if err := m.alarm(next(now, s.On).Sub(now)); err != nil {
+			slog.Error("wake-up alarm", "err", err)
+		}
+	}
+}
+
+func (m *Manager) clear() { _ = os.WriteFile(filepath.Join(m.RTC, "wakealarm"), []byte("0"), 0o644) }
+
 // alarm sets the clock's alarm. It counts in the clock's own time, which is
 // not UTC on every PC.
 func (m *Manager) alarm(in time.Duration) error {
@@ -194,7 +218,7 @@ func (m *Manager) alarm(in time.Duration) error {
 	}
 	at := now + int64(in.Seconds())
 	p := filepath.Join(m.RTC, "wakealarm")
-	_ = os.WriteFile(p, []byte("0"), 0o644) // an old alarm must go first
+	m.clear() // an old alarm must go first
 	if err := os.WriteFile(p, []byte(strconv.FormatInt(at, 10)), 0o644); err != nil {
 		return err
 	}
