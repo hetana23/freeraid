@@ -259,7 +259,7 @@ func (b *Backend) cmd(ctx context.Context, name string, args ...string) (string,
 	if r.ExitCode != 0 {
 		return "", fmt.Errorf("%s %s: exit %d: %s", name, args[0], r.ExitCode, lastLine(r.Output))
 	}
-	return strings.TrimSpace(string(r.Output)), nil
+	return r.Text(), nil
 }
 
 type importVolume struct {

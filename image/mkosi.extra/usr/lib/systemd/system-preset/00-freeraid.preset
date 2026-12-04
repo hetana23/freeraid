@@ -44,3 +44,7 @@ disable qemu-vmsr-helper.socket
 disable qemu-vmsr-helper.service
 # freeraidd runs the UPS driver itself; NUT's server and monitor are not used.
 disable nut*
+# Hyper-V guest services: udev starts them in Hyper-V; on a real PC they only
+# fail (red lines at boot).
+disable hv-kvp-daemon.service
+disable hv-vss-daemon.service

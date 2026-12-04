@@ -15,12 +15,11 @@ func Contents(d Disk) string {
 	var raid, ntfs, efi, dsmSwap bool
 	var other []string
 	for _, p := range d.Partitions {
+		// On an SSD, DSM leaves partitions 1 and 2 empty.
+		dsmSwap = dsmSwap || strings.HasSuffix(p.Name, "2") && p.SizeBytes == dsmSwapBytes
 		switch fs := p.FSType; fs {
 		case "linux_raid_member":
 			raid = true
-			if strings.HasSuffix(p.Name, "2") && p.SizeBytes == dsmSwapBytes {
-				dsmSwap = true
-			}
 		case "ntfs", "BitLocker":
 			ntfs = true
 		case "vfat":
@@ -33,7 +32,7 @@ func Contents(d Disk) string {
 		}
 	}
 	var out []string
-	if dsmSwap {
+	if raid && dsmSwap {
 		out = append(out, "시놀로지 데이터")
 	} else if raid {
 		out = append(out, "RAID 디스크 데이터")

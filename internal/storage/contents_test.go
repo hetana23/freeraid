@@ -10,6 +10,8 @@ func TestContents(t *testing.T) {
 	}{
 		{"시놀로지 데이터", []Partition{{Name: "sda1", SizeBytes: 8589934592, FSType: "linux_raid_member"},
 			{Name: "sda2", SizeBytes: 2147483648, FSType: "linux_raid_member"}, {Name: "sda5", SizeBytes: 7990579855360, FSType: "linux_raid_member"}}},
+		{"시놀로지 데이터", []Partition{{Name: "nvme0n1p1", SizeBytes: 8589934592}, {Name: "nvme0n1p2", SizeBytes: 2147483648},
+			{Name: "nvme0n1p3", SizeBytes: 501129494528, FSType: "linux_raid_member"}}},
 		{"Windows", []Partition{{Name: "nvme0n1p1", FSType: "vfat"}, {Name: "nvme0n1p2"},
 			{Name: "nvme0n1p3", FSType: "ntfs"}, {Name: "nvme0n1p4", FSType: "ntfs"}}},
 		{"RAID 디스크 데이터", []Partition{{Name: "sdb1", SizeBytes: 4e12, FSType: "linux_raid_member"}}},

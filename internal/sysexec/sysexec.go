@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strings"
 )
 
 // allowed lists the executables freeraidd may run. The destructive ones
@@ -71,6 +72,18 @@ var allowed = map[string]bool{
 type Result struct {
 	Output   []byte // stdout and stderr combined, as a person would see them
 	ExitCode int
+}
+
+// Text is the output without the warnings LVM prints before its answer (an
+// old Synology volume group: "WARNING: PV ... is using an old PV header").
+func (r Result) Text() string {
+	var keep []string
+	for _, l := range strings.Split(string(r.Output), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(l), "WARNING:") {
+			keep = append(keep, l)
+		}
+	}
+	return strings.TrimSpace(strings.Join(keep, "\n"))
 }
 
 // Runner runs a command. Tests substitute a fake.

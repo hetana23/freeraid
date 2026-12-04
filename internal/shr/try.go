@@ -70,14 +70,13 @@ func (t *trial) say(format string, a ...any) {
 
 func (t *trial) cmd(ctx context.Context, name string, args ...string) (string, error) {
 	r, err := t.run(ctx, name, args...)
-	out := strings.TrimSpace(string(r.Output))
 	if err != nil {
 		return "", err
 	}
 	if r.ExitCode != 0 {
-		return out, fmt.Errorf("%s: %s", name, out)
+		return "", fmt.Errorf("%s: %s", name, strings.TrimSpace(string(r.Output)))
 	}
-	return out, nil
+	return r.Text(), nil
 }
 
 // Try opens the disk's volume, reads some files, then tries writing. The disk
