@@ -70,8 +70,29 @@ function unescapeValue(v: string): string | null {
 	return v.replaceAll('$$', '').includes('$') ? null : v.replaceAll('$$', '$');
 }
 
+// Ports a browser cannot open (internal/apps/apps.go has the same list).
+export const notWeb = ['21', '22', '25', '53', '1433', '1883', '2222', '3306', '5432', '6379', '27017'];
+
+// Some apps refuse a port they do not listen on themselves: for these the
+// number inside the app follows the one on the NAS.
+const ownPort = /^(WEBUI_PORT|TORRENTING_PORT|KASM_PORT)$/;
+function samePorts(a: SimpleApp): SimpleApp {
+	if (a.network === 'host') return a;
+	const moved = new Map<string, string>();
+	for (const e of a.env) {
+		const p = ownPort.test(e.name) && a.ports.find((x) => x.proto === 'tcp' && x.container === e.value);
+		if (p && /^\d+$/.test(p.host.trim())) moved.set(p.container, p.host.trim());
+	}
+	return {
+		...a,
+		ports: a.ports.map((p) => ({ ...p, container: moved.get(p.container) ?? p.container })),
+		env: a.env.map((e) => (ownPort.test(e.name) ? { ...e, value: moved.get(e.value) ?? e.value } : e))
+	};
+}
+
 // toCompose: the compose service is named after the app.
-export function toCompose(a: SimpleApp): string {
+export function toCompose(app: SimpleApp): string {
+	const a = samePorts(app);
 	const lines = ['services:', `  ${a.name.trim() || 'app'}:`, `    image: ${q(imageName(a.image))}`];
 	const list = (key: string, items: string[]) => {
 		if (items.length) lines.push(`    ${key}:`, ...items.map((i) => `      - ${q(i)}`));

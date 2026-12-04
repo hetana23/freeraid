@@ -27,6 +27,7 @@ func (s *Server) routeApps() {
 	s.mux.HandleFunc("POST /api/v1/apps/{name}/start", s.setApp(true))
 	s.mux.HandleFunc("POST /api/v1/apps/{name}/stop", s.setApp(false))
 	s.mux.HandleFunc("POST /api/v1/apps/check", s.withApps(s.checkApp))
+	s.mux.HandleFunc("POST /api/v1/apps/form", s.withApps(readAppForm))
 	s.mux.HandleFunc("POST /api/v1/apps", s.withApps(s.createApp))
 	s.mux.HandleFunc("GET /api/v1/apps/{name}", s.withApps(s.getApp))
 	s.mux.HandleFunc("PUT /api/v1/apps/{name}", s.withApps(s.updateApp))
@@ -39,7 +40,7 @@ func (s *Server) routeApps() {
 		writeJSON(w, http.StatusOK, s.apps.Settings())
 	}))
 	s.mux.HandleFunc("PUT /api/v1/apps/settings", s.withApps(func(w http.ResponseWriter, r *http.Request) {
-		var body apps.Settings
+		body := s.apps.Settings() // what the request leaves out stays
 		if !decode(w, r, &body) {
 			return
 		}
@@ -201,6 +202,20 @@ func (s *Server) checkApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, rep)
+}
+
+// readAppForm turns a compose file being edited into the form's fields.
+func readAppForm(w http.ResponseWriter, r *http.Request) {
+	b, ok := decodeApp(w, r)
+	if !ok {
+		return
+	}
+	f, err := apps.ReadForm(b.Name, b.Compose)
+	if err != nil {
+		appError(w, err, 0)
+		return
+	}
+	writeJSON(w, http.StatusOK, f)
 }
 
 func (s *Server) createApp(w http.ResponseWriter, r *http.Request) {

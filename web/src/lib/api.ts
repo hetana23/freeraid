@@ -667,6 +667,8 @@ export const api = {
 	cancelJob: (id: string) => post(`/jobs/${encodeURIComponent(id)}/cancel`),
 	app: (name: string) => get<AppInput>(`/apps/${encodeURIComponent(name)}`),
 	checkApp: (a: AppInput, update: boolean) => post<AppReport>('/apps/check', { ...a, update }),
+	// name: the installed app it belongs to, "" for a new one.
+	readAppForm: (name: string, compose: string) => post<AppForm>('/apps/form', { name, compose }),
 	createApp: (a: AppInput, acknowledged: boolean) => post('/apps', { ...a, acknowledged }),
 	updateApp: (a: AppInput, acknowledged: boolean) => post(`/apps/${encodeURIComponent(a.name)}`, { ...a, acknowledged }, 'PUT'),
 	deleteApp: (name: string, removeData: boolean) =>

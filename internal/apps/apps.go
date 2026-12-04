@@ -560,8 +560,15 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 			a.WebPort = r.Web
 		}
 		a.WebTLS = r.HTTPS
+		inside := a.WebPort
 		for _, l := range a.Links {
-			a.WebTLS = a.WebTLS || l.Host == a.WebPort && l.App == 443
+			if l.Host == a.WebPort && l.Type != "udp" {
+				inside = l.App
+			}
+		}
+		a.WebTLS = a.WebTLS || inside == 443
+		if notWeb[inside] {
+			a.WebPort = 0
 		}
 		switch {
 		case a.Op != "":
@@ -582,6 +589,10 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 	}
 	return out, nil
 }
+
+// Ports a browser cannot open: SSH, mail, DNS, MQTT and databases.
+// The form has the same list (web/src/lib/compose.ts).
+var notWeb = map[int]bool{21: true, 22: true, 25: true, 53: true, 1433: true, 1883: true, 2222: true, 3306: true, 5432: true, 6379: true, 27017: true}
 
 // Input is an app as the user gives it.
 type Input struct {
@@ -624,9 +635,13 @@ func (m *Manager) Check(ctx context.Context, in Input, update bool) (Report, err
 	m.mu.Unlock()
 	for _, p := range r.Ports {
 		if what, ok := reserved[p]; ok {
-			r.Errors = append(r.Errors, fmt.Sprintf("포트 %d는 %s가 씁니다 — 다른 포트를 고르세요 (예: \"%d:%d\")", p, what, 8000+p%1000, p))
+			hint := fmt.Sprintf("다른 번호를 고르세요 (예: %d)", 8000+p%1000)
+			if slices.Contains(r.HostTCP, p) {
+				hint = "이 앱은 앱 전용 네트워크에서 쓰세요"
+			}
+			r.Errors = append(r.Errors, fmt.Sprintf("포트 %d번은 NAS(%s)가 이미 씁니다. %s", p, what, hint))
 		} else if app, ok := others[p]; ok {
-			r.Errors = append(r.Errors, fmt.Sprintf("포트 %d는 앱 %s가 이미 씁니다", p, app))
+			r.Errors = append(r.Errors, fmt.Sprintf("포트 %d번은 다른 앱(%s)이 이미 씁니다", p, app))
 		}
 	}
 	if len(r.Errors) == 0 {
@@ -859,7 +874,8 @@ func (m *Manager) Get(name string) (Input, error) {
 		return Input{}, ErrNotFound
 	}
 	env, _ := os.ReadFile(filepath.Join(m.appDir(name), ".env"))
-	return Input{Name: name, Compose: string(data), Env: string(env), Form: formOf(name, string(data))}, nil
+	form, _ := ReadForm(name, string(data))
+	return Input{Name: name, Compose: string(data), Env: string(env), Form: form}, nil
 }
 
 func writeAtomic(p string, data []byte) error {

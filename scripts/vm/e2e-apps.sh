@@ -6,7 +6,8 @@
 #  2. create a small app (traefik/whoami) — pulled from Docker Hub, so the
 #     VM needs internet — reach it from Windows, data-root and appdata on
 #     disk1/system (no cache), compose file on the USB, logs
-#  3. stop by the user survives an array stop/start; start again
+#  3. an app that does not start by itself stays off across an array
+#     stop/start; start it by hand
 #  4. array stop stops the engine; array start brings the app back
 #  5. with an SSD cache: data-root moves to /mnt/cache/system/docker
 #  6. delete: containers gone, appdata kept, engine off again
@@ -77,7 +78,8 @@ echo "  from Windows: $(web 8081)"
 con 'cat /etc/docker/daemon.json | tr -d "\n "; echo; ls /mnt/disk1/system/; stat -c "%U:%G %a %n" /mnt/disk1/system/appdata/whoami; ls /boot/config/apps/whoami; grep -c "exclude /system/" /etc/snapraid.conf' | tail -5
 api /api/v1/apps/whoami/logs | python3 -c "import sys,json; l=json.load(sys.stdin)['log'].strip().splitlines(); print('  log lines:', len(l), '|', (l[-1] if l else '')[:120])"
 
-echo "===== 3. stopped by the user stays stopped across an array stop/start"
+echo "===== 3. without autostart the app stays off across an array stop/start"
+api_call PUT /api/v1/apps/whoami/autostart '{"on":false}' | cut -c1-60
 api_call POST /api/v1/apps/whoami/stop | cut -c1-60
 waitstate whoami stopped
 echo "  web: $(web 8081)"
@@ -86,6 +88,8 @@ engine
 planapply start '{}'
 sleep 10
 apps
+waitstate whoami stopped
+api_call PUT /api/v1/apps/whoami/autostart '{"on":true}' | cut -c1-60
 api_call POST /api/v1/apps/whoami/start | cut -c1-60
 waitstate whoami running
 echo "  web: $(web 8081)"

@@ -121,3 +121,28 @@ export function fromStore(a: StoreApp, used: number[]): FormApp {
 	}
 	return f;
 }
+
+// withHints puts an app read from a compose file into the form. Rows the form
+// already had keep their descriptions; for a store app, so do the empty ones.
+export function withHints(old: FormApp, a: SimpleApp, store: boolean): FormApp {
+	const main = { main: true, known: true };
+	const left = { ports: [...old.ports], folders: [...old.folders], env: [...old.env] };
+	const take = <T>(rows: T[], ...same: ((r: T) => boolean)[]): T | undefined => {
+		const i = same.map((s) => rows.findIndex(s)).find((n) => n >= 0) ?? -1;
+		return i < 0 ? undefined : rows.splice(i, 1)[0];
+	};
+	const f: FormApp = {
+		...a,
+		ports: a.ports.map((p) => ({
+			...(take(left.ports, (r) => r.proto === p.proto && r.container === p.container, (r) => r.proto === p.proto && !!r.host && r.host === p.host) ?? main), ...p
+		})),
+		folders: a.folders.map((v) => ({ ...(take(left.folders, (r) => r.container === v.container) ?? main), ...v })),
+		env: a.env.map((e) => ({ ...(take(left.env, (r) => r.name === e.name) ?? { known: true, main: !auto[e.name] }), ...e }))
+	};
+	if (store) {
+		f.ports.push(...left.ports.filter((r) => r.known).map((r) => ({ ...r, host: '' })));
+		f.folders.push(...left.folders.filter((r) => r.known).map((r) => ({ ...r, host: '' })));
+		f.env.push(...left.env.filter((r) => r.known).map((r) => ({ ...r, value: '' })));
+	}
+	return f;
+}

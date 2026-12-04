@@ -6,8 +6,8 @@
 	import { goto } from '$app/navigation';
 	import { api, type AppReport, type StoreApp } from '#lib/api.ts';
 	import { useApps, useSystem } from '#lib/live.svelte.ts';
-	import { appName, emptyApp, fromForm, imageName, toCompose } from '#lib/compose.ts';
-	import { about, auto, freePort, fromStore, groupOf, plain, title, type FormApp } from '#lib/store.ts';
+	import { appName, emptyApp, fromForm, imageName, notWeb, toCompose } from '#lib/compose.ts';
+	import { about, auto, freePort, fromStore, groupOf, plain, title, withHints, type FormApp } from '#lib/store.ts';
 	import Button from '#lib/ui/Button.svelte';
 	import Switch from '#lib/ui/Switch.svelte';
 	import AppIcon from '#lib/components/docker/AppIcon.svelte';
@@ -44,15 +44,7 @@
 				text = got.compose;
 				env = got.env;
 				const a = got.form && fromForm(edit, got.form);
-				if (a) {
-					const main = { main: true };
-					f = {
-						...a,
-						ports: a.ports.map((p) => ({ ...p, ...main, known: true })),
-						folders: a.folders.map((v) => ({ ...v, ...main, known: true })),
-						env: a.env.map((e) => ({ ...e, known: true, main: !auto[e.name] }))
-					};
-				}
+				if (a) f = withHints(f, a, false);
 				mode = a ? 'form' : 'compose';
 				return;
 			}
@@ -107,7 +99,8 @@
 	let repo = $derived(f.image.replace(/:[^:/]+$/, ''));
 	let tag = $derived(f.image.slice(repo.length + 1) || 'latest');
 	// The first TCP port is the app's web page.
-	let webRow = $derived(f.ports.find((p) => p.proto === 'tcp' && (p.main || advanced)));
+	let first = $derived(f.ports.find((p) => p.proto === 'tcp' && (p.main || advanced)));
+	let webRow = $derived(first && !notWeb.includes(first.container) ? first : undefined);
 	const note: Record<string, string> = {
 		'/config': '앱의 설정이 저장됩니다. 앱을 지워도 남길 수 있습니다.',
 		'/downloads': '받은 파일이 저장됩니다.'
@@ -128,6 +121,8 @@
 		report = null;
 		understood = false;
 	});
+	// The store's optional variables stay out of the file until they have a value.
+	const written = () => toCompose({ ...f, name, env: entry ? f.env.filter((e) => e.value) : f.env });
 	async function submit() {
 		error = '';
 		const need = mode === 'form' ? f.env.find((e) => e.need && !e.value.trim()) : undefined;
@@ -136,7 +131,7 @@
 			return;
 		}
 		busy = true;
-		const compose = mode === 'form' ? toCompose({ ...f, name }) : text;
+		const compose = mode === 'form' ? written() : text;
 		const app = { name: name.trim(), compose, env };
 		try {
 			if (!report) {
@@ -157,9 +152,29 @@
 			busy = false;
 		}
 	}
+	// The two ways to edit the same app. An unchanged file needs no reading.
+	let made = '';
 	function toText() {
-		text = toCompose({ ...f, name });
+		if (f.image.trim()) text = made = written();
+		error = '';
 		mode = 'compose';
+	}
+	async function toForm() {
+		error = '';
+		if (text.trim() && text !== made) {
+			busy = true;
+			try {
+				const a = fromForm(name, await api.readAppForm(edit, text));
+				if (!a) throw new Error('UI 설정으로 보여줄 수 없는 포트, 폴더 또는 변수가 있습니다. compose 로 계속 편집하세요.');
+				f = withHints(f, a, !!entry);
+			} catch (e) {
+				error = e instanceof Error ? e.message : String(e);
+				return;
+			} finally {
+				busy = false;
+			}
+		}
+		mode = 'form';
 	}
 	let shown = $derived(entry ? title(entry.name) : name || '새 앱');
 </script>
@@ -198,6 +213,10 @@
 				{#if mode === 'form'}
 					<label class="adv">고급 보기 <Switch checked={advanced} label="고급 보기" onclick={() => (advanced = !advanced)} /></label>
 				{/if}
+				<div class="seg">
+					<button type="button" class:on={mode === 'form'} aria-pressed={mode === 'form'} disabled={busy} onclick={() => mode === 'compose' && toForm()}>UI 설정</button>
+					<button type="button" class:on={mode === 'compose'} aria-pressed={mode === 'compose'} disabled={busy} onclick={() => mode === 'form' && toText()}>Compose</button>
+				</div>
 			</header>
 
 			<fieldset class="grid" disabled={!can || busy}>
@@ -315,7 +334,6 @@
 					<Button disabled={!can} onclick={() => f.folders.push({ host: '', container: '', readOnly: false, main: true })}><Plus /> 폴더</Button>
 					<Button disabled={!can} onclick={() => f.env.push({ name: '', value: '', main: true })}><Plus /> 변수</Button>
 					<Button disabled={!can} onclick={() => f.devices.push('')}><Plus /> 장치</Button>
-					{#if advanced}<Button disabled={!can} onclick={toText}>compose 로 편집</Button>{/if}
 				</div>
 			{:else}
 				<label class="f">
@@ -440,8 +458,40 @@
 		justify-content: space-between;
 	}
 
+	header h2 {
+		margin-right: auto;
+	}
+
 	footer {
 		justify-content: flex-end;
+	}
+
+	.seg {
+		display: inline-flex;
+		justify-self: start;
+		border: 1px solid var(--border);
+		border-radius: var(--r-control);
+		overflow: hidden;
+	}
+
+	.seg button {
+		background: none;
+		border: 0;
+		border-right: 1px solid var(--border);
+		padding: var(--sp-1) var(--sp-3);
+		color: var(--text-muted);
+		cursor: pointer;
+		font: inherit;
+	}
+
+	.seg button:last-child {
+		border-right: 0;
+	}
+
+	.seg button.on {
+		background: var(--surface-2);
+		color: var(--text);
+		box-shadow: inset 0 -2px 0 var(--accent-start);
 	}
 
 	.adv {

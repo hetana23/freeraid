@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { StoreApp } from './api.ts';
-import { fromStore, freePort, groupOf, iconOf } from './store.ts';
+import { fromStore, freePort, groupOf, iconOf, withHints } from './store.ts';
 
 const app = (config: StoreApp['config'], category = ''): StoreApp => ({
 	name: 'x', description: '', category, project_url: '', project_logo: '', monthly_pulls: 0, tags: null, config
@@ -49,4 +49,17 @@ it('knows groups and icons', () => {
 	expect(groupOf(app(null, 'Whatever'))).toBe('기타');
 	expect(iconOf('jellyfin/jellyfin:latest')).toContain('jellyfin');
 	expect(iconOf('ghcr.io/me/unknown-thing')).toBe('');
+});
+
+it('keeps the descriptions when the compose file was edited', () => {
+	const f = fromStore(
+		app({
+			ports: [{ external: '8080', internal: '8080', desc: 'web', optional: false }],
+			env_vars: [{ name: 'EXTRA', value: '', desc: 'more', optional: true }]
+		}),
+		[]
+	);
+	const back = withHints(f, { ...f, ports: [{ host: '9000', container: '8080', proto: 'tcp' }], env: [{ name: 'NEW', value: '1' }] }, true);
+	expect(back.ports).toEqual([{ host: '9000', container: '8080', proto: 'tcp', desc: 'web', main: true, known: true }]);
+	expect(back.env.map((e) => [e.name, e.value, e.desc])).toEqual([['NEW', '1', undefined], ['EXTRA', '', 'more']]);
 });

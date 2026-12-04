@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -25,9 +26,13 @@ type Form struct {
 	HTTPS      bool     `json:"https" yaml:"-"`     // x-freeraid.https
 }
 
-// formOf reads an app made with the form; nil for anything else, which is
-// edited as a compose file so that nothing in it gets lost.
-func formOf(name, text string) *Form {
+var unknownField = regexp.MustCompile(`field (\S+) not found`)
+
+// ReadForm reads a compose file the form can show. Anything else is refused
+// with the reason and stays a compose file, so that nothing in it gets lost.
+// name is the service an installed app must have; "" takes any.
+func ReadForm(name, text string) (*Form, error) {
+	refuse := func(why string) (*Form, error) { return nil, &RefusedError{Reason: why} }
 	var f struct {
 		Services map[string]Form `yaml:"services"`
 		Ext      struct {
@@ -37,18 +42,35 @@ func formOf(name, text string) *Form {
 	}
 	d := yaml.NewDecoder(strings.NewReader(text))
 	d.KnownFields(true)
-	if d.Decode(&f) != nil || len(f.Services) != 1 {
-		return nil
+	if err := d.Decode(&f); err != nil {
+		if m := unknownField.FindStringSubmatch(err.Error()); m != nil {
+			return refuse("UI 설정에는 " + m[1] + " 항목이 없습니다. 그 항목을 지우거나 compose 로 계속 편집하세요")
+		}
+		return refuse("compose 파일을 UI 설정으로 읽을 수 없습니다: " + firstLine(err.Error()))
 	}
-	s, ok := f.Services[name]
-	if !ok || s.Image == "" || s.Restart != "unless-stopped" || s.Network != "" && s.Network != "host" {
-		return nil
+	if len(f.Services) != 1 {
+		return refuse("UI 설정은 컨테이너가 하나인 앱만 보여줍니다. compose 로 계속 편집하세요")
+	}
+	var s Form
+	for n, only := range f.Services {
+		if name != "" && n != name {
+			return refuse("서비스 이름이 앱 이름(" + name + ")과 달라 UI 설정으로 바꿀 수 없습니다")
+		}
+		s = only
+	}
+	switch {
+	case s.Image == "":
+		return refuse("image 항목이 없습니다")
+	case s.Restart != "unless-stopped":
+		return refuse("UI 설정은 restart: unless-stopped 인 앱만 보여줍니다")
+	case s.Network != "" && s.Network != "host":
+		return refuse("UI 설정에는 network_mode: " + s.Network + " 가 없습니다")
 	}
 	for _, l := range strings.Split(text, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(l), "#") {
-			return nil // a comment would be lost
+			return refuse("UI 설정으로 바꾸면 # 설명 줄이 사라집니다. 그 줄을 지우거나 compose 로 계속 편집하세요")
 		}
 	}
 	s.HostPorts, s.HTTPS = f.Ext.Ports, f.Ext.HTTPS
-	return &s
+	return &s, nil
 }

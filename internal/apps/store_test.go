@@ -15,7 +15,7 @@ import (
 )
 
 func TestFormOf(t *testing.T) {
-	f := formOf("web", "services:\n  web:\n    image: \"nginx\"\n    environment:\n      - \"A=1\"\n    ports:\n      - \"8081:80\"\n    restart: unless-stopped\n")
+	f, _ := ReadForm("web", "services:\n  web:\n    image: \"nginx\"\n    environment:\n      - \"A=1\"\n    ports:\n      - \"8081:80\"\n    restart: unless-stopped\n")
 	if f == nil || f.Image != "nginx" || f.Ports[0] != "8081:80" || f.Env[0] != "A=1" {
 		t.Fatalf("form = %+v", f)
 	}
@@ -26,7 +26,7 @@ func TestFormOf(t *testing.T) {
 		"two services":       "services:\n  web:\n    image: x\n    restart: unless-stopped\n  db:\n    image: y\n",
 		"named volumes":      "services:\n  web:\n    image: x\n    restart: unless-stopped\nvolumes:\n  a:\n",
 	} {
-		if formOf("web", text) != nil {
+		if f, err := ReadForm("web", text); f != nil || err == nil {
 			t.Errorf("%s: would lose something in the form", why)
 		}
 	}

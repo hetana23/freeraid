@@ -83,6 +83,12 @@ describe('app form', () => {
 		expect(toCompose(a)).toContain('ports: ["8123"]');
 	});
 
+	it('keeps both sides of a port the same where the app needs it', () => {
+		const y = toCompose(fromForm('qb', form({ ports: ['8081:8080', '6881:6881/udp'], env: ['WEBUI_PORT=8080'] }))!);
+		expect(y).toContain('- "8081:8081"');
+		expect(y).toContain('WEBUI_PORT=8081');
+	});
+
 	it('leaves files it would damage to the compose editor', () => {
 		for (const f of [{ ports: ['80'] }, { volumes: ['/data'] }, { volumes: ['./a:/a:z'] }, { env: ['A'] }, { env: ['A=${X}-1'] }]) {
 			expect(fromForm('web', form(f))).toBeNull();
