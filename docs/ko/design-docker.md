@@ -45,12 +45,17 @@
 - appdata 를 HDD 에 두면 앱이 계속 읽고 써서 디스크가 잠들지 못한다 → **SSD 캐시 풀을 강하게 권장**. 캐시 풀(ROADMAP 3단계)이 Docker 의 선행 작업
 - 앱에 연결할 수 있는 폴더는 `/mnt/user/<공유>`, `/mnt/cache/appdata/<앱>` 로 제한 (`/`, `/boot`, `/etc` 연결은 경고 후 고급 모드에서만)
 
-## 4. 화면
+## 4. 화면 (2026-12-04 개편)
 
-- **앱 목록:** 상태, CPU·메모리, 포트·웹 화면 링크, 업데이트 표시, 시작/정지/재시작, 로그
-- **앱 추가:** ① 간단 폼(이미지, 포트, 폴더, 환경 변수 → compose 로 저장) ② compose 붙여넣기(문법 검사 + 위험 항목 경고: `privileged`, 호스트 경로, `network_mode: host`)
-- **앱 편집:** 폼으로 만든 앱도 compose 편집기로 열 수 있음 (반대는 서비스 1개일 때만)
-- 계획 → 미리보기 → 실행: 삭제(appdata 도 지울지 선택, 기본 남김), 업데이트, 데이터 위치 변경
+Unraid 의 구성을 따르되, 처음 쓰는 사람은 기본값만으로 설치할 수 있게 한다.
+
+- **내 앱** (`/apps`): 표 한 줄에 앱 하나 (버전, 접속 포트, 폴더, 사용량, 자동 시작, 켜진 시간). 앱을 누르면 메뉴: 열기, 터미널, 로그, 정지/시작, 다시 시작, 편집, 지우기
+- **앱 스토어** (`/apps/store`): LinuxServer 공개 API 의 목록(약 200개, 하루 한 번 받음). 한글 이름·설명·아이콘은 `web/src/lib/store-names.json`. 없는 앱은 Docker Hub 검색, 또는 이미지 주소 붙여넣기. Unraid 의 앱 목록(AppFeed)은 사용 허가가 없어 쓰지 않는다
+- **설치·편집** (`/apps/new`): 칸은 목록 또는 이미지 자체의 정보(레지스트리의 config: 포트, 볼륨)로 미리 채운다. 빈 포트를 고르고, 목록에 적힌 예시 비밀번호는 쓰지 않는다. 경고가 있을 때만 체크박스로 확인. 폼으로 만든 앱은 다시 폼으로 열리고, 폼이 잃어버릴 내용이 있는 compose 파일은 compose 편집기로 열린다 (`internal/apps/form.go`)
+- **Docker 설정** (`/apps/settings`): Docker 끄기, 업데이트 확인·자동 적용, 백업, 저장 공간 정리, GitHub 로그인. 바꾸면 바로 저장
+- **자동 시작:** 앱 폴더의 `manual` 파일이 있으면 어레이와 같이 시작하지 않는다. `stopped` 는 지금 정지 상태라는 표시 (방화벽, freeraidd 만 다시 시작했을 때)
+- **`x-freeraid`:** `ports` (host 네트워크 앱의 포트), `https: true` (앱의 웹 화면이 HTTPS)
+- **터미널:** Engine API exec 를 WebSocket 으로 중계, xterm.js 는 열 때만 받음. GET 이지만 로그인한 사용자만
 
 ## 5. API (초안)
 
@@ -72,19 +77,18 @@
 4. ~~compose 앱 만들기·편집·삭제, 포트 충돌·위험 항목 검사, 이미지 업데이트 확인·적용~~ 완료
 5. ~~간단 폼 → compose 생성~~ 완료 (브라우저에서 compose 를 만들어 편집기에 넣음 — 사용자가 결과를 보고 고칠 수 있게)
 6. ~~appdata 백업 스케줄~~ 완료. SnapRAID 제외는 처음부터 `system/` 이라 따로 추가할 것 없음
-7. 카탈로그: 내장 8개를 만들었다가 2026-12-04 에 뺐다 (커뮤니티 저장소·Unraid 템플릿 가져오기는 §8)
+7. 카탈로그: 내장 8개를 만들었다가 2026-12-04 에 뺐다 (지금은 앱 스토어, §4)
 
 ## 7a. 구현 메모
 
 - **CPU·메모리:** Engine API stats 는 컨테이너마다 1초쯤 걸려, 목록은 마지막 값을 보여 주고 10초보다 오래되면 뒤에서 다시 잰다. CPU 는 서버 전체 대비 %, 메모리는 page cache(`inactive_file`) 를 뺀 값 (docker stats 와 같음)
-- **업데이트 확인:** 매일 03:30 과 "업데이트 확인" 버튼. dockerd 의 `/distribution/<이미지>/json` 으로 레지스트리의 digest 만 받아 로컬 이미지의 RepoDigests 와 비교 (내려받지 않음, 레지스트리 로그인도 dockerd 가 처리). `@sha256:` 고정 이미지와 `${변수}` 이미지는 건너뜀
+- **업데이트 확인:** `apps.update_check` (기본 매일 03:30) 와 "업데이트 확인" 버튼. dockerd 의 `/distribution/<이미지>/json` 으로 레지스트리의 digest 만 받아 로컬 이미지의 RepoDigests 와 비교 (내려받지 않음, 레지스트리 로그인도 dockerd 가 처리). `@sha256:` 고정 이미지와 `${변수}` 이미지는 건너뜀
 - **업데이트 적용:** 이전 이미지 ID 기억 → `pull` → `up -d` → 15초 뒤 모든 컨테이너가 running 인지 확인. 아니면 이전 ID 에 원래 이름(tag)을 다시 붙이고 `up -d` 로 되돌림. 받기 실패면 앱은 그대로
 - **백업:** 기본 매주 월 04:00 (`apps.backup`, cron 또는 off), 앱마다 4개 보관 (`apps.backup_keep`). 작업(Job)으로 실행 — 하단 상태 바에 보이고, 동기화 중이면 건너뜀. 실행 중인 앱은 잠깐 멈추고(DB 를 쓰는 중에 복사하지 않게) `rsync -a --delete` 로 `/mnt/user/backups/appdata/<앱>/<날짜-시각>/` 에 복사한 뒤 다시 시작. 실패한 복사본은 지움. 증분(하드링크) 백업은 mergerfs 에서 디스크를 넘나들면 안 돼 쓰지 않음
-- **카탈로그에서 뺀 것:** (host 네트워크 앱은 `x-freeraid.ports` 로 해결, Home Assistant 추가.) 53/80/443 을 쓰는 앱(AdGuard, 역방향 프록시)은 시스템 포트와 겹친다 — §8
 
 ## 8. 남은 것
 
-- 커뮤니티 카탈로그 저장소, Unraid 템플릿(XML) 가져오기
+- 앱 폴더(appdata) 위치 바꾸기, 앱 로그 크기 바꾸기 (지금은 컨테이너마다 30 MB)
 - 캐시를 나중에 만들었을 때 기존 appdata 를 캐시로 옮기는 마법사
 - 앱별 자동 업데이트 선택, 백업에서 되돌리기 화면
 - Docker 를 systemd-sysext 로 분리 (이미지 크기)
@@ -97,5 +101,5 @@
 
 ## ghcr.io (GitHub) 이미지
 
-- 공개 이미지는 `ghcr.io/주인/이름:태그` 로 그냥 쓴다. 간단 폼은 복사한 `docker pull …` 도 받는다.
-- 비공개 이미지는 설정 › 앱의 "GitHub 로그인". 토큰(classic, `read:packages`)을 GitHub 에 확인한 뒤 부팅 USB 의 `config/docker/config.json` 에 둔다 (Docker 와 같은 형식, `DOCKER_CONFIG`). API 는 토큰을 돌려주지 않고, 설정 백업 파일에도 넣지 않는다.
+- 공개 이미지는 `ghcr.io/주인/이름:태그` 로 그냥 쓴다. 설치 폼은 복사한 `docker pull …` 도 받는다.
+- 비공개 이미지는 Docker 설정의 "GitHub 로그인". 토큰(classic, `read:packages`)을 GitHub 에 확인한 뒤 부팅 USB 의 `config/docker/config.json` 에 둔다 (Docker 와 같은 형식, `DOCKER_CONFIG`). API 는 토큰을 돌려주지 않고, 설정 백업 파일에도 넣지 않는다.

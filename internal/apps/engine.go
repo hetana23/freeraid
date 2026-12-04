@@ -21,6 +21,11 @@ type Container struct {
 		PublicPort  int    `json:"PublicPort"`
 		Type        string `json:"Type"`
 	} `json:"Ports"`
+	Mounts []struct {
+		Type        string `json:"Type"`
+		Source      string `json:"Source"`
+		Destination string `json:"Destination"`
+	} `json:"Mounts"`
 }
 
 // SocketEngine talks to dockerd over its Unix socket with plain HTTP: no
@@ -149,7 +154,15 @@ func (e *SocketEngine) Stats(ctx context.Context, id string) (Usage, error) {
 	if err := e.get(ctx, "/containers/"+id+"/stats?stream=false", &st); err != nil {
 		return Usage{}, err
 	}
-	u := Usage{MemBytes: st.Memory.Usage}
+	var info struct {
+		State struct {
+			StartedAt string `json:"StartedAt"`
+		} `json:"State"`
+	}
+	if err := e.get(ctx, "/containers/"+id+"/json", &info); err != nil {
+		return Usage{}, err
+	}
+	u := Usage{MemBytes: st.Memory.Usage, StartedAt: info.State.StartedAt}
 	// Page cache is not the app's memory (docker stats subtracts it too).
 	if c := st.Memory.Stats["inactive_file"]; c < u.MemBytes {
 		u.MemBytes -= c
@@ -165,4 +178,5 @@ func (e *SocketEngine) Stats(ctx context.Context, id string) (Usage, error) {
 type Usage struct {
 	CPUPercent float64 // share of the whole machine
 	MemBytes   uint64
+	StartedAt  string // RFC 3339
 }

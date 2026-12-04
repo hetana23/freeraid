@@ -18,6 +18,9 @@ type Exposure struct {
 // files alone: cheap, and right before the containers are up.
 func (m *Manager) Exposed() []Exposure {
 	var out []Exposure
+	if !m.Settings().Enabled {
+		return nil
+	}
 	for _, n := range m.Names() {
 		if m.stoppedByUser(n) {
 			continue

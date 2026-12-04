@@ -210,6 +210,24 @@ func (m *Manager) ApplyUpdate(ctx context.Context, name string) error {
 	})
 }
 
+// UpdateAll updates every app a newer image was found for.
+func (m *Manager) UpdateAll(ctx context.Context) {
+	m.mu.Lock()
+	var names []string
+	for n := range m.updates {
+		names = append(names, n)
+	}
+	m.mu.Unlock()
+	for _, n := range names {
+		if m.stoppedByUser(n) {
+			continue // updating starts it
+		}
+		if err := m.ApplyUpdate(ctx, n); err != nil {
+			slog.Warn("automatic update", "app", n, "err", err)
+		}
+	}
+}
+
 // settle is how long an updated app must keep running to count as up.
 var settle = 15 * time.Second
 

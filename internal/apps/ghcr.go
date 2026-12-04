@@ -145,7 +145,7 @@ func registryAuth(dir, ref string) string {
 func explain(out string) string {
 	l := strings.ToLower(out)
 	if strings.Contains(l, ghcr) && (strings.Contains(l, "denied") || strings.Contains(l, "unauthorized")) {
-		return out + "\n비공개 이미지이면 설정 › 앱에서 GitHub 에 로그인하세요. 이미 로그인했으면 토큰이 만료되었을 수 있습니다."
+		return out + "\n비공개 이미지이면 Docker 설정에서 GitHub 에 로그인하세요. 이미 로그인했으면 토큰이 만료되었을 수 있습니다."
 	}
 	return out
 }

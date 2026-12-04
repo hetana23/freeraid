@@ -104,6 +104,16 @@
 		align-items: center;
 	}
 
+	select {
+		height: var(--control-h);
+		padding: 0 var(--sp-2);
+		border: 1px solid var(--border);
+		border-radius: var(--r-control);
+		background: var(--bg);
+		color: var(--text);
+		font: inherit;
+	}
+
 	.caption {
 		font-size: var(--fs-caption);
 	}

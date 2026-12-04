@@ -1,0 +1,578 @@
+<script lang="ts">
+	// Install or edit one app. ?app= an app of the store, ?image= any image,
+	// ?edit= an installed app, ?compose=1 a pasted compose file.
+	import { untrack } from 'svelte';
+	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
+	import { api, type AppReport, type StoreApp } from '#lib/api.ts';
+	import { useApps, useSystem } from '#lib/live.svelte.ts';
+	import { appName, emptyApp, fromForm, imageName, toCompose } from '#lib/compose.ts';
+	import { about, auto, freePort, fromStore, groupOf, plain, title, type FormApp } from '#lib/store.ts';
+	import Button from '#lib/ui/Button.svelte';
+	import Switch from '#lib/ui/Switch.svelte';
+	import AppIcon from '#lib/components/docker/AppIcon.svelte';
+	import FolderField from '#lib/components/docker/FolderField.svelte';
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import Plus from '@lucide/svelte/icons/plus';
+	import X from '@lucide/svelte/icons/x';
+
+	const apps = useApps();
+	const system = useSystem();
+	let can = $derived(!!system.data?.writable && system.data.backend === 'snapraid');
+	const query = page.url.searchParams;
+	const edit = query.get('edit') ?? '';
+
+	let mode = $state<'loading' | 'form' | 'compose'>('loading');
+	let entry = $state.raw<StoreApp | null>(null);
+	let f = $state<FormApp>({ ...emptyApp(), ports: [], folders: [], env: [] });
+	let name = $state(edit);
+	let autostart = $state(true);
+	let advanced = $state(false);
+	let text = $state(''); // the compose file
+	let env = $state('');
+	let error = $state('');
+	let used: number[] = []; // ports of the other apps
+	let hostNetwork = false;
+
+	async function load() {
+		try {
+			const [list, settings] = await Promise.all([api.apps(), api.appSettings()]);
+			const taken = list.map((a) => a.name);
+			used = list.filter((a) => a.name !== edit).flatMap((a) => a.ports ?? []);
+			hostNetwork = settings.hostNetwork;
+			if (edit) {
+				const got = await api.app(edit);
+				autostart = list.find((a) => a.name === edit)?.autostart ?? true;
+				text = got.compose;
+				env = got.env;
+				const a = got.form && fromForm(edit, got.form);
+				if (a) {
+					const main = { main: true };
+					f = {
+						...a,
+						ports: a.ports.map((p) => ({ ...p, ...main, known: true })),
+						folders: a.folders.map((v) => ({ ...v, ...main, known: true })),
+						env: a.env.map((e) => ({ ...e, known: true, main: !auto[e.name] }))
+					};
+				}
+				mode = a ? 'form' : 'compose';
+				return;
+			}
+			const wanted = query.get('app');
+			const image = imageName(query.get('image') ?? '');
+			if (wanted) {
+				entry = (await api.appStore()).find((a) => a.name === wanted) ?? null;
+				if (!entry) throw new Error('이 앱은 앱 스토어에 없습니다.');
+				f = fromStore(entry, used, hostNetwork);
+				name = appName(entry.name, taken);
+			} else if (image) {
+				f.image = image;
+				name = appName(image, taken);
+				await ask();
+			} else {
+				f.network = hostNetwork ? 'host' : '';
+				f.env = rowsForUser();
+			}
+			mode = query.get('compose') ? 'compose' : 'form';
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+			mode = query.get('image') ? 'form' : 'loading';
+		}
+	}
+	$effect(() => untrack(() => void load()));
+	const rowsForUser = () => Object.entries(auto).map(([k, value]) => ({ name: k, value, known: true }));
+
+	// What the image itself says it needs.
+	let asking = $state(false);
+	async function ask() {
+		asking = true;
+		error = '';
+		f.network = hostNetwork ? 'host' : '';
+		f.env = rowsForUser();
+		try {
+			const n = await api.imageNeeds(imageName(f.image));
+			const taken = [...used];
+			f.ports = [];
+			for (const p of n.ports) {
+				const [container, proto] = p.split('/');
+				// TCP and UDP on one port stay on one port.
+				const host = f.ports.find((x) => x.container === container)?.host ?? freePort(container, taken);
+				taken.push(Number(host));
+				f.ports.push({ host, container, proto: proto === 'udp' ? 'udp' : 'tcp', main: true, known: true });
+			}
+			f.folders = n.folders.map((v) => ({ host: './' + v.split('/').filter(Boolean).join('-'), container: v, readOnly: false, main: true, known: true }));
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		} finally {
+			asking = false;
+		}
+	}
+
+	let repo = $derived(f.image.replace(/:[^:/]+$/, ''));
+	let tag = $derived(f.image.slice(repo.length + 1) || 'latest');
+	// The first TCP port is the app's web page.
+	let webRow = $derived(f.ports.find((p) => p.proto === 'tcp' && (p.main || advanced)));
+	const note: Record<string, string> = {
+		'/config': '앱의 설정이 저장됩니다. 앱을 지워도 남길 수 있습니다.',
+		'/downloads': '받은 파일이 저장됩니다.'
+	};
+	// What a folder is for, by its name in the app.
+	const kinds: Record<string, string> = {
+		config: '설정', downloads: '다운로드', movies: '영화', tv: '드라마', tvshows: '드라마', music: '음악', books: '책', comics: '만화', photos: '사진', pictures: '사진'
+	};
+	const kind = (container: string) => kinds[container.split('/').at(-1)!] ?? '';
+	const own = (container: string) => './' + (container.split(':')[0].split('/').filter(Boolean).join('-') || 'data');
+
+	let report = $state<AppReport | null>(null);
+	let understood = $state(false);
+	let busy = $state(false);
+	$effect(() => {
+		// Any change makes the last check worthless.
+		void JSON.stringify([f, name, text, env]);
+		report = null;
+		understood = false;
+	});
+	async function submit() {
+		error = '';
+		const need = mode === 'form' ? f.env.find((e) => e.need && !e.value.trim()) : undefined;
+		if (need) {
+			error = `${need.name} 칸을 채워 주세요.`;
+			return;
+		}
+		busy = true;
+		const compose = mode === 'form' ? toCompose({ ...f, name }) : text;
+		const app = { name: name.trim(), compose, env };
+		try {
+			if (!report) {
+				const r = await api.checkApp(app, !!edit);
+				if (r.errors.length) throw new Error(r.errors.join('\n'));
+				if (r.warnings.length) {
+					report = r;
+					return;
+				}
+			}
+			await (edit ? api.updateApp(app, understood) : api.createApp(app, understood));
+			if (edit || !autostart) await api.setAppAutostart(app.name, autostart);
+			await useApps.refresh();
+			await goto('/apps');
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		} finally {
+			busy = false;
+		}
+	}
+	function toText() {
+		text = toCompose({ ...f, name });
+		mode = 'compose';
+	}
+	let shown = $derived(entry ? title(entry.name) : name || '새 앱');
+</script>
+
+<a class="back" href={edit ? '/apps' : '/apps/store'}><ChevronLeft /> {edit ? '내 앱' : '앱 스토어'}</a>
+
+{#if mode === 'loading'}
+	{#if error}<p class="error" role="alert">{error}</p>{:else}<p class="muted">불러오는 중…</p>{/if}
+{:else}
+	<div class="cols">
+		<aside class="box">
+			<div class="who">
+				<AppIcon image={entry?.name ?? f.image} name={shown} size={72} />
+				<div>
+					<h1>{shown}</h1>
+					{#if entry}<small>{groupOf(entry)}</small>{/if}
+				</div>
+			</div>
+			{#if entry}<p>{about(entry)}</p>{/if}
+			{#if entry || f.image}
+				<dl>
+					{#if entry}<dt>만든 곳</dt><dd>LinuxServer</dd>{/if}
+					<dt>이미지</dt><dd>{repo.replace(/^lscr\.io\//, '')}</dd>
+					{#if entry}
+						<dt>한 달 다운로드</dt><dd>{entry.monthly_pulls >= 1e4 ? `${Math.round(entry.monthly_pulls / 1e4).toLocaleString()}만` : entry.monthly_pulls.toLocaleString()}</dd>
+						{#if /^https?:\/\//.test(entry.project_url)}<dt>홈페이지</dt><dd><a class="link" href={entry.project_url} target="_blank" rel="noreferrer">{new URL(entry.project_url).hostname}</a></dd>{/if}
+					{/if}
+				</dl>
+			{/if}
+			{#if entry}<details><summary>영어 설명 보기</summary><p lang="en">{plain(entry.description)}</p></details>{/if}
+		</aside>
+
+		<form class="box" onsubmit={(e) => { e.preventDefault(); submit(); }}>
+			<header>
+				<h2>{edit ? '앱 설정' : '설치 설정'}</h2>
+				{#if mode === 'form'}
+					<label class="adv">고급 보기 <Switch checked={advanced} label="고급 보기" onclick={() => (advanced = !advanced)} /></label>
+				{/if}
+			</header>
+
+			<fieldset class="grid" disabled={!can || busy}>
+				<div class="f">
+					<label for="name">이름</label>
+					<input id="name" bind:value={name} disabled={!!edit} required maxlength="63" placeholder="my-app" spellcheck="false" autocomplete="off" />
+					<small>내 앱 목록에 보이는 이름입니다. 영문 소문자와 숫자를 씁니다.</small>
+				</div>
+
+				{#if mode === 'form'}
+					{#if entry?.tags && entry.tags.length > 1 && !advanced}
+						<div class="f">
+							<label for="tag">버전</label>
+							<select id="tag" value={tag} onchange={(e) => (f.image = `${repo}:${e.currentTarget.value}`)}>
+								{#each entry.tags as t (t.tag)}<option value={t.tag}>{t.tag === 'latest' ? 'latest (기본 버전)' : t.tag}</option>{/each}
+							</select>
+							<small>보통 그대로 둡니다.</small>
+						</div>
+					{:else if advanced || (!entry && !query.get('image') && !edit)}
+						<div class="f">
+							<label for="image">이미지</label>
+							<div class="two">
+								<input id="image" bind:value={f.image} required placeholder="ghcr.io/주인/이름:latest" spellcheck="false" autocomplete="off" />
+								{#if !entry && !edit}<Button disabled={asking || !f.image.trim()} onclick={ask}>{asking ? '읽는 중…' : '칸 채우기'}</Button>{/if}
+							</div>
+							<small>{entry || edit ? '앱을 받는 주소입니다.' : '칸 채우기를 누르면 포트와 폴더를 이미지에서 읽어 옵니다.'}</small>
+						</div>
+					{/if}
+
+					<div class="f">
+						<label for="net">네트워크</label>
+						<select id="net" bind:value={f.network}>
+							<option value="">앱 전용 네트워크</option>
+							<option value="host">NAS 와 같은 네트워크</option>
+						</select>
+						<small>{f.network ? '집 안의 기기를 찾아야 하는 앱에 씁니다.' : '보통 그대로 둡니다.'}</small>
+					</div>
+
+					{#each f.ports as p, i (p)}
+						{#if advanced || p.main}
+							<div class="f">
+								<label for="port{i}">{p === webRow ? '접속 포트' : `포트 ${p.container}${p.proto === 'udp' ? ' (UDP)' : ''}`}</label>
+								<div class="two">
+									{#if f.network === 'host' && p.known}
+										<output>{p.container}</output>
+									{:else}
+										{#if f.network !== 'host'}<input id="port{i}" bind:value={p.host} inputmode="numeric" placeholder="쓰지 않음" aria-label="NAS 포트" />{/if}
+										{#if !p.known}
+											<input bind:value={p.container} inputmode="numeric" placeholder="앱 안 포트" aria-label="앱 안 포트" />
+											<select class="proto" bind:value={p.proto} aria-label="프로토콜"><option value="tcp">TCP</option><option value="udp">UDP</option></select>
+										{/if}
+									{/if}
+									{#if !p.known || advanced}<button type="button" class="x" aria-label="포트 빼기" onclick={() => f.ports.splice(i, 1)}><X /></button>{/if}
+								</div>
+								<small>{f.network === 'host' && p.known ? '앱이 정한 번호를 그대로 씁니다.' : p === webRow ? '브라우저에서 앱을 열 때 쓰는 번호입니다.' : plain(p.desc ?? '') || '앱이 쓰는 포트입니다.'}</small>
+							</div>
+						{/if}
+					{/each}
+
+					{#each f.folders as v, i (v)}
+						{#if advanced || v.main}
+							<div class="f">
+								<label for="dir{i}">{v.known ? (kind(v.container) ? `${kind(v.container)} 폴더` : `폴더 ${v.container}`) : '폴더'}</label>
+								<div class="two">
+									{#if v.host.startsWith('/') && !v.host.startsWith('/mnt/')}
+										<input id="dir{i}" bind:value={v.host} aria-label="NAS 폴더" spellcheck="false" />
+									{:else}
+										<div class="grow"><FolderField bind:value={v.host} own={own(v.container)} label={kind(v.container) || v.container} disabled={!can || busy} /></div>
+									{/if}
+									{#if !v.known}<input bind:value={v.container} placeholder="앱 안 폴더 (/data)" aria-label="앱 안 폴더" spellcheck="false" />{/if}
+									{#if !v.known || advanced}<button type="button" class="x" aria-label="폴더 빼기" onclick={() => f.folders.splice(i, 1)}><X /></button>{/if}
+								</div>
+								<small>{note[v.container] ?? (kind(v.container) ? `${kind(v.container)} 파일이 있는 폴더를 고르세요.` : plain(v.desc ?? '') || '앱이 파일을 두는 곳입니다.')}</small>
+								{#if advanced}<label class="check"><input type="checkbox" bind:checked={v.readOnly} /> 읽기만 허용</label>{/if}
+							</div>
+						{/if}
+					{/each}
+
+					{#each f.env as e, i (e)}
+						{#if advanced || e.main}
+							<div class="f">
+								<label for="env{i}">{e.known ? e.name : '변수'}</label>
+								<div class="two">
+									{#if !e.known}<input bind:value={e.name} placeholder="이름" aria-label="변수 이름" spellcheck="false" />{/if}
+									<input id="env{i}" bind:value={e.value} placeholder={e.need ? '꼭 채워야 합니다' : '값'} spellcheck="false" autocomplete="off" />
+									{#if !e.known || advanced}<button type="button" class="x" aria-label="변수 빼기" onclick={() => f.env.splice(i, 1)}><X /></button>{/if}
+								</div>
+								<small>{auto[e.name] ? 'freeRaid 가 채웁니다. 그대로 두세요.' : plain(e.desc ?? '') || '앱에 전하는 값입니다.'}</small>
+							</div>
+						{/if}
+					{/each}
+
+					{#each f.devices as _, i (i)}
+						<div class="f">
+							<label for="dev{i}">장치</label>
+							<div class="two">
+								<input id="dev{i}" bind:value={f.devices[i]} placeholder="/dev/dri" spellcheck="false" />
+								<button type="button" class="x" aria-label="장치 빼기" onclick={() => f.devices.splice(i, 1)}><X /></button>
+							</div>
+							<small>그래픽카드(/dev/dri)나 USB 장치를 앱에 연결합니다.</small>
+						</div>
+					{/each}
+				{/if}
+
+				<div class="f">
+					<span class="lab">자동 시작</span>
+					<div class="two"><Switch checked={autostart} label="자동 시작" onclick={() => (autostart = !autostart)} /></div>
+					<small>NAS 를 켜면 이 앱도 같이 켭니다.</small>
+				</div>
+			</fieldset>
+
+			{#if mode === 'form'}
+				<div class="add">
+					<Button disabled={!can} onclick={() => f.ports.push({ host: '', container: '', proto: 'tcp', main: true })}><Plus /> 포트</Button>
+					<Button disabled={!can} onclick={() => f.folders.push({ host: '', container: '', readOnly: false, main: true })}><Plus /> 폴더</Button>
+					<Button disabled={!can} onclick={() => f.env.push({ name: '', value: '', main: true })}><Plus /> 변수</Button>
+					<Button disabled={!can} onclick={() => f.devices.push('')}><Plus /> 장치</Button>
+					{#if advanced}<Button disabled={!can} onclick={toText}>compose 로 편집</Button>{/if}
+				</div>
+			{:else}
+				<label class="f">
+					<span class="lab">compose 파일</span>
+					<textarea rows="16" bind:value={text} disabled={!can || busy} spellcheck="false" placeholder={'services:\n  web:\n    image: traefik/whoami\n    ports:\n      - "8081:80"\n    restart: unless-stopped'}></textarea>
+					<small>./ 로 시작하는 폴더는 이 앱의 폴더에, 공유 폴더는 /mnt/user/이름 에 있습니다.</small>
+				</label>
+				<label class="f">
+					<span class="lab">.env (선택)</span>
+					<textarea rows="3" bind:value={env} disabled={!can || busy} spellcheck="false"></textarea>
+				</label>
+			{/if}
+
+			{#if error}<p class="error" role="alert">{error}</p>{/if}
+			{#if report}
+				<div class="warnbox" role="alert">
+					<strong>{edit ? '저장' : '설치'}하기 전에 확인하세요</strong>
+					<ul>{#each report.warnings as w (w)}<li>{w}</li>{/each}</ul>
+					<label class="check"><input type="checkbox" bind:checked={understood} /> 확인했고, 이대로 진행합니다</label>
+				</div>
+			{/if}
+			<footer>
+				<Button onclick={() => history.back()}>취소</Button>
+				<Button type="submit" variant="primary" disabled={!can || busy || asking || (!!report && !understood)}>{busy ? '확인 중…' : edit ? '저장' : '설치'}</Button>
+			</footer>
+		</form>
+	</div>
+{/if}
+
+<style>
+	.back {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--sp-1);
+		margin-bottom: var(--sp-4);
+		color: var(--text-muted);
+		font-weight: var(--fw-semibold);
+	}
+
+	.back:hover {
+		color: var(--text);
+	}
+
+	.cols {
+		display: grid;
+		grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+		align-items: start;
+		gap: var(--sp-4);
+	}
+
+	.box {
+		display: grid;
+		gap: var(--sp-4);
+		min-width: 0;
+		padding: var(--sp-4);
+		border: 1px solid var(--border);
+		border-radius: var(--r-card);
+		background: var(--surface);
+		word-break: keep-all;
+	}
+
+	.who {
+		display: flex;
+		align-items: center;
+		gap: var(--sp-4);
+	}
+
+	h1 {
+		font-size: var(--fs-page-title);
+		font-weight: var(--fw-semibold);
+		overflow-wrap: anywhere;
+	}
+
+	h2 {
+		font-size: var(--fs-card-title);
+		font-weight: var(--fw-semibold);
+	}
+
+	dl {
+		display: grid;
+		grid-template-columns: 6.5rem minmax(0, 1fr);
+		gap: var(--sp-2);
+		margin: 0;
+		padding-top: var(--sp-4);
+		border-top: 1px solid var(--border);
+	}
+
+	dt,
+	small,
+	summary {
+		color: var(--text-muted);
+	}
+
+	dd {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+
+	summary {
+		cursor: pointer;
+	}
+
+	details p {
+		margin-top: var(--sp-2);
+		color: var(--text-muted);
+		font-size: var(--fs-caption);
+		overflow-wrap: anywhere;
+	}
+
+	header,
+	footer,
+	.adv,
+	.add,
+	.two,
+	.check {
+		display: flex;
+		align-items: center;
+		gap: var(--sp-2);
+	}
+
+	header {
+		justify-content: space-between;
+	}
+
+	footer {
+		justify-content: flex-end;
+	}
+
+	.adv {
+		color: var(--text-muted);
+	}
+
+	.add {
+		flex-wrap: wrap;
+	}
+
+	.grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+		align-items: start;
+		gap: var(--sp-4) var(--sp-6);
+		min-width: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+
+	.f {
+		display: grid;
+		gap: var(--sp-1);
+		min-width: 0;
+	}
+
+	.f > label:first-child,
+	.lab {
+		font-weight: var(--fw-semibold);
+		overflow-wrap: anywhere;
+	}
+
+	.two {
+		min-width: 0;
+		min-height: var(--control-h);
+	}
+
+	.grow {
+		flex: 1;
+		min-width: 0;
+	}
+
+	small {
+		font-size: var(--fs-caption);
+		overflow-wrap: anywhere;
+	}
+
+	input:not([type='checkbox']),
+	select,
+	output,
+	textarea {
+		width: 100%;
+		height: var(--control-h);
+		padding: 0 var(--sp-3);
+		border: 1px solid var(--border);
+		border-radius: var(--r-control);
+		background: var(--bg);
+		color: var(--text);
+		font: inherit;
+		line-height: calc(var(--control-h) - 2px);
+	}
+
+	.two > :is(input, select, output) {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.two > .proto {
+		flex: none;
+		width: 5rem;
+	}
+
+	textarea {
+		height: auto;
+		padding: var(--sp-2) var(--sp-3);
+		font-family: ui-monospace, monospace;
+		font-size: var(--fs-caption);
+		line-height: 1.5;
+		resize: vertical;
+	}
+
+	.x {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: var(--icon-btn);
+		height: var(--icon-btn);
+		padding: 0;
+		border: 0;
+		border-radius: var(--r-control);
+		background: none;
+		color: var(--text-muted);
+		cursor: pointer;
+	}
+
+	.x:hover {
+		background: var(--surface-2);
+		color: var(--text);
+	}
+
+	.warnbox {
+		display: grid;
+		gap: var(--sp-2);
+		padding: var(--sp-3);
+		border: 1px solid var(--warn);
+		border-radius: var(--r-control);
+	}
+
+	ul {
+		margin: 0;
+		padding-left: var(--sp-4);
+	}
+
+	.error {
+		color: var(--danger);
+		white-space: pre-line;
+		overflow-wrap: anywhere;
+	}
+
+	.link {
+		text-decoration: underline;
+	}
+
+	@media (max-width: 900px) {
+		.cols {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+</style>

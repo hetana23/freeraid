@@ -39,6 +39,8 @@ type Report struct {
 	// cannot know them otherwise.
 	HostTCP []int `json:"hostTCP,omitempty"`
 	HostUDP []int `json:"hostUDP,omitempty"`
+	Web     int   `json:"-"` // the first TCP port in the file
+	HTTPS   bool  `json:"-"`
 }
 
 // Host folders an app may use without a warning: the shares, the cache
@@ -62,6 +64,7 @@ type composeFile struct {
 	// Compose ignores x- keys; this one is freeRaid's.
 	Ext struct {
 		Ports []any `yaml:"ports"` // 8123 or "1900/udp"
+		HTTPS bool  `yaml:"https"` // the web page speaks HTTPS
 	} `yaml:"x-freeraid"`
 }
 
@@ -100,6 +103,7 @@ func analyze(text string) Report {
 		r.Services = append(r.Services, name)
 	}
 	sort.Strings(r.Services)
+	r.HTTPS = f.Ext.HTTPS
 	seen := map[int]string{}
 	host := false
 	for _, name := range r.Services {
@@ -115,7 +119,7 @@ func analyze(text string) Report {
 		}
 		if s.NetworkMode == "host" {
 			host = true
-			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: network_mode: host — 서버의 네트워크를 그대로 씁니다", name))
+			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: NAS 의 네트워크를 그대로 씁니다 (network_mode: host)", name))
 		}
 		if s.Pid == "host" {
 			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: pid: host — 서버의 모든 프로세스가 보입니다", name))
@@ -141,6 +145,9 @@ func analyze(text string) Report {
 		}
 		for _, p := range s.Ports {
 			for _, hp := range publishedPorts(p) {
+				if r.Web == 0 && !strings.HasSuffix(fmt.Sprint(p), "/udp") {
+					r.Web = hp
+				}
 				if other, dup := seen[hp]; dup && other != name {
 					r.Errors = append(r.Errors, fmt.Sprintf("포트 %d를 %s와 %s가 같이 씁니다", hp, other, name))
 					continue
@@ -161,6 +168,9 @@ func analyze(text string) Report {
 			r.Warnings = append(r.Warnings, "host 네트워크 앱의 포트를 알 수 없어 방화벽이 막습니다 — 파일 끝에 x-freeraid: { ports: [8123] } 처럼 적으면 LAN 에 열립니다")
 		}
 		r.HostTCP, r.HostUDP = tcp, udp
+		if r.Web == 0 && len(tcp) > 0 {
+			r.Web = tcp[0]
+		}
 		for _, p := range tcp {
 			if !slices.Contains(r.Ports, p) {
 				r.Ports = append(r.Ports, p) // conflicts are checked like published ones

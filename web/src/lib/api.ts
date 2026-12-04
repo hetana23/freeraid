@@ -171,9 +171,15 @@ export interface App {
 	ports?: number[];
 	services?: number;
 	running?: number;
-	op?: 'install' | 'update' | 'start' | 'stop' | 'remove' | 'backup';
+	op?: 'install' | 'update' | 'start' | 'stop' | 'restart' | 'remove' | 'backup';
 	error?: string;
 	lastBackup?: string; // RFC 3339
+	autostart?: boolean;
+	host?: boolean; // uses the NAS's own network
+	webTls?: boolean; // the web page speaks HTTPS
+	startedAt?: string; // RFC 3339
+	links?: { host: number; app: number; type: string }[];
+	folders?: { app: string; nas: string }[]; // nas "": the app's own folder
 }
 
 // Network addressing (docs/ko/design-settings.md §5).
@@ -245,6 +251,68 @@ export interface RestorePreview {
 export interface AppSettings {
 	backup: string; // cron or "off"
 	keep: number;
+	enabled: boolean; // false: every app stays off
+	hostNetwork: boolean; // what the app form starts with
+	updateCheck: string; // cron or "off"
+	autoUpdate: boolean;
+}
+
+// Docker's disk space in bytes.
+export interface DockerSpace {
+	images: number;
+	unused: number; // part of images no app needs
+	appData: number;
+	logs: number;
+	where: string;
+}
+
+// An app of LinuxServer's public list, with the list's own field names.
+export interface StoreApp {
+	name: string;
+	description: string;
+	category: string;
+	project_url: string;
+	project_logo: string;
+	monthly_pulls: number;
+	tags: { tag: string; desc: string }[] | null;
+	config: {
+		networking?: string;
+		privileged?: boolean;
+		hostname?: { hostname: string; optional: boolean };
+		env_vars?: { name: string; value: string; desc: string; optional: boolean }[];
+		volumes?: { path: string; host_path: string; desc: string; optional: boolean }[];
+		ports?: { external: string; internal: string; desc: string; optional: boolean }[];
+		devices?: { path: string; host_path: string; desc: string; optional: boolean }[];
+		caps?: { cap_add: string; optional: boolean }[];
+		security_opt?: { compose_var: string; optional: boolean }[];
+		custom?: { name_compose: string; value: string; optional: boolean }[];
+	} | null;
+}
+
+// A Docker Hub search result.
+export interface FoundImage {
+	image: string;
+	description: string;
+	stars: number;
+	pulls: number;
+	official: boolean;
+}
+
+// A compose file the app form can show (compose.ts).
+export interface AppForm {
+	image: string;
+	env: string[] | null;
+	ports: string[] | null;
+	volumes: string[] | null;
+	devices: string[] | null;
+	capAdd: string[] | null;
+	security: string[] | null;
+	network: string;
+	shmSize: string;
+	hostname: string;
+	privileged: boolean;
+	hostPorts: string[] | null;
+	https: boolean;
 }
 
 // Array behaviour (docs/ko/design-settings.md §7); effective values.
@@ -265,6 +333,7 @@ export interface AppInput {
 	name: string;
 	compose: string;
 	env: string;
+	form?: AppForm; // only when read
 }
 
 export interface AppReport {
@@ -607,6 +676,14 @@ export const api = {
 	checkAppUpdates: () => post<{ checkedAt: string; error?: string }>('/apps/check-updates'),
 	updateAppImages: (name: string) => post(`/apps/${encodeURIComponent(name)}/update`),
 	backupApps: () => post<Job>('/apps/backup'),
+	restartApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/restart`),
+	setAppAutostart: (name: string, on: boolean) => post(`/apps/${encodeURIComponent(name)}/autostart`, { on }, 'PUT'),
+	appStore: () => get<StoreApp[]>('/app-store'),
+	searchImages: (q: string) => get<FoundImage[]>(`/app-store/search?q=${encodeURIComponent(q)}`),
+	imageNeeds: (ref: string) => get<{ ports: string[]; folders: string[] }>(`/app-store/image?ref=${encodeURIComponent(ref)}`),
+	folders: (path: string) => get<string[]>(`/system/folders?path=${encodeURIComponent(path)}`),
+	dockerSpace: () => get<DockerSpace>('/system/docker-space'),
+	pruneImages: () => post('/system/docker-prune'),
 	appSettings: () => get<AppSettings>('/apps/settings'),
 	setAppSettings: (v: AppSettings) => post('/apps/settings', v, 'PUT'),
 	storageSettings: () => get<StorageSettings>('/storage/settings'),

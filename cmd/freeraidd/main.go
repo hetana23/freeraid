@@ -660,7 +660,7 @@ func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manag
 				})()
 			}
 		}},
-		{Name: "app-update-check", Spec: "30 3 * * *", Run: func() {
+		{Name: "app-update-check", Spec: am.Settings().UpdateCheck, Run: func() {
 			if len(am.Names()) == 0 {
 				return
 			}
@@ -668,6 +668,9 @@ func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manag
 			defer cancel()
 			if err := am.CheckUpdates(ctx); err != nil {
 				slog.Warn("app update check", "err", err)
+			}
+			if am.Settings().AutoUpdate {
+				am.UpdateAll(ctx)
 			}
 		}},
 	}

@@ -65,6 +65,9 @@ type Engine interface {
 	RemoteDigest(ctx context.Context, ref string) (string, error)
 	Tag(ctx context.Context, id, repo, tag string) error
 	Stats(ctx context.Context, id string) (Usage, error)
+	ImageUsage(ctx context.Context) (total, unused int64, err error)
+	PruneImages(ctx context.Context) error
+	Exec(ctx context.Context, container string) (Terminal, error)
 }
 
 // App is one app as the API shows it.
@@ -87,6 +90,27 @@ type App struct {
 	CPUPercent      float64 `json:"cpuPercent"`
 	MemBytes        uint64  `json:"memBytes"`
 	UpdateAvailable bool    `json:"updateAvailable"`
+
+	Autostart bool     `json:"autostart"`
+	Host      bool     `json:"host,omitempty"`      // uses the NAS's own network
+	WebTLS    bool     `json:"webTls,omitempty"`    // the web page speaks HTTPS
+	StartedAt string   `json:"startedAt,omitempty"` // RFC 3339
+	Links     []Link   `json:"links"`               // published ports
+	Folders   []Folder `json:"folders"`
+}
+
+// Link is a published port.
+type Link struct {
+	Host int    `json:"host"`
+	App  int    `json:"app"`
+	Type string `json:"type"` // tcp | udp
+}
+
+// Folder is a NAS folder the app sees. NAS is relative to the shares;
+// empty for the app's own folder.
+type Folder struct {
+	App string `json:"app"`
+	NAS string `json:"nas"`
 }
 
 // Manager manages the apps and the engine.
@@ -179,6 +203,35 @@ func (m *Manager) stoppedByUser(name string) bool {
 	return err == nil
 }
 
+// autostart: the app starts with the array.
+func (m *Manager) autostart(name string) bool {
+	_, err := os.Stat(filepath.Join(m.appDir(name), "manual"))
+	return err != nil
+}
+
+// SetAutostart says whether the app starts with the array.
+func (m *Manager) SetAutostart(name string, on bool) error {
+	if err := m.checkWritable(); err != nil {
+		return err
+	}
+	if !m.exists(name) {
+		return ErrNotFound
+	}
+	return m.mark(name, "manual", !on)
+}
+
+// mark creates or removes a marker file of an app.
+func (m *Manager) mark(name, marker string, on bool) error {
+	f := filepath.Join(m.appDir(name), marker)
+	if _, err := os.Stat(f); (err == nil) == on {
+		return nil // spare the USB
+	}
+	if on {
+		return os.WriteFile(f, nil, 0o644)
+	}
+	return os.Remove(f)
+}
+
 // Problem says why apps are not running although some exist ("" if fine).
 func (m *Manager) Problem() string {
 	m.mu.Lock()
@@ -213,6 +266,9 @@ func daemonConfig(dataRoot string) []byte {
 
 // ensureEngine starts dockerd with its data on the array/cache.
 func (m *Manager) ensureEngine(ctx context.Context) (Paths, error) {
+	if !m.Settings().Enabled {
+		return Paths{}, &RefusedError{Reason: "Docker 가 꺼져 있습니다. Docker 설정에서 켜세요"}
+	}
 	p, err := m.Locate()
 	if err != nil {
 		return Paths{}, err
@@ -314,13 +370,15 @@ func (m *Manager) prepareAppData(p Paths, name string) error {
 }
 
 // Start brings the apps up after the array started: the engine only when
-// apps exist, and every app the user has not stopped.
+// apps exist, and every app that starts by itself. When the engine runs
+// already (only this daemon restarted), apps the user stopped stay stopped.
 func (m *Manager) Start(ctx context.Context) error {
 	names := m.Names()
-	if len(names) == 0 {
+	if len(names) == 0 || !m.Settings().Enabled {
 		m.setProblem("")
 		return nil
 	}
+	wasUp := m.engineUp(ctx)
 	p, err := m.ensureEngine(ctx)
 	if err != nil {
 		m.setProblem("앱을 시작하지 않았습니다: " + err.Error())
@@ -328,7 +386,17 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	m.setProblem("")
 	for _, n := range names {
-		if m.stoppedByUser(n) {
+		if wasUp && m.stoppedByUser(n) {
+			continue
+		}
+		if !wasUp && m.Writable {
+			if err := m.mark(n, "stopped", !m.autostart(n)); err != nil {
+				slog.Warn("app marker", "app", n, "err", err)
+			}
+		}
+		if !wasUp && !m.autostart(n) {
+			// After a power failure Docker starts it again by itself.
+			_ = m.compose(ctx, p, n, "stop")
 			continue
 		}
 		if err := m.prepareAppData(p, n); err != nil {
@@ -424,6 +492,7 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 			byProject[p] = append(byProject[p], c)
 		}
 	}
+	p, _ := m.Locate()
 	var all []Container
 	for _, cs := range byProject {
 		all = append(all, cs...)
@@ -437,7 +506,7 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 	defer m.mu.Unlock()
 	out := make([]App, 0, len(names))
 	for _, n := range names {
-		a := App{Name: n, Ports: []int{}, Op: m.ops[n], Error: m.errs[n], UpdateAvailable: m.updates[n]}
+		a := App{Name: n, Ports: []int{}, Links: []Link{}, Folders: []Folder{}, Autostart: m.autostart(n), Op: m.ops[n], Error: m.errs[n], UpdateAvailable: m.updates[n]}
 		if t := backupAt[n]; !t.IsZero() {
 			a.LastBackup = t.Format(time.RFC3339)
 		}
@@ -451,6 +520,9 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 				a.Running++
 				a.CPUPercent += usage[c.ID].CPUPercent
 				a.MemBytes += usage[c.ID].MemBytes
+				if a.StartedAt == "" {
+					a.StartedAt = usage[c.ID].StartedAt
+				}
 			}
 			// After a pull moved the tag, Docker shows the old container's
 			// image as a bare ID; the compose file's name reads better.
@@ -458,18 +530,38 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 				a.Image = c.Image
 			}
 			for _, pt := range c.Ports {
+				l := Link{Host: pt.PublicPort, App: pt.PrivatePort, Type: pt.Type}
+				if l.Host > 0 && !slices.Contains(a.Links, l) { // listed for IPv4 and IPv6
+					a.Links = append(a.Links, l)
+				}
 				if pt.PublicPort > 0 && !slices.Contains(a.Ports, pt.PublicPort) {
 					a.Ports = append(a.Ports, pt.PublicPort)
 				}
 			}
+			for _, mt := range c.Mounts {
+				if mt.Type == "bind" {
+					a.Folders = append(a.Folders, Folder{App: mt.Destination, NAS: nasFolder(p, n, mt.Source)})
+				}
+			}
 		}
-		if len(a.Ports) == 0 && a.Running > 0 { // host network: the declared ports
-			data, _ := os.ReadFile(filepath.Join(m.appDir(n), "compose.yaml"))
-			a.Ports = append(a.Ports, analyze(string(data)).HostTCP...)
+		slices.SortFunc(a.Folders, func(x, y Folder) int { return strings.Compare(x.App, y.App) })
+		data, _ := os.ReadFile(filepath.Join(m.appDir(n), "compose.yaml"))
+		r := analyze(string(data))
+		a.Host = len(r.HostTCP) > 0
+		if len(a.Ports) == 0 { // stopped, or in the host's network
+			a.Ports = append(a.Ports, r.Ports...)
 		}
 		slices.Sort(a.Ports)
 		if len(a.Ports) > 0 {
 			a.WebPort = a.Ports[0]
+		}
+		// The first port in the file is the web page, by convention.
+		if r.Web > 0 && slices.Contains(a.Ports, r.Web) {
+			a.WebPort = r.Web
+		}
+		a.WebTLS = r.HTTPS
+		for _, l := range a.Links {
+			a.WebTLS = a.WebTLS || l.Host == a.WebPort && l.App == 443
 		}
 		switch {
 		case a.Op != "":
@@ -496,6 +588,7 @@ type Input struct {
 	Name    string `json:"name"`
 	Compose string `json:"compose"`
 	Env     string `json:"env"`
+	Form    *Form  `json:"form,omitempty"` // Get only
 }
 
 func (m *Manager) refuse(format string, a ...any) error {
@@ -648,19 +741,18 @@ func (m *Manager) put(ctx context.Context, in Input, acknowledged, update bool) 
 	})
 }
 
-// SetRunning starts or stops an app; the choice survives reboots.
+// SetRunning starts or stops an app now. SetAutostart decides about reboots.
 func (m *Manager) SetRunning(ctx context.Context, name string, running bool) error {
 	if !m.exists(name) {
 		return ErrNotFound
 	}
-	marker := filepath.Join(m.appDir(name), "stopped")
 	op := "stop"
 	if running {
 		op = "start"
 	}
 	return m.background(name, op, func(ctx context.Context) error {
 		if running {
-			_ = os.Remove(marker)
+			_ = m.mark(name, "stopped", false)
 			p, err := m.ensureEngine(ctx)
 			if err != nil {
 				return err
@@ -671,7 +763,7 @@ func (m *Manager) SetRunning(ctx context.Context, name string, running bool) err
 			return m.compose(ctx, p, name, "up", "-d", "--remove-orphans")
 		}
 		if m.Writable {
-			_ = os.WriteFile(marker, nil, 0o644)
+			_ = m.mark(name, "stopped", true)
 		}
 		if !m.engineUp(ctx) {
 			return nil
@@ -681,6 +773,20 @@ func (m *Manager) SetRunning(ctx context.Context, name string, running bool) err
 			return err
 		}
 		return m.compose(ctx, p, name, "stop")
+	})
+}
+
+// Restart restarts a running app.
+func (m *Manager) Restart(_ context.Context, name string) error {
+	if !m.exists(name) {
+		return ErrNotFound
+	}
+	return m.background(name, "restart", func(ctx context.Context) error {
+		p, err := m.ensureEngine(ctx)
+		if err != nil {
+			return err
+		}
+		return m.compose(ctx, p, name, "restart")
 	})
 }
 
@@ -753,7 +859,7 @@ func (m *Manager) Get(name string) (Input, error) {
 		return Input{}, ErrNotFound
 	}
 	env, _ := os.ReadFile(filepath.Join(m.appDir(name), ".env"))
-	return Input{Name: name, Compose: string(data), Env: string(env)}, nil
+	return Input{Name: name, Compose: string(data), Env: string(env), Form: formOf(name, string(data))}, nil
 }
 
 func writeAtomic(p string, data []byte) error {

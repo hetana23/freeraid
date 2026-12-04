@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { envLines, imageName, q, toCompose } from './compose.ts';
+import type { AppForm } from './api.ts';
+import { appName, emptyApp, fromForm, imageName, q, toCompose } from './compose.ts';
 
-describe('simple app form', () => {
+const form = (f: Partial<AppForm>): AppForm => ({
+	image: 'nginx', env: null, ports: null, volumes: null, devices: null, capAdd: null, security: null,
+	network: '', shmSize: '', hostname: '', privileged: false, hostPorts: null, https: false, ...f
+});
+
+describe('app form', () => {
 	it('takes image names from any registry, as copied', () => {
 		for (const s of ['ghcr.io/owner/app:1', ' docker pull ghcr.io/owner/app:1\n', 'https://ghcr.io/owner/app:1']) {
 			expect(imageName(s)).toBe('ghcr.io/owner/app:1');
@@ -9,8 +15,14 @@ describe('simple app form', () => {
 		expect(imageName('nginx')).toBe('nginx');
 	});
 
+	it('makes app names', () => {
+		expect(appName('ghcr.io/Owner/My.App:1')).toBe('my-app');
+		expect(appName('nginx@sha256:abc', ['nginx', 'nginx-2'])).toBe('nginx-3');
+	});
+
 	it('writes a one-service compose file', () => {
 		const y = toCompose({
+			...emptyApp(),
 			name: 'web',
 			image: 'nginx:1.27',
 			ports: [
@@ -22,8 +34,10 @@ describe('simple app form', () => {
 				{ host: './html', container: '/usr/share/nginx/html', readOnly: true },
 				{ host: '/mnt/user/media', container: '/media', readOnly: false }
 			],
-			env: 'A=1\n# note\nB = two words\nbad line\n',
-			nobodyUser: true
+			env: [
+				{ name: 'PUID', value: '${PUID}' },
+				{ name: 'PASS', value: 'a$b"c' }
+			]
 		});
 		expect(y).toBe(
 			[
@@ -32,10 +46,7 @@ describe('simple app form', () => {
 				'    image: "nginx:1.27"',
 				'    environment:',
 				'      - "PUID=${PUID}"',
-				'      - "PGID=${PGID}"',
-				'      - "TZ=${TZ}"',
-				'      - "A=1"',
-				'      - "B=two words"',
+				'      - "PASS=a$$b\\"c"',
 				'    ports:',
 				'      - "8081:80"',
 				'      - "5353:53/udp"',
@@ -46,11 +57,29 @@ describe('simple app form', () => {
 				''
 			].join('\n')
 		);
+		expect(q('a"b\\c')).toBe('"a\\"b\\\\c"');
 	});
 
-	it('keeps user values over the defaults and quotes safely', () => {
-		expect(toCompose({ name: 'x', image: 'i', ports: [], folders: [], env: 'TZ=Asia/Seoul', nobodyUser: true })).toContain('"TZ=Asia/Seoul"');
-		expect(q('a"b\\c')).toBe('"a\\"b\\\\c"');
-		expect(envLines('=x\nK=v=w')).toEqual([['K', 'v=w']]);
+	it('declares the ports of an app in the NAS network', () => {
+		const y = toCompose({ ...emptyApp(), name: 'ha', image: 'ha', network: 'host', https: true, ports: [{ host: '', container: '8123', proto: 'tcp' }] });
+		expect(y).toContain('    network_mode: host\n');
+		expect(y).not.toContain('    ports:');
+		expect(y).toContain('x-freeraid:\n  ports: ["8123"]\n  https: true\n');
+	});
+
+	it('reads its own files back', () => {
+		const a = fromForm('web', form({ ports: ['127.0.0.1:8081:80', '53:53/udp'], volumes: ['./c:/c:ro'], env: ['A=x$$y=z', 'TZ=${TZ}'] }))!;
+		expect(a.ports).toEqual([
+			{ host: '127.0.0.1:8081', container: '80', proto: 'tcp' },
+			{ host: '53', container: '53', proto: 'udp' }
+		]);
+		expect(a.folders).toEqual([{ host: './c', container: '/c', readOnly: true }]);
+		expect(a.env).toEqual([{ name: 'A', value: 'x$y=z' }, { name: 'TZ', value: '${TZ}' }]);
+	});
+
+	it('leaves files it would damage to the compose editor', () => {
+		for (const f of [{ ports: ['80'] }, { volumes: ['/data'] }, { volumes: ['./a:/a:z'] }, { env: ['A'] }, { env: ['A=${X}-1'] }]) {
+			expect(fromForm('web', form(f))).toBeNull();
+		}
 	});
 });

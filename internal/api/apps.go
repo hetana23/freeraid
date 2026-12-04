@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/freeraid/freeraid/internal/apps"
 	"github.com/freeraid/freeraid/internal/inventory"
@@ -41,6 +44,43 @@ func (s *Server) routeApps() {
 			return
 		}
 		appError(w, s.apps.SaveSettings(body), http.StatusNoContent)
+	}))
+	s.mux.HandleFunc("POST /api/v1/apps/{name}/restart", s.withApps(func(w http.ResponseWriter, r *http.Request) {
+		appError(w, s.apps.Restart(r.Context(), r.PathValue("name")), http.StatusAccepted)
+	}))
+	s.mux.HandleFunc("PUT /api/v1/apps/{name}/autostart", s.withApps(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			On bool `json:"on"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		appError(w, s.apps.SetAutostart(r.PathValue("name"), body.On), http.StatusNoContent)
+	}))
+	s.mux.HandleFunc("GET /api/v1/apps/{name}/terminal", s.withApps(s.appTerminal))
+	answer := func(f func(r *http.Request) (any, error)) http.HandlerFunc {
+		return s.withApps(func(w http.ResponseWriter, r *http.Request) {
+			v, err := f(r)
+			if err != nil {
+				appError(w, err, 0)
+				return
+			}
+			writeJSON(w, http.StatusOK, v)
+		})
+	}
+	s.mux.HandleFunc("GET /api/v1/app-store", answer(func(r *http.Request) (any, error) { return apps.Store(r.Context()) }))
+	s.mux.HandleFunc("GET /api/v1/app-store/search", answer(func(r *http.Request) (any, error) {
+		return apps.Search(r.Context(), r.URL.Query().Get("q"))
+	}))
+	s.mux.HandleFunc("GET /api/v1/app-store/image", answer(func(r *http.Request) (any, error) {
+		return s.apps.Needs(r.Context(), r.URL.Query().Get("ref"))
+	}))
+	s.mux.HandleFunc("GET /api/v1/system/folders", answer(func(r *http.Request) (any, error) {
+		return apps.SubFolders(r.URL.Query().Get("path"))
+	}))
+	s.mux.HandleFunc("GET /api/v1/system/docker-space", answer(func(r *http.Request) (any, error) { return s.apps.Space(r.Context()) }))
+	s.mux.HandleFunc("POST /api/v1/system/docker-prune", s.withApps(func(w http.ResponseWriter, r *http.Request) {
+		appError(w, s.apps.Prune(r.Context()), http.StatusNoContent)
 	}))
 	// The login for private images on ghcr.io. The token is write-only.
 	// Not under /apps/, where it would hide an app of that name.
@@ -219,6 +259,56 @@ func (s *Server) setApp(running bool) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "failed to change app state")
 		default:
 			w.WriteHeader(http.StatusNoContent)
+		}
+	}
+}
+
+// appTerminal connects the browser (xterm.js) to a shell in the app's
+// container. Binary messages are keys, text messages "cols,rows".
+func (s *Server) appTerminal(w http.ResponseWriter, r *http.Request) {
+	// A GET that can change things: never for clients that may only read.
+	if !s.trusted(r) && !s.loggedIn(r) {
+		writeError(w, http.StatusForbidden, "login required")
+		return
+	}
+	t, err := s.apps.Terminal(r.Context(), r.PathValue("name"))
+	if err != nil {
+		appError(w, err, 0)
+		return
+	}
+	defer t.Close()
+	ws, err := websocket.Accept(w, r, nil) // refuses other origins
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		defer t.Close()
+		for {
+			typ, data, err := ws.Read(ctx)
+			if err != nil {
+				return
+			}
+			if typ == websocket.MessageText {
+				var cols, rows int
+				if n, _ := fmt.Sscanf(string(data), "%d,%d", &cols, &rows); n == 2 && cols > 0 && rows > 0 {
+					_ = t.Resize(cols, rows)
+				}
+			} else if _, err := t.Write(data); err != nil {
+				return
+			}
+		}
+	}()
+	buf := make([]byte, 16<<10)
+	for {
+		n, err := t.Read(buf)
+		if n > 0 && ws.Write(ctx, websocket.MessageBinary, buf[:n]) != nil {
+			return
+		}
+		if err != nil {
+			_ = ws.Close(websocket.StatusNormalClosure, "")
+			return
 		}
 	}
 }

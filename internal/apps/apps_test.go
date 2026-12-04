@@ -22,6 +22,7 @@ type fakeEngine struct {
 	remote     map[string]string    // ref -> registry digest
 	tags       []string
 	usage      map[string]Usage
+	pruned     bool
 }
 
 func (f *fakeEngine) Ping(context.Context) error {
@@ -50,6 +51,10 @@ func (f *fakeEngine) Tag(_ context.Context, id, repo, tag string) error {
 }
 
 func (f *fakeEngine) Stats(_ context.Context, id string) (Usage, error) { return f.usage[id], nil }
+
+func (f *fakeEngine) ImageUsage(context.Context) (int64, int64, error)    { return 10, 4, nil }
+func (f *fakeEngine) PruneImages(context.Context) error                   { f.pruned = true; return nil }
+func (f *fakeEngine) Exec(_ context.Context, id string) (Terminal, error) { return nil, errors.New(id) }
 
 type env struct {
 	m     *Manager
@@ -234,7 +239,9 @@ func TestStartStopFollowArray(t *testing.T) {
 	}
 	e.m.Create(ctx, Input{Name: "a", Compose: whoami}, false)
 	e.m.Create(ctx, Input{Name: "b", Compose: strings.ReplaceAll(whoami, "8081", "8082")}, false)
-	e.m.SetRunning(ctx, "b", false) // user stopped b
+	if err := e.m.SetAutostart("b", false); err != nil {
+		t.Fatal(err)
+	}
 	e.calls = nil
 	if err := e.m.Stop(ctx); err != nil {
 		t.Fatal(err)
@@ -249,8 +256,8 @@ func TestStartStopFollowArray(t *testing.T) {
 		t.Fatal(err)
 	}
 	all = e.joined()
-	if !strings.Contains(all, "-p a ") || strings.Contains(all, "-p b ") {
-		t.Errorf("start must skip the app the user stopped:\n%s", all)
+	if !strings.Contains(all, "-p a ") || strings.Contains(all, "-p b ") && !strings.Contains(all, " stop") || strings.Count(all, " up -d") != 1 {
+		t.Errorf("start must skip the app that does not start by itself:\n%s", all)
 	}
 }
 

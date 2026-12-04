@@ -1,5 +1,6 @@
-// Simple app form → compose.yaml (docs/ko/design-docker.md §4: every app is a
-// Compose project; the simple form writes a one-service compose file).
+// App form ↔ compose.yaml (docs/ko/design-docker.md §4: every app is a Compose
+// project; the form writes a one-service file and can read it back).
+import type { AppForm } from './api.ts';
 
 export interface PortRow {
 	host: string;
@@ -8,37 +9,41 @@ export interface PortRow {
 }
 
 export interface FolderRow {
-	host: string; // "./config" (the app's appdata) or /mnt/user/<share>/...
+	host: string; // "./config" (the app's own folder) or /mnt/user/<share>/...
 	container: string;
 	readOnly: boolean;
+}
+
+export interface EnvRow {
+	name: string;
+	value: string;
 }
 
 export interface SimpleApp {
 	name: string;
 	image: string;
+	network: '' | 'host';
 	ports: PortRow[];
 	folders: FolderRow[];
-	env: string; // KEY=value per line
-	nobodyUser: boolean; // add PUID/PGID/TZ (linuxserver.io style images)
+	env: EnvRow[];
+	devices: string[];
+	capAdd: string[];
+	security: string[];
+	shmSize: string;
+	hostname: string;
+	privileged: boolean;
+	https: boolean; // the web page speaks HTTPS
 }
+
+export const emptyApp = (): SimpleApp => ({
+	name: '', image: '', network: '', ports: [], folders: [], env: [], devices: [], capAdd: [], security: [],
+	shmSize: '', hostname: '', privileged: false, https: false
+});
 
 // YAML double-quoted scalar: always safe for ports ("8080:80" would
 // otherwise be read as a base-60 number by YAML 1.1 parsers), paths and values.
 export function q(s: string): string {
-	return '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-}
-
-// envLines parses KEY=value lines (blank lines and # comments skipped).
-export function envLines(text: string): [string, string][] {
-	const out: [string, string][] = [];
-	for (const raw of text.split('\n')) {
-		const line = raw.trim();
-		if (!line || line.startsWith('#')) continue;
-		const i = line.indexOf('=');
-		if (i <= 0) continue;
-		out.push([line.slice(0, i).trim(), line.slice(i + 1).trim()]);
-	}
-	return out;
+	return '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n') + '"';
 }
 
 // imageName: the name in what people copy from a project's page, such as
@@ -47,38 +52,86 @@ export function imageName(text: string): string {
 	return text.trim().replace(/^docker\s+pull\s+/, '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
 }
 
-// serviceName: the compose service is named after the app.
+// appName: a valid app name made from an image or a title.
+export function appName(text: string, taken: string[] = []): string {
+	const last = imageName(text).split('@')[0].split('/').at(-1)!.split(':')[0];
+	const base = last.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 50) || 'app';
+	let name = base;
+	for (let i = 2; taken.includes(name); i++) name = `${base}-${i}`;
+	return name;
+}
+
+// Compose reads $ in values. Only a value that is one variable, like
+// ${PUID}, is meant that way; any other $ (a password) is a plain one.
+const variable = /^\$\{\w+\}$/;
+const escapeValue = (v: string) => (variable.test(v) ? v : v.replaceAll('$', '$$$$'));
+function unescapeValue(v: string): string | null {
+	if (variable.test(v)) return v;
+	return v.replaceAll('$$', '').includes('$') ? null : v.replaceAll('$$', '$');
+}
+
+// toCompose: the compose service is named after the app.
 export function toCompose(a: SimpleApp): string {
-	const svc = a.name.trim() || 'app';
-	const lines = ['services:', `  ${svc}:`, `    image: ${q(imageName(a.image))}`];
-	const user = envLines(a.env);
-	const defaults: [string, string][] = a.nobodyUser
-		? [
-				['PUID', '${PUID}'],
-				['PGID', '${PGID}'],
-				['TZ', '${TZ}']
-			]
-		: [];
-	const env = [...defaults.filter(([k]) => !user.some(([key]) => key === k)), ...user];
-	if (env.length) {
-		lines.push('    environment:');
-		for (const [k, v] of env) lines.push(`      - ${q(`${k}=${v}`)}`);
-	}
-	const ports = a.ports.filter((p) => p.host.trim() && p.container.trim());
-	if (ports.length) {
-		lines.push('    ports:');
-		for (const p of ports) {
-			const suffix = p.proto === 'udp' ? '/udp' : '';
-			lines.push(`      - ${q(`${p.host.trim()}:${p.container.trim()}${suffix}`)}`);
-		}
-	}
-	const folders = a.folders.filter((f) => f.host.trim() && f.container.trim());
-	if (folders.length) {
-		lines.push('    volumes:');
-		for (const f of folders) {
-			lines.push(`      - ${q(`${f.host.trim()}:${f.container.trim()}${f.readOnly ? ':ro' : ''}`)}`);
-		}
-	}
+	const lines = ['services:', `  ${a.name.trim() || 'app'}:`, `    image: ${q(imageName(a.image))}`];
+	const list = (key: string, items: string[]) => {
+		if (items.length) lines.push(`    ${key}:`, ...items.map((i) => `      - ${q(i)}`));
+	};
+	const ports = a.ports.filter((p) => p.container.trim() && (a.network === 'host' || p.host.trim()));
+	const withProto = (port: string, p: PortRow) => port + (p.proto === 'udp' ? '/udp' : '');
+	if (a.hostname.trim()) lines.push(`    hostname: ${q(a.hostname.trim())}`);
+	if (a.privileged) lines.push('    privileged: true');
+	if (a.network) lines.push(`    network_mode: ${a.network}`);
+	if (a.shmSize.trim()) lines.push(`    shm_size: ${q(a.shmSize.trim())}`);
+	list('cap_add', a.capAdd);
+	list('security_opt', a.security);
+	list('environment', a.env.filter((e) => e.name.trim()).map((e) => `${e.name.trim()}=${escapeValue(e.value)}`));
+	if (a.network !== 'host') list('ports', ports.map((p) => withProto(`${p.host.trim()}:${p.container.trim()}`, p)));
+	list('volumes', a.folders.filter((f) => f.host.trim() && f.container.trim()).map((f) => `${f.host.trim()}:${f.container.trim()}${f.readOnly ? ':ro' : ''}`));
+	list('devices', a.devices.filter((d) => d.trim()).map((d) => d.trim()));
 	lines.push('    restart: unless-stopped');
+	const declared = a.network === 'host' && ports.length > 0;
+	if (declared || a.https) {
+		lines.push('x-freeraid:');
+		if (declared) lines.push(`  ports: [${ports.map((p) => q(withProto(p.container.trim(), p))).join(', ')}]`);
+		if (a.https) lines.push('  https: true');
+	}
 	return lines.join('\n') + '\n';
+}
+
+// fromForm: an existing app back in the form; null when the form would
+// lose something (then it is edited as a compose file).
+export function fromForm(name: string, f: AppForm): SimpleApp | null {
+	const a: SimpleApp = {
+		...emptyApp(), name, image: f.image, network: f.network === 'host' ? 'host' : '', devices: f.devices ?? [], capAdd: f.capAdd ?? [],
+		security: f.security ?? [], shmSize: f.shmSize, hostname: f.hostname, privileged: f.privileged, https: f.https
+	};
+	const port = (text: string, host: string) => {
+		const [container, proto = 'tcp'] = text.split('/');
+		a.ports.push({ host, container, proto: proto as PortRow['proto'] });
+	};
+	for (const p of f.hostPorts ?? []) port(p, '');
+	for (const p of f.ports ?? []) {
+		const i = p.lastIndexOf(':');
+		if (i < 1) return null;
+		port(p.slice(i + 1), p.slice(0, i));
+	}
+	for (const v of f.volumes ?? []) {
+		const [host, container, mode = 'rw', ...rest] = v.split(':');
+		if (!container || rest.length || (mode !== 'rw' && mode !== 'ro')) return null;
+		a.folders.push({ host, container, readOnly: mode === 'ro' });
+	}
+	for (const e of f.env ?? []) {
+		const i = e.indexOf('=');
+		const value = i < 1 ? null : unescapeValue(e.slice(i + 1));
+		if (value === null) return null;
+		a.env.push({ name: e.slice(0, i), value });
+	}
+	return a;
+}
+
+// folderLabel: how a folder is called in the form.
+export function folderLabel(host: string): string {
+	if (!host) return '';
+	if (host.startsWith('./')) return `앱 폴더 / ${host.slice(2)}`;
+	return host.replace(/^\/mnt\/user\//, '');
 }
