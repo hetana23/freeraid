@@ -62,15 +62,26 @@ type SystemConfig struct {
 	// UPSMinutes is how long the NAS stays on during a power failure (0: 5,
 	// -1: until the battery is low).
 	UPSMinutes int `yaml:"ups_minutes,omitempty"`
-	// PowerSchedule turns the NAS off and on every day.
+	// PowerSchedule turns the NAS off and on at set times.
 	PowerSchedule PowerSchedule `yaml:"power_schedule,omitempty"`
 }
 
-// PowerSchedule holds clock times like 00:30 (both empty: not used).
+// PowerSchedule holds clock times like 00:30 (empty: never set). A paused
+// one keeps its time and days but does nothing.
 type PowerSchedule struct {
-	Off string `yaml:"off,omitempty" json:"off"`
-	On  string `yaml:"on,omitempty" json:"on"`
+	Off       string `yaml:"off,omitempty" json:"off"`
+	OffDays   string `yaml:"off_days,omitempty" json:"offDays"` // "12345": 0 is Sunday; empty: every day
+	OffPaused bool   `yaml:"off_paused,omitempty" json:"offPaused"`
+	On        string `yaml:"on,omitempty" json:"on"`
+	OnDays    string `yaml:"on_days,omitempty" json:"onDays"`
+	OnPaused  bool   `yaml:"on_paused,omitempty" json:"onPaused"`
 }
+
+// TurnsOff tells whether the NAS switches itself off.
+func (p PowerSchedule) TurnsOff() bool { return p.Off != "" && !p.OffPaused }
+
+// TurnsOn tells whether the NAS switches itself on.
+func (p PowerSchedule) TurnsOn() bool { return p.On != "" && !p.OnPaused }
 
 // ServerConfig controls the HTTP daemon.
 type ServerConfig struct {

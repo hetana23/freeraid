@@ -1,4 +1,4 @@
-// Package power turns the NAS off and on at set times every day —
+// Package power turns the NAS off and on at set times —
 // docs/ko/design-settings.md §8. The PC's clock wakes it up (RTC alarm).
 package power
 
@@ -19,10 +19,11 @@ import (
 
 // Status is GET /system/power-schedule.
 type Status struct {
-	Supported bool   `json:"supported"`
-	Off       string `json:"off"` // "00:30", "" when not used
-	On        string `json:"on"`
-	// Missed are scheduled tasks that fall into the time the NAS is off.
+	config.PowerSchedule
+	Supported bool   `json:"supported"` // can switch itself on
+	Now       string `json:"now"`       // the NAS's own time
+	// Missed are scheduled tasks that fall into the time the NAS is off. When
+	// nothing turns it on again, that can be any of them.
 	Missed []string `json:"missed,omitempty"`
 }
 
@@ -57,24 +58,59 @@ func minutes(hhmm string) (int, error) {
 	return t.Hour()*60 + t.Minute(), err
 }
 
-// within tells whether a clock time lies in the off period.
-func within(s config.PowerSchedule) func(time.Time) bool {
-	off, err1 := minutes(s.Off)
-	on, err2 := minutes(s.On)
-	return func(t time.Time) bool {
-		if err1 != nil || err2 != nil {
-			return false
+// on tells whether days ("" is every day) has the weekday of t.
+func on(t time.Time, days string) bool {
+	return days == "" || strings.Contains(days, strconv.Itoa(int(t.Weekday())))
+}
+
+// find returns the nearest time from t on (step 1: after t, -1: at or before
+// t) with this clock time and weekday, or a zero time.
+func find(t time.Time, hhmm, days string, step int) time.Time {
+	min, err := minutes(hhmm)
+	if err != nil {
+		return time.Time{}
+	}
+	for i := 0; i <= 7; i++ {
+		c := time.Date(t.Year(), t.Month(), t.Day()+i*step, min/60, min%60, 0, 0, t.Location())
+		if on(c, days) && c.After(t) == (step > 0) {
+			return c
 		}
-		m := t.Hour()*60 + t.Minute()
-		return (m-off+1440)%1440 < (on-off+1440)%1440
+	}
+	return time.Time{}
+}
+
+func next(t time.Time, hhmm, days string) time.Time { return find(t, hhmm, days, 1) }
+
+// within tells whether a time lies in an off period that ends by itself.
+func within(s config.PowerSchedule) func(time.Time) bool {
+	return func(t time.Time) bool {
+		return s.TurnsOff() && s.TurnsOn() && find(t, s.Off, s.OffDays, -1).After(find(t, s.On, s.OnDays, -1))
 	}
 }
 
 func (m *Manager) missed(s config.PowerSchedule) []string {
-	if s.Off == "" || m.Missed == nil {
+	switch {
+	case !s.TurnsOff() || m.Missed == nil:
 		return nil
+	case !s.TurnsOn():
+		return m.Missed(func(time.Time) bool { return true })
 	}
 	return m.Missed(within(s))
+}
+
+// tooClose tells whether the NAS would go off and on within half an hour.
+func tooClose(s config.PowerSchedule) bool {
+	day := time.Date(2026, 1, 4, 0, 0, 0, 0, time.UTC) // a Sunday
+	near := func(a, aDays, b, bDays string) bool {
+		for i := range 7 {
+			t := next(day.AddDate(0, 0, i).Add(-time.Minute), a, aDays)
+			if next(t.Add(-time.Minute), b, bDays).Sub(t) < 30*time.Minute {
+				return true
+			}
+		}
+		return false
+	}
+	return near(s.Off, s.OffDays, s.On, s.OnDays) || near(s.On, s.OnDays, s.Off, s.OffDays)
 }
 
 func (m *Manager) supported() bool {
@@ -87,20 +123,24 @@ func (m *Manager) Status() Status {
 	m.mu.Lock()
 	s := m.set
 	m.mu.Unlock()
-	return Status{Supported: m.supported(), Off: s.Off, On: s.On, Missed: m.missed(s)}
+	return Status{PowerSchedule: s, Supported: m.supported(), Now: time.Now().In(time.Local).Format("2006-01-02T15:04:05"), Missed: m.missed(s)}
 }
 
-// Save changes the schedule (both empty: off).
+// Save changes the schedule.
 func (m *Manager) Save(s config.PowerSchedule) error {
-	if s != (config.PowerSchedule{}) {
-		off, err1 := minutes(s.Off)
-		on, err2 := minutes(s.On)
-		switch {
-		case !m.supported():
-			return &RefusedError{"이 PC 는 정해진 시각에 켜는 기능이 없습니다"}
-		case err1 != nil || err2 != nil:
+	for _, v := range []string{s.Off, s.On} {
+		if _, err := time.Parse("15:04", v); err != nil && v != "" {
 			return &RefusedError{"시각은 00:30 같은 형식이어야 합니다"}
-		case (on-off+1440)%1440 < 30 || (off-on+1440)%1440 < 30:
+		}
+	}
+	if strings.Trim(s.OffDays+s.OnDays, "0123456") != "" {
+		return &RefusedError{"요일은 0(일요일)부터 6(토요일)까지의 숫자여야 합니다"}
+	}
+	if s.TurnsOn() && !m.supported() {
+		return &RefusedError{"이 PC 는 정해진 시각에 켜는 기능이 없습니다"}
+	}
+	if s.TurnsOff() && s.TurnsOn() {
+		if tooClose(s) {
 			return &RefusedError{"끄는 시각과 켜는 시각은 30분 이상 떨어져야 합니다"}
 		}
 		if l := m.missed(s); len(l) > 0 {
@@ -122,7 +162,7 @@ func (m *Manager) Save(s config.PowerSchedule) error {
 	was := m.set
 	m.set, m.due = s, time.Time{}
 	m.mu.Unlock()
-	if s.Off == "" && was.Off != "" {
+	if !s.TurnsOn() && was.TurnsOn() {
 		m.clear() // one may still be waiting
 	}
 	return nil
@@ -145,56 +185,54 @@ func (m *Manager) Watch(ctx context.Context) {
 func (m *Manager) tick(now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.set.Off == "" {
+	if !m.set.TurnsOff() {
 		return
 	}
 	// Someone who turns the NAS on at that very minute wants it on.
-	if now.Format("15:04") == m.set.Off && m.due.IsZero() && now.Sub(m.started) > 3*time.Minute {
+	if now.Format("15:04") == m.set.Off && on(now, m.set.OffDays) && m.due.IsZero() && now.Sub(m.started) > 3*time.Minute {
 		m.due = now
 	}
 	if m.due.IsZero() {
 		return
 	}
-	on := next(now, m.set.On)
-	if !within(m.set)(now) || on.Sub(now) < 15*time.Minute {
-		m.due = time.Time{} // a long job took most of the night: stay on
+	// A long job took most of the night: stay on.
+	wake := next(now, m.set.On, m.set.OnDays)
+	late := now.Sub(m.due) > 6*time.Hour
+	if m.set.TurnsOn() {
+		late = !within(m.set)(now) || wake.Sub(now) < 15*time.Minute
+	}
+	if late {
+		m.due = time.Time{}
 		return
 	}
 	if m.Busy != nil && m.Busy() {
 		return
 	}
 	m.due = time.Time{}
-	if err := m.alarm(on.Sub(now)); err != nil {
-		slog.Error("scheduled power off", "err", err)
-		m.Notify("예약 종료를 하지 않았습니다", "다시 켜지는 알람을 맞추지 못해 NAS 를 켜 둡니다: "+err.Error())
-		return
+	if m.set.TurnsOn() {
+		if err := m.alarm(wake.Sub(now)); err != nil {
+			slog.Error("scheduled power off", "err", err)
+			m.Notify("예약 종료를 하지 않았습니다", "다시 켜지는 알람을 맞추지 못해 NAS 를 켜 둡니다: "+err.Error())
+			return
+		}
 	}
-	slog.Info("scheduled power off", "on", on.Format(time.RFC3339))
+	slog.Info("scheduled power off", "wakes", m.set.TurnsOn(), "on", wake.Format(time.RFC3339))
 	go m.Shutdown()
-}
-
-func next(now time.Time, hhmm string) time.Time {
-	min, _ := minutes(hhmm)
-	t := time.Date(now.Year(), now.Month(), now.Day(), min/60, min%60, 0, 0, now.Location())
-	if !t.After(now) {
-		t = time.Date(now.Year(), now.Month(), now.Day()+1, min/60, min%60, 0, 0, now.Location())
-	}
-	return t
 }
 
 // BeforeShutdown is for a shutdown outside the schedule: with wake the NAS
 // still comes on at the set time, without (power failure) it stays off. An
-// alarm set in the BIOS is left alone when there is no schedule.
+// alarm set in the BIOS is left alone when nothing is to turn it on.
 func (m *Manager) BeforeShutdown(wake bool, now time.Time) {
 	m.mu.Lock()
 	s := m.set
 	m.mu.Unlock()
 	switch {
-	case s.Off == "":
+	case !s.TurnsOn():
 	case !wake:
 		m.clear()
 	default:
-		if err := m.alarm(next(now, s.On).Sub(now)); err != nil {
+		if err := m.alarm(next(now, s.On, s.OnDays).Sub(now)); err != nil {
 			slog.Error("wake-up alarm", "err", err)
 		}
 	}

@@ -5,6 +5,7 @@
 	import { useJobs } from '#lib/live.svelte.ts';
 	import Card from '#lib/ui/Card.svelte';
 	import Button from '#lib/ui/Button.svelte';
+	import PowerDialog from '#lib/components/PowerDialog.svelte';
 	import StatusBadge from '#lib/ui/StatusBadge.svelte';
 
 	const jobs = useJobs();
@@ -47,16 +48,16 @@
 			busy = false;
 		}
 	}
-	async function reboot() {
-		if (!confirm('지금 다시 시작할까요? 공유 폴더·앱이 잠시 끊깁니다 (보통 1~3분).')) return;
-		await act(() => api.reboot(), '다시 시작하는 중입니다. 잠시 뒤 이 페이지를 새로 고치세요.');
-	}
+	let rebooting = $state(false);
+	const reboot = () => (rebooting = true);
 	async function rollback() {
 		if (!confirm(`이전 버전 ${st?.other?.version} 으로 되돌릴까요? 다시 시작해야 적용됩니다.`)) return;
 		await act(() => api.rollbackUpdate(), '다시 시작하면 이전 버전으로 부팅합니다.');
 	}
 	const stateLabel = { good: '확정', trying: '시험 부팅', bad: '실패', none: '부팅 항목 없음' } as const;
 </script>
+
+{#if rebooting}<PowerDialog what="reboot" onclose={() => (rebooting = false)} />{/if}
 
 {#if !unavailable && st}
 	<Card title="OS 업데이트">

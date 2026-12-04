@@ -36,6 +36,7 @@ const fakes = {
 			{ name: 'jellyfin', reason: '앱 포트 (컨테이너로 전달)', tcp: [8096], udp: null, open: true, forwarded: true }
 		]
 	},
+	'/api/v1/system/github-login': { user: '' },
 	'/api/v1/apps/settings': { backup: '0 4 * * 1', keep: 4 },
 	'/api/v1/system/network': {
 		links: [{ name: 'enp3s0', mac: '00:15:5d:01:02:03', up: true, speedMbps: 1000, addrs: ['192.168.0.23/24'], gateway: '192.168.0.1', config: { mac: '00:15:5d:01:02:03', mode: 'dhcp', address: '', gateway: '', dns: null, mtu: 0 } }],
@@ -59,7 +60,7 @@ const shots = [
 	['08-apps', 'apps'],
 	['09-notify', 'notify'],
 	['10-power', 'power'],
-	['11-power-confirm', 'power', `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('종료…'))?.click()`],
+	['11-power-confirm', 'power', `document.querySelector('[aria-controls=power-menu]').click(); setTimeout(() => [...document.querySelectorAll('.menu button')].find(b=>b.textContent.trim()==='종료')?.click(), 200)`],
 	['12-update', 'update'],
 	['13-backup', 'backup'],
 	['14-mobile-storage', 'storage', null, 390],

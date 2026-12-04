@@ -41,10 +41,16 @@ export function envLines(text: string): [string, string][] {
 	return out;
 }
 
+// imageName: the name in what people copy from a project's page, such as
+// "docker pull ghcr.io/owner/app:latest" or "https://ghcr.io/owner/app".
+export function imageName(text: string): string {
+	return text.trim().replace(/^docker\s+pull\s+/, '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+}
+
 // serviceName: the compose service is named after the app.
 export function toCompose(a: SimpleApp): string {
 	const svc = a.name.trim() || 'app';
-	const lines = ['services:', `  ${svc}:`, `    image: ${q(a.image.trim())}`];
+	const lines = ['services:', `  ${svc}:`, `    image: ${q(imageName(a.image))}`];
 	const user = envLines(a.env);
 	const defaults: [string, string][] = a.nobodyUser
 		? [

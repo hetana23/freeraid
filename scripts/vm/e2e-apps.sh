@@ -98,12 +98,11 @@ waitstate whoami running
 apps
 echo "  web: $(web 8081)"
 
-echo "===== 4b. CPU/memory, catalog, update check and apply, backup"
+echo "===== 4b. CPU/memory, update check and apply, backup"
 api /api/v1/apps >/dev/null; sleep 4
 api /api/v1/apps | python3 -c "
 import sys,json
 for a in json.load(sys.stdin): print('  usage:', a['name'], round(a['cpuPercent'],2), '%', a['memBytes'], 'bytes')"
-api /api/v1/apps/catalog | python3 -c "import sys,json; print('  catalog:', [t['id'] for t in json.load(sys.stdin)])"
 api_call POST /api/v1/apps/check-updates | cut -c1-200
 apps
 api_call POST /api/v1/apps/whoami/update | cut -c1-60

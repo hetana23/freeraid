@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { envLines, q, toCompose } from './compose.ts';
+import { envLines, imageName, q, toCompose } from './compose.ts';
 
 describe('simple app form', () => {
+	it('takes image names from any registry, as copied', () => {
+		for (const s of ['ghcr.io/owner/app:1', ' docker pull ghcr.io/owner/app:1\n', 'https://ghcr.io/owner/app:1']) {
+			expect(imageName(s)).toBe('ghcr.io/owner/app:1');
+		}
+		expect(imageName('nginx')).toBe('nginx');
+	});
+
 	it('writes a one-service compose file', () => {
 		const y = toCompose({
 			name: 'web',

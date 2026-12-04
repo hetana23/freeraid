@@ -44,9 +44,10 @@ const fakes = {
 	},
 	'/api/v1/system/domain': { provider: '', domain: '', busy: false },
 	'/api/v1/system/ups': { present: true, name: 'American Power Conversion Back-UPS ES 700G FW:871.O4 .I', onBattery: true, charge: 87, runtimeSec: 1800, load: 21, minutes: 5 },
-	'/api/v1/system/power-schedule': { supported: true, off: '00:30', on: '07:00', missed: ['패리티 동기화 02:15', '패리티 검사 05:00', '앱 백업 04:00'] },
+	'/api/v1/system/power-schedule': { supported: true, now: '2026-12-04T18:00:00', off: '23:30', offDays: '', offPaused: false, on: '07:00', onDays: '', onPaused: false, missed: ['패리티 동기화 02:15', '패리티 검사 05:00', '앱 백업 04:00'] },
 	'/api/v1/system/wake': { enabled: true, macs: ['00:15:5d:01:02:03', '00:15:5d:01:02:04'] },
 	'/api/v1/system/logs': { log: ('2026-12-03T14:26:15+09:00 freeraidd[830]: ' + 'a very long line '.repeat(20) + '\n').repeat(50) },
+	'/api/v1/system/github-login': { user: '' },
 	'/api/v1/apps/settings': { backup: '0 4 * * 1', keep: 4 }
 };
 
@@ -58,7 +59,7 @@ const pages = [
 	['/system#security', `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('내 인증서 올리기'))?.click()`],
 	['/system#security', `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('도메인 연결…'))?.click()`],
 	['/system#network', `[...document.querySelectorAll('.seg button')].find(b=>b.textContent==='고정 IP')?.click()`],
-	['/system#power', `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('종료…'))?.click()`],
+	['/system#power', `document.querySelector('[aria-controls=power-menu]').click(); setTimeout(() => [...document.querySelectorAll('.menu button')].find(b=>b.textContent.trim()==='종료')?.click(), 200)`],
 	['/apps', `[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent.includes('간단 폼'))?.click()`],
 	['/shares', null]
 ];

@@ -190,10 +190,13 @@ func run() error {
 			shareCfg.Shares, shareCfg.ShareUsers = nil, nil
 		}
 		sharesMgr = shares.New(shareCfg, *cfgPath, layout.Writable, b.PoolMount())
+		engine := apps.NewSocketEngine("/run/docker.sock")
 		appsMgr = apps.New(filepath.Join(filepath.Dir(*cfgPath), "apps"), layout.Writable, func() (apps.Paths, error) {
 			dr, ad, err := b.AppPaths()
 			return apps.Paths{DataRoot: dr, AppData: ad}, err
-		}, apps.NewSocketEngine("/run/docker.sock"))
+		}, engine)
+		engine.ConfigDir = appsMgr.DockerConfigDir()
+		_ = os.Setenv("DOCKER_CONFIG", engine.ConfigDir) // for docker-compose
 		appsMgr.Chown = shares.ChownNobodyUsers
 		// VM disks next to the apps' data: the SSD cache, or disk1/system.
 		vmsMgr = vms.New(filepath.Join(filepath.Dir(*cfgPath), "vms"), layout.Writable, func() (vms.Paths, error) {

@@ -1,6 +1,6 @@
 # Docker 앱 (Docker + Compose)
 
-- 상태: **구현됨** (2026-12-02, VM 시험) — 엔진, compose 앱 만들기/편집/시작/정지/삭제/로그, 간단 폼, 내장 카탈로그, CPU·메모리, 이미지 업데이트 확인·적용(실패 시 되돌리기), appdata 백업. 남은 것은 §8
+- 상태: **구현됨** (2026-12-02, VM 시험) — 엔진, compose 앱 만들기/편집/시작/정지/삭제/로그, 간단 폼, CPU·메모리, 이미지 업데이트 확인·적용(실패 시 되돌리기), appdata 백업. 남은 것은 §8
 - 관련: [design-cache-pool.md](design-cache-pool.md) (저장 위치, SSD 수명, 백업), [design-snapraid-backend.md](design-snapraid-backend.md) (패리티와 자주 바뀌는 파일), [design-shares.md](design-shares.md) (nobody:users 소유권), [design-os-image.md](design-os-image.md) (RAM OS, 가볍고 빠르게)
 
 ## 1. 목표
@@ -48,7 +48,7 @@
 ## 4. 화면
 
 - **앱 목록:** 상태, CPU·메모리, 포트·웹 화면 링크, 업데이트 표시, 시작/정지/재시작, 로그
-- **앱 추가:** ① 카탈로그 ② 간단 폼(이미지, 포트, 폴더, 환경 변수 → compose 로 저장) ③ compose 붙여넣기(문법 검사 + 위험 항목 경고: `privileged`, 호스트 경로, `network_mode: host`)
+- **앱 추가:** ① 간단 폼(이미지, 포트, 폴더, 환경 변수 → compose 로 저장) ② compose 붙여넣기(문법 검사 + 위험 항목 경고: `privileged`, 호스트 경로, `network_mode: host`)
 - **앱 편집:** 폼으로 만든 앱도 compose 편집기로 열 수 있음 (반대는 서비스 1개일 때만)
 - 계획 → 미리보기 → 실행: 삭제(appdata 도 지울지 선택, 기본 남김), 업데이트, 데이터 위치 변경
 
@@ -72,7 +72,7 @@
 4. ~~compose 앱 만들기·편집·삭제, 포트 충돌·위험 항목 검사, 이미지 업데이트 확인·적용~~ 완료
 5. ~~간단 폼 → compose 생성~~ 완료 (브라우저에서 compose 를 만들어 편집기에 넣음 — 사용자가 결과를 보고 고칠 수 있게)
 6. ~~appdata 백업 스케줄~~ 완료. SnapRAID 제외는 처음부터 `system/` 이라 따로 추가할 것 없음
-7. ~~카탈로그~~ 내장 7개 완료 (커뮤니티 저장소·Unraid 템플릿 가져오기는 §8)
+7. 카탈로그: 내장 8개를 만들었다가 2026-12-04 에 뺐다 (커뮤니티 저장소·Unraid 템플릿 가져오기는 §8)
 
 ## 7a. 구현 메모
 
@@ -94,3 +94,8 @@
 - Debian 13 의 compose v2 패키지 이름·버전, `docker compose` 플러그인 경로
 - RAM OS 에서 `/var/lib/docker` 대신 data-root 를 디스크로 돌렸을 때 부팅 순서 (어레이 마운트 전 dockerd 기동 금지)
 - ~~이미지 크기 증가분~~ 측정: rootfs.squashfs 265 MB → 340 MB (+75 MB, RAM 에도 그만큼). 처음엔 +91 MB, `ctr`·v1 shim 제거로 줄임. 더 줄이려면 Docker 를 systemd-sysext 로 분리해 앱이 있을 때만 RAM 에 올리는 방법이 있다 (나중에 검토)
+
+## ghcr.io (GitHub) 이미지
+
+- 공개 이미지는 `ghcr.io/주인/이름:태그` 로 그냥 쓴다. 간단 폼은 복사한 `docker pull …` 도 받는다.
+- 비공개 이미지는 설정 › 앱의 "GitHub 로그인". 토큰(classic, `read:packages`)을 GitHub 에 확인한 뒤 부팅 USB 의 `config/docker/config.json` 에 둔다 (Docker 와 같은 형식, `DOCKER_CONFIG`). API 는 토큰을 돌려주지 않고, 설정 백업 파일에도 넣지 않는다.

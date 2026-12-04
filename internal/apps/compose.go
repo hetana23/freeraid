@@ -26,7 +26,7 @@ func ValidName(n string) error {
 }
 
 // reservedNames are API paths under /apps/.
-var reservedNames = []string{"catalog", "settings", "check", "check-updates", "backup"}
+var reservedNames = []string{"settings", "check", "check-updates", "backup"}
 
 // Report is the result of checking a compose file.
 type Report struct {

@@ -32,6 +32,17 @@ echo "== off at $OFF, on at $ON (now $NOW)"; record; p PUT "{\"off\":\"$OFF\",\"
 NOW=$(clock); OFF=$(date -d "$NOW 120 minutes" +%H:%M); ON=$(date -d "$NOW 180 minutes" +%H:%M)
 echo "== switched off by hand, on at $ON"; record; p PUT "{\"off\":\"$OFF\",\"on\":\"$ON\"}"
 at "$IP" POST /api/v1/system/shutdown '{}' | cut -c1-80; off_and_on
+NOW=$(clock); OFF=$(date -d "$NOW 5 minutes" +%H:%M)
+echo "== off only at $OFF, the time for on is kept but paused: no alarm"; record; p PUT "{\"off\":\"$OFF\",\"on\":\"07:00\",\"onDays\":\"12345\",\"onPaused\":true}"; off_and_on
+echo "== kept after the restart"; p GET | grep -q '"on":"07:00","onDays":"12345","onPaused":true' && echo "   ok" || { echo "   FAIL"; p GET; }
+DAY=$(con 'date +day=%w' | grep -oE '^day=[0-9]' | cut -c5); NOW=$(clock); OFF=$(date -d "$NOW 4 minutes" +%H:%M)
+echo "== another weekday only: stays on past $OFF"; p PUT "{\"off\":\"$OFF\",\"offDays\":\"$(((DAY + 3) % 7))\"}"
+sleep 360; [ "$(vps "(Get-VM $FR_VM).State" | tr -d '\r')" = Running ] && echo "   ok" || echo "   FAIL: went off"
+echo "== restart from the web UI: the server's start time changes"
+started() { at "$IP" GET /api/v1/health | grep -o '"started":[0-9]*'; }
+A=$(started); at "$IP" POST /api/v1/system/reboot '{}' | cut -c1-80
+for i in $(seq 1 60); do sleep 5; IP=$(vmip | tr -d '\r'); B=$(started); [ -n "$B" ] && [ "$A" != "$B" ] && break; done
+[ -n "$B" ] && [ "$A" != "$B" ] && echo "   ok" || echo "   FAIL: $A $B"
 push_file "$T/array.yaml" /boot/config/freeraid.yaml
 con 'systemctl restart freeraidd; echo ok' >/dev/null
 echo done

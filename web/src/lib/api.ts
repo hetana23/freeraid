@@ -261,17 +261,6 @@ export interface StorageSettings {
 	spindownMinutes: number;
 }
 
-export interface AppTemplate {
-	id: string;
-	name: string;
-	category: string;
-	description: string;
-	port: number;
-	path?: string;
-	scheme?: string;
-	compose: string;
-}
-
 export interface AppInput {
 	name: string;
 	compose: string;
@@ -473,10 +462,15 @@ export interface UPSStatus {
 }
 
 export interface PowerSchedule {
-	supported: boolean;
-	off: string; // 00:30, '' when not used
-	on: string;
+	supported: boolean; // can switch itself on
+	now: string; // the NAS's own time, without a zone
 	missed?: string[];
+	off: string; // 00:30, '' when never set
+	offDays: string; // '12345': 0 is Sunday, '' is every day
+	offPaused: boolean; // keeps its time, does nothing
+	on: string;
+	onDays: string;
+	onPaused: boolean;
 }
 
 export interface DomainStatus {
@@ -547,8 +541,11 @@ export const api = {
 	tls: () => get<TLSInfo>('/system/tls'),
 	installTLS: (cert: string, key: string) => post<TLSInfo>('/system/tls', { cert, key }, 'PUT'),
 	removeCustomTLS: () => post<TLSInfo>('/system/tls', undefined, 'DELETE'),
+	githubLogin: () => get<{ user: string }>('/system/github-login'),
+	setGithubLogin: (token: string) => post('/system/github-login', { token }, 'PUT'),
+	removeGithubLogin: () => post('/system/github-login', undefined, 'DELETE'),
 	powerSchedule: () => get<PowerSchedule>('/system/power-schedule'),
-	setPowerSchedule: (off: string, on: string) => post<PowerSchedule>('/system/power-schedule', { off, on }, 'PUT'),
+	setPowerSchedule: (s: Omit<PowerSchedule, 'supported' | 'now' | 'missed'>) => post<PowerSchedule>('/system/power-schedule', s, 'PUT'),
 	ups: () => get<UPSStatus>('/system/ups'),
 	setUPS: (minutes: number) => post<UPSStatus>('/system/ups', { minutes }, 'PUT'),
 	domain: () => get<DomainStatus>('/system/domain'),
@@ -607,7 +604,6 @@ export const api = {
 	deleteApp: (name: string, removeData: boolean) =>
 		post(`/apps/${encodeURIComponent(name)}${removeData ? '?data=1' : ''}`, undefined, 'DELETE'),
 	appLogs: (name: string, tail = 200) => get<{ log: string }>(`/apps/${encodeURIComponent(name)}/logs?tail=${tail}`),
-	appCatalog: () => get<AppTemplate[]>('/apps/catalog'),
 	checkAppUpdates: () => post<{ checkedAt: string; error?: string }>('/apps/check-updates'),
 	updateAppImages: (name: string) => post(`/apps/${encodeURIComponent(name)}/update`),
 	backupApps: () => post<Job>('/apps/backup'),

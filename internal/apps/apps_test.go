@@ -444,26 +444,6 @@ func TestBackupStopsCopiesAndPrunes(t *testing.T) {
 	}
 }
 
-// Every catalog entry passes freeRaid's own check without errors or
-// warnings, and its web port is one it publishes.
-func TestCatalogEntriesAreClean(t *testing.T) {
-	cat, err := Catalog()
-	if err != nil || len(cat) < 5 {
-		t.Fatalf("catalog: %v %d", err, len(cat))
-	}
-	e := newEnv(t)
-	for _, tp := range cat {
-		r, err := e.m.Check(context.Background(), Input{Name: tp.ID, Compose: tp.Compose}, false)
-		hostOnly := len(r.Warnings) == 1 && len(r.HostTCP) > 0 // the one accepted warning: host network with declared ports
-		if err != nil || len(r.Errors) > 0 || (len(r.Warnings) > 0 && !hostOnly) {
-			t.Errorf("%s: %v %v %v", tp.ID, err, r.Errors, r.Warnings)
-		}
-		if !slices.Contains(r.Ports, tp.Port) {
-			t.Errorf("%s: web port %d not published (%v)", tp.ID, tp.Port, r.Ports)
-		}
-	}
-}
-
 func TestSettingsSave(t *testing.T) {
 	e := newEnv(t)
 	cfgPath := filepath.Join(t.TempDir(), "freeraid.yaml")

@@ -284,7 +284,7 @@ func (m *Manager) compose(ctx context.Context, p Paths, name string, args ...str
 	}
 	res, err := m.Run(ctx, Compose, append(a, args...)...)
 	if err == nil && res.ExitCode != 0 {
-		err = errors.New(lastLines(string(res.Output), 6))
+		err = errors.New(explain(lastLines(string(res.Output), 6)))
 	}
 	return err
 }

@@ -29,7 +29,6 @@ func (s *Server) routeApps() {
 	s.mux.HandleFunc("PUT /api/v1/apps/{name}", s.withApps(s.updateApp))
 	s.mux.HandleFunc("DELETE /api/v1/apps/{name}", s.withApps(s.deleteApp))
 	s.mux.HandleFunc("GET /api/v1/apps/{name}/logs", s.withApps(s.appLogs))
-	s.mux.HandleFunc("GET /api/v1/apps/catalog", s.appCatalog)
 	s.mux.HandleFunc("POST /api/v1/apps/check-updates", s.withApps(s.checkAppUpdates))
 	s.mux.HandleFunc("POST /api/v1/apps/{name}/update", s.withApps(s.updateAppImages))
 	s.mux.HandleFunc("POST /api/v1/apps/backup", s.withApps(s.backupApps))
@@ -43,15 +42,23 @@ func (s *Server) routeApps() {
 		}
 		appError(w, s.apps.SaveSettings(body), http.StatusNoContent)
 	}))
-}
-
-func (s *Server) appCatalog(w http.ResponseWriter, _ *http.Request) {
-	cat, err := apps.Catalog()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, cat)
+	// The login for private images on ghcr.io. The token is write-only.
+	// Not under /apps/, where it would hide an app of that name.
+	s.mux.HandleFunc("GET /api/v1/system/github-login", s.withApps(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"user": s.apps.GitHubUser()})
+	}))
+	s.mux.HandleFunc("PUT /api/v1/system/github-login", s.withApps(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Token string `json:"token"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		appError(w, s.apps.GitHubLogin(r.Context(), body.Token), http.StatusNoContent)
+	}))
+	s.mux.HandleFunc("DELETE /api/v1/system/github-login", s.withApps(func(w http.ResponseWriter, _ *http.Request) {
+		appError(w, s.apps.GitHubLogout(), http.StatusNoContent)
+	}))
 }
 
 // checkAppUpdates compares the apps' images with their registries (no

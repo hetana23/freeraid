@@ -27,6 +27,8 @@ type Container struct {
 // Docker SDK (a large dependency) for a handful of read-only calls.
 type SocketEngine struct {
 	client *http.Client
+	// ConfigDir holds the registry login (see ghcr.go).
+	ConfigDir string
 }
 
 // NewSocketEngine returns a client for the socket at path.
@@ -43,9 +45,16 @@ func NewSocketEngine(path string) *SocketEngine {
 }
 
 func (e *SocketEngine) get(ctx context.Context, path string, out any) error {
+	return e.getAuth(ctx, path, "", out)
+}
+
+func (e *SocketEngine) getAuth(ctx context.Context, path, auth string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker"+path, nil)
 	if err != nil {
 		return err
+	}
+	if auth != "" {
+		req.Header.Set("X-Registry-Auth", auth)
 	}
 	resp, err := e.client.Do(req)
 	if err != nil {
@@ -102,7 +111,7 @@ func (e *SocketEngine) Image(ctx context.Context, ref string) (ImageInfo, error)
 }
 
 // RemoteDigest implements Engine: the registry's current digest for ref,
-// looked up by dockerd (which handles registry logins and tokens).
+// looked up by dockerd with the saved login.
 func (e *SocketEngine) RemoteDigest(ctx context.Context, ref string) (string, error) {
 	var out struct {
 		Descriptor struct {
@@ -111,7 +120,7 @@ func (e *SocketEngine) RemoteDigest(ctx context.Context, ref string) (string, er
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	err := e.get(ctx, "/distribution/"+ref+"/json", &out)
+	err := e.getAuth(ctx, "/distribution/"+ref+"/json", registryAuth(e.ConfigDir, ref), &out)
 	return out.Descriptor.Digest, err
 }
 

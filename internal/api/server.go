@@ -233,7 +233,8 @@ func (s *Server) warnings() []string {
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": version.Version})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "version": version.Version,
+		"started": s.started.Unix()}) // the web UI sees a restart by it
 }
 
 // SystemInfo is returned by GET /api/v1/system.

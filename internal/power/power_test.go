@@ -39,7 +39,7 @@ func at(h, m int) time.Time { return time.Date(2026, 12, 3, h, m, 5, 0, time.Loc
 func TestSave(t *testing.T) {
 	m, _ := newEnv(t)
 	var r *RefusedError
-	for _, s := range []config.PowerSchedule{{Off: "1", On: "07:00"}, {Off: "07:00", On: "07:10"}, {Off: "07:10", On: "07:00"}, {Off: "07:00"}} {
+	for _, s := range []config.PowerSchedule{{Off: "1", On: "07:00"}, {Off: "07:00", On: "07:10"}, {Off: "07:10", On: "07:00"}, {Off: "07:00", On: "07:00"}, {Off: "07:00", OffDays: "17"}} {
 		if err := m.Save(s); !errors.As(err, &r) {
 			t.Errorf("%v: %v", s, err)
 		}
@@ -114,5 +114,71 @@ func TestBeforeShutdown(t *testing.T) {
 	m.BeforeShutdown(true, at(20, 0))
 	if err := m.Save(config.PowerSchedule{}); err != nil || alarm() != "0" {
 		t.Error("turning the schedule off removes the alarm", err)
+	}
+}
+
+func TestDays(t *testing.T) {
+	// Off on Friday night, on again on Monday morning.
+	s := config.PowerSchedule{Off: "23:30", OffDays: "5", On: "07:00", OnDays: "1"}
+	in := within(s)
+	day := func(d, h int) time.Time { return time.Date(2026, 12, d, h, 0, 0, 0, time.Local) } // the 4th is a Friday
+	for _, c := range []struct {
+		t    time.Time
+		want bool
+	}{{day(4, 23), false}, {day(5, 0), true}, {day(6, 12), true}, {day(7, 6), true}, {day(7, 7), false}, {day(10, 3), false}} {
+		if in(c.t) != c.want {
+			t.Errorf("%v: %v", c.t, !c.want)
+		}
+	}
+	if got := next(day(5, 8), s.On, s.OnDays); !got.Equal(day(7, 7)) {
+		t.Errorf("next on: %v", got)
+	}
+	// The same clock time is fine on days far apart.
+	if tooClose(config.PowerSchedule{Off: "07:00", OffDays: "6", On: "07:00", OnDays: "1"}) {
+		t.Error("two days apart")
+	}
+	m, off := newEnv(t)
+	m.set = s
+	if m.tick(at(23, 30)); isOff(off) { // a Thursday
+		t.Error("wrong day")
+	}
+	if m.tick(at(23, 30).AddDate(0, 0, 1)); !isOff(off) {
+		t.Error("Friday")
+	}
+}
+
+func TestOneOnly(t *testing.T) {
+	m, off := newEnv(t)
+	m.Missed = func(in func(time.Time) bool) []string {
+		if in(at(2, 15)) {
+			return []string{"동기화 02:15"}
+		}
+		return nil
+	}
+	alarm := func() string { b, _ := os.ReadFile(filepath.Join(m.RTC, "wakealarm")); return string(b) }
+	// Off only: allowed, with a warning; no alarm. The paused time is kept.
+	if err := m.Save(config.PowerSchedule{Off: "23:30", On: "07:00", OnDays: "12345", OnPaused: true}); err != nil {
+		t.Fatal(err)
+	}
+	if st := m.Status(); len(st.Missed) != 1 || st.On != "07:00" || st.OnDays != "12345" {
+		t.Errorf("%+v", st)
+	}
+	if m.tick(at(23, 30)); !isOff(off) || alarm() != "" {
+		t.Error("off without an alarm", alarm())
+	}
+	// On only: never off by itself, on again after a shutdown by hand.
+	if err := m.Save(config.PowerSchedule{Off: "23:30", OffPaused: true, On: "07:00"}); err != nil {
+		t.Fatal(err)
+	}
+	if m.tick(at(23, 30)); isOff(off) {
+		t.Error("paused")
+	}
+	if m.BeforeShutdown(true, at(20, 0)); alarm() == "" {
+		t.Error("no alarm")
+	}
+	// Without a clock alarm only off works.
+	os.Remove(filepath.Join(m.RTC, "wakealarm"))
+	if m.Save(config.PowerSchedule{On: "07:00"}) == nil || m.Save(config.PowerSchedule{Off: "23:30"}) != nil {
+		t.Error("no alarm on this PC")
 	}
 }
