@@ -32,14 +32,12 @@
 	let env = $state('');
 	let error = $state('');
 	let used: number[] = []; // ports of the other apps
-	let hostNetwork = false;
 
 	async function load() {
 		try {
-			const [list, settings] = await Promise.all([api.apps(), api.appSettings()]);
+			const list = await api.apps();
 			const taken = list.map((a) => a.name);
 			used = list.filter((a) => a.name !== edit).flatMap((a) => a.ports ?? []);
-			hostNetwork = settings.hostNetwork;
 			if (edit) {
 				const got = await api.app(edit);
 				autostart = list.find((a) => a.name === edit)?.autostart ?? true;
@@ -63,14 +61,13 @@
 			if (wanted) {
 				entry = (await api.appStore()).find((a) => a.name === wanted) ?? null;
 				if (!entry) throw new Error('이 앱은 앱 스토어에 없습니다.');
-				f = fromStore(entry, used, hostNetwork);
+				f = fromStore(entry, used);
 				name = appName(entry.name, taken);
 			} else if (image) {
 				f.image = image;
 				name = appName(image, taken);
 				await ask();
 			} else {
-				f.network = hostNetwork ? 'host' : '';
 				f.env = rowsForUser();
 			}
 			mode = query.get('compose') ? 'compose' : 'form';
@@ -87,7 +84,6 @@
 	async function ask() {
 		asking = true;
 		error = '';
-		f.network = hostNetwork ? 'host' : '';
 		f.env = rowsForUser();
 		try {
 			const n = await api.imageNeeds(imageName(f.image));

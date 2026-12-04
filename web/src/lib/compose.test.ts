@@ -77,6 +77,12 @@ describe('app form', () => {
 		expect(a.env).toEqual([{ name: 'A', value: 'x$y=z' }, { name: 'TZ', value: '${TZ}' }]);
 	});
 
+	it('switches an app between the two networks', () => {
+		const a = fromForm('ha', form({ network: 'host', hostPorts: ['8123'] }))!;
+		expect(toCompose({ ...a, network: '' })).toContain('- "8123:8123"');
+		expect(toCompose(a)).toContain('ports: ["8123"]');
+	});
+
 	it('leaves files it would damage to the compose editor', () => {
 		for (const f of [{ ports: ['80'] }, { volumes: ['/data'] }, { volumes: ['./a:/a:z'] }, { env: ['A'] }, { env: ['A=${X}-1'] }]) {
 			expect(fromForm('web', form(f))).toBeNull();

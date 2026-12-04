@@ -13,7 +13,6 @@ type Settings struct {
 	Keep   int    `json:"keep"`
 
 	Enabled     bool   `json:"enabled"`     // false: the engine and every app stay off
-	HostNetwork bool   `json:"hostNetwork"` // what the app form starts with
 	UpdateCheck string `json:"updateCheck"` // cron or "off"
 	AutoUpdate  bool   `json:"autoUpdate"`
 }
@@ -23,7 +22,7 @@ func (m *Manager) Settings() Settings {
 	m.mu.Lock()
 	c := m.cfg
 	m.mu.Unlock()
-	return Settings{Backup: c.BackupSpec(), Keep: c.Keep(), Enabled: !c.Disabled, HostNetwork: c.HostNetwork,
+	return Settings{Backup: c.BackupSpec(), Keep: c.Keep(), Enabled: !c.Disabled,
 		UpdateCheck: c.UpdateCheckSpec(), AutoUpdate: c.AutoUpdate}
 }
 
@@ -39,7 +38,7 @@ func (m *Manager) SaveSettings(s Settings) error {
 	if err := m.checkWritable(); err != nil {
 		return err
 	}
-	c := config.AppsConfig{Backup: s.Backup, BackupKeep: s.Keep, Disabled: !s.Enabled, HostNetwork: s.HostNetwork,
+	c := config.AppsConfig{Backup: s.Backup, BackupKeep: s.Keep, Disabled: !s.Enabled,
 		UpdateCheck: s.UpdateCheck, AutoUpdate: s.AutoUpdate}
 	if c.UpdateCheck == config.DefaultUpdateCheck {
 		c.UpdateCheck = ""

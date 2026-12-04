@@ -15,8 +15,6 @@ type AppsConfig struct {
 	BackupKeep int `yaml:"backup_keep,omitempty"`
 	// Disabled keeps the engine and every app off.
 	Disabled bool `yaml:"disabled,omitempty"`
-	// HostNetwork: the app form starts with the NAS's own network.
-	HostNetwork bool `yaml:"host_network,omitempty"`
 	// UpdateCheck looks for newer images (cron or "off"). Default 03:30.
 	UpdateCheck string `yaml:"update_check,omitempty"`
 	// AutoUpdate also installs what the check found.

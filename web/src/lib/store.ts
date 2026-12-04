@@ -76,11 +76,11 @@ const secret = /PASS|SECRET|TOKEN|KEY/;
 export const auto: Record<string, string> = { PUID: '${PUID}', PGID: '${PGID}', TZ: '${TZ}' };
 
 // fromStore fills the form for an app of the list.
-export function fromStore(a: StoreApp, used: number[], hostNetwork: boolean): FormApp {
+export function fromStore(a: StoreApp, used: number[]): FormApp {
 	const c = a.config ?? {};
 	const taken = [...used];
 	const f: FormApp = { ...emptyApp(), image: `lscr.io/linuxserver/${a.name}:latest`, ports: [], folders: [], env: [] };
-	f.network = c.networking === 'host' || hostNetwork ? 'host' : '';
+	f.network = c.networking === 'host' ? 'host' : '';
 	f.privileged = !!c.privileged;
 	f.capAdd = (c.caps ?? []).filter((x) => !x.optional).map((x) => x.cap_add);
 	f.security = (c.security_opt ?? []).filter((x) => !x.optional).map((x) => x.compose_var);

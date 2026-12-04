@@ -252,7 +252,6 @@ export interface AppSettings {
 	backup: string; // cron or "off"
 	keep: number;
 	enabled: boolean; // false: every app stays off
-	hostNetwork: boolean; // what the app form starts with
 	updateCheck: string; // cron or "off"
 	autoUpdate: boolean;
 }

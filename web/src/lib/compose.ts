@@ -109,7 +109,8 @@ export function fromForm(name: string, f: AppForm): SimpleApp | null {
 		const [container, proto = 'tcp'] = text.split('/');
 		a.ports.push({ host, container, proto: proto as PortRow['proto'] });
 	};
-	for (const p of f.hostPorts ?? []) port(p, '');
+	// The same number, for when the app goes back to its own network.
+	for (const p of f.hostPorts ?? []) port(p, p.split('/')[0]);
 	for (const p of f.ports ?? []) {
 		const i = p.lastIndexOf(':');
 		if (i < 1) return null;

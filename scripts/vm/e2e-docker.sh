@@ -45,7 +45,7 @@ IP=$(vmip | tr -d '\r')
 wait_state "one starts, two does not" "one:running two:stopped"
 
 echo "== Docker off and on"
-SET='"backup":"0 4 * * 1","keep":4,"hostNetwork":false,"updateCheck":"30 3 * * *","autoUpdate":false'
+SET='"backup":"0 4 * * 1","keep":4,"updateCheck":"30 3 * * *","autoUpdate":false'
 v PUT /apps/settings "{$SET,\"enabled\":false}" | cut -c1-80
 wait_state "all stopped" "one:stopped two:stopped"
 has "the engine is off" "$(con 'systemctl is-active docker.service')" inactive

@@ -31,8 +31,7 @@ it('fills the form without sample passwords', () => {
 				{ external: '6881', internal: '6881/udp', desc: '', optional: false }
 			]
 		}),
-		[8080, 6881],
-		false
+		[8080, 6881]
 	);
 	expect(f.env.map((e) => e.value)).toEqual(['${PUID}', '', '']);
 	expect(f.folders.map((v) => v.host)).toEqual(['./config', '/var/run/docker.sock']);
@@ -41,7 +40,7 @@ it('fills the form without sample passwords', () => {
 
 it('opens desktop apps over HTTPS', () => {
 	const p = (n: string) => ({ external: n, internal: n, desc: '', optional: false });
-	const f = fromStore(app({ ports: [p('3000'), p('3001')] }), [], false);
+	const f = fromStore(app({ ports: [p('3000'), p('3001')] }), []);
 	expect([f.https, f.ports.map((x) => x.container)]).toEqual([true, ['3001']]);
 });
 

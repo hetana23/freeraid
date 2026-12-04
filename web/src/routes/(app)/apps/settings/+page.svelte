@@ -88,9 +88,6 @@
 			<Card title="기본">
 				<div class="rows">
 					<div><div class="pair"><span>Docker 사용<small>끄면 모든 앱이 멈춥니다. 앱과 설정은 남습니다.</small></span><Switch label="Docker 사용" checked={st.enabled} disabled={!can} onclick={() => (st!.enabled = !st!.enabled)} /></div></div>
-					<div>
-						<div class="pair"><span>새 앱이 NAS 네트워크 쓰기<small>보통 꺼 둡니다. 앱을 설치할 때 따로 바꿀 수 있습니다.</small></span><Switch label="새 앱이 NAS 네트워크 쓰기" checked={st.hostNetwork} disabled={!can} onclick={() => (st!.hostNetwork = !st!.hostNetwork)} /></div>
-					</div>
 					<div class="pair"><span>앱 폴더 위치</span><span>{space ? place : '—'}</span></div>
 				</div>
 			</Card>
