@@ -8,7 +8,7 @@
 set -u
 cd "$(dirname "$0")/../.."
 # create first: it builds the standard 1 parity + 3 data array the others expect.
-ALL=(create plans import single-disk replace swap-copyin copyin-vfat copyin-ntfs shr shr-try shares auth ssh hardening cache apps settings network network-multi security console backup domain bond ups power-schedule logs-wake vms vms-lan vms-devices stage3)
+ALL=(create plans import single-disk replace swap-copyin copyin-vfat copyin-ntfs shr shr-try shr-keep shares auth ssh hardening cache apps settings network network-multi security console usb-rewrite backup domain bond ups power-schedule logs-wake vms vms-lan vms-devices stage3)
 TESTS=("$@")
 [ ${#TESTS[@]} -eq 0 ] && TESTS=("${ALL[@]}")
 mkdir -p dist/vm-logs

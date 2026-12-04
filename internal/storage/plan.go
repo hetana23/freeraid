@@ -12,12 +12,15 @@ import (
 // state (Fingerprint) and, if any disk is in Destroys, needs the user's
 // explicit acknowledgement that its data will be erased.
 type Plan struct {
-	ID          string    `json:"id"`
-	Op          string    `json:"op"`
-	Title       string    `json:"title"`
-	Steps       []Step    `json:"steps"`
-	Warnings    []string  `json:"warnings"`
-	Destroys    []DiskRef `json:"destroys"` // disks whose data will be erased
+	ID       string    `json:"id"`
+	Op       string    `json:"op"`
+	Title    string    `json:"title"`
+	Steps    []Step    `json:"steps"`
+	Warnings []string  `json:"warnings"`
+	Destroys []DiskRef `json:"destroys"` // disks whose data will be erased
+	// Confirm is what the user must tick when nothing is erased but files are
+	// still at risk ("": nothing).
+	Confirm     string    `json:"confirm,omitempty"`
 	Fingerprint string    `json:"fingerprint"`
 	CreatedAt   time.Time `json:"createdAt"`
 	ExpiresAt   time.Time `json:"expiresAt"`

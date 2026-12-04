@@ -27,10 +27,11 @@ const (
 )
 
 var (
-	partNum    = regexp.MustCompile(`(\d+)$`)
-	dataOffset = regexp.MustCompile(`(?m)^\s*Data Offset : (\d+) sectors`)
-	raidLevel  = regexp.MustCompile(`(?m)^\s*Raid Level : (\S+)`)
-	vgName     = regexp.MustCompile(`^[A-Za-z0-9+_.-]+$`)
+	partNum     = regexp.MustCompile(`(\d+)$`)
+	dataOffset  = regexp.MustCompile(`(?m)^\s*Data Offset : (\d+) sectors`)
+	raidDevices = regexp.MustCompile(`(?m)^\s*Raid Devices : (\d+)`)
+	raidLevel   = regexp.MustCompile(`(?m)^\s*Raid Level : (\S+)`)
+	vgName      = regexp.MustCompile(`^[A-Za-z0-9+_.-]+$`)
 )
 
 // DataPartition returns the partition with the files of a Synology disk
@@ -81,8 +82,9 @@ func (t *trial) cmd(ctx context.Context, name string, args ...string) (string, e
 
 // Try opens the disk's volume, reads some files, then tries writing. The disk
 // itself is attached read-only: all writes go to an overlay in RAM that is
-// thrown away at the end.
-func Try(ctx context.Context, run sysexec.Runner, d storage.Disk, report func(storage.Progress)) (err error) {
+// thrown away at the end. It returns the DSM user most files belong to
+// (0: none).
+func Try(ctx context.Context, run sysexec.Runner, d storage.Disk, report func(storage.Progress)) (owner int, err error) {
 	t := &trial{run: run, report: report}
 	began := time.Now()
 	quiet := context.WithoutCancel(ctx)
@@ -96,52 +98,26 @@ func Try(ctx context.Context, run sysexec.Runner, d storage.Disk, report func(st
 	}()
 	part, err := DataPartition(d)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
-	// 1. Skip the RAID layer: on a mirror (a one-disk SHR is one) the data
-	// starts at a fixed offset. A read-only loop device cannot write at all.
-	ex, err := t.cmd(ctx, "mdadm", "--examine", part.Path)
+	// 1. and 2. Find the volume, read-only.
+	v, err := t.volume(ctx, quiet, part)
 	if err != nil {
-		return fmt.Errorf("RAID 정보를 읽지 못했습니다: %w", err)
+		return 0, err
 	}
-	lv, off := raidLevel.FindStringSubmatch(ex), dataOffset.FindStringSubmatch(ex)
-	if lv == nil || lv[1] != "raid1" {
-		return errors.New("디스크 하나짜리(또는 미러) SHR 만 열 수 있습니다")
-	}
-	sectors := int64(0) // old RAID format (0.90): data first
-	if off != nil {
-		sectors, _ = strconv.ParseInt(off[1], 10, 64)
-	}
-	loop, err := t.loop(ctx, quiet, "-r", "-o", strconv.FormatInt(sectors*512, 10), part.Path)
-	if err != nil {
-		return err
-	}
-	t.say("%s 을 읽기 전용으로 연결했습니다", part.Name)
-
-	// 2. LVM, if any.
-	dev := loop
-	fsType, _ := t.cmd(ctx, "blkid", "-p", "-o", "value", "-s", "TYPE", loop)
-	if fsType == "LVM2_member" {
-		if dev, fsType, err = t.lvm(ctx, quiet, loop); err != nil {
-			return err
-		}
-	}
-	if fsType != "btrfs" && fsType != "ext4" {
-		return fmt.Errorf("볼륨의 파일시스템(%q)을 알 수 없습니다", fsType)
-	}
-	t.say("볼륨을 찾았습니다 (%s)", fsType)
+	dev, fsType := v.dev, v.fsType
 
 	// 3. The overlay.
 	over, err := t.overlay(ctx, quiet, dev)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	canWrite := true
 	if fsType == "btrfs" {
 		f, err := os.OpenFile(over, os.O_RDWR, 0)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		fixed, err := ClearFlags(f)
 		if e := errors.Join(f.Sync(), f.Close()); err == nil {
@@ -149,7 +125,7 @@ func Try(ctx context.Context, run sysexec.Runner, d storage.Disk, report func(st
 		}
 		t.say("메모리에서 지운 시놀로지 전용 표시: 볼륨·공유 폴더 %d개, 파일·폴더 %d개 (%s)", fixed.Roots, fixed.Inodes, fixed.Compat)
 		if err != nil {
-			return fmt.Errorf("btrfs 를 읽지 못했습니다: %w", err)
+			return 0, fmt.Errorf("btrfs 를 읽지 못했습니다: %w", err)
 		}
 		canWrite = !fixed.Dirty
 	}
@@ -157,46 +133,86 @@ func Try(ctx context.Context, run sysexec.Runner, d storage.Disk, report func(st
 	// 4. Read.
 	mnt := filepath.Join(workDir, "mnt")
 	if err := os.MkdirAll(mnt, 0o700); err != nil {
-		return err
+		return 0, err
 	}
 	opts := map[string]string{"btrfs": "rescue=nologreplay", "ext4": "noload"}[fsType]
 	if err := t.mount(over, mnt, fsType, syscall.MS_RDONLY, opts); err != nil {
-		return fmt.Errorf("볼륨을 열지 못했습니다: %w", err)
+		return 0, fmt.Errorf("볼륨을 열지 못했습니다: %w", err)
 	}
-	folders, files, bad := sample(ctx, mnt)
+	folders, files, owner, bad := sample(ctx, mnt)
 	var st syscall.Statfs_t
 	_ = syscall.Statfs(mnt, &st)
 	t.say("읽기 성공: 폴더 %d개 (%s), 사용량 %.1f TB", len(folders), strings.Join(folders[:min(len(folders), 8)], ", "),
 		float64((st.Blocks-st.Bfree)*uint64(st.Bsize))/1e12)
 	if err := unmount(mnt); err != nil {
-		return err
+		return 0, err
 	}
 	if bad != nil {
-		return fmt.Errorf("파일을 읽다가 오류가 났습니다: %w", bad)
+		return 0, fmt.Errorf("파일을 읽다가 오류가 났습니다: %w", bad)
 	}
 	t.say("파일 %d개를 읽어 봤고 오류가 없습니다", files)
 
 	// 5. Write, into the overlay only.
 	if !canWrite {
-		return errors.New("읽기는 됩니다. 쓰기 시험은 헤놀로지에서 정상적으로 종료한 뒤에 할 수 있습니다")
+		return 0, errors.New("읽기는 됩니다. 쓰기 시험은 헤놀로지에서 정상적으로 종료한 뒤에 할 수 있습니다")
 	}
 	if err := t.mount(over, mnt, fsType, syscall.MS_NOATIME, ""); err != nil {
-		return fmt.Errorf("읽기는 되지만 쓰기용으로 열리지 않습니다: %w", err)
+		return 0, fmt.Errorf("읽기는 되지만 쓰기용으로 열리지 않습니다: %w", err)
 	}
 	werr := writeTest(mnt, folders)
 	if err := unmount(mnt); err != nil {
-		return err
+		return 0, err
 	}
 	if werr != nil {
-		return fmt.Errorf("읽기는 되지만 쓰기가 되지 않습니다: %w", werr)
+		return 0, fmt.Errorf("읽기는 되지만 쓰기가 되지 않습니다: %w", werr)
 	}
 	// The overlay must not have overflowed: it would hide write errors.
 	if s, err := t.cmd(ctx, "dmsetup", "status", dmName); err != nil || strings.Contains(s, "Invalid") || strings.Contains(s, "Overflow") {
-		return fmt.Errorf("쓰기 시험에 쓴 메모리가 부족했습니다 (%s)", s)
+		return 0, fmt.Errorf("쓰기 시험에 쓴 메모리가 부족했습니다 (%s)", s)
 	}
 	m := "읽기와 쓰기 시험에 성공했습니다. 원본 디스크는 바뀌지 않았습니다"
 	report(storage.Progress{Percent: 100, Message: m, LogLine: m})
-	return nil
+	return owner, nil
+}
+
+// synoVolume is the filesystem on a Synology disk, opened read-only.
+type synoVolume struct {
+	dev, fsType string
+	loop        string // the RAID's data, below dev
+	start       int64  // where that begins on the partition, in sectors
+}
+
+// volume skips the RAID layer: on a mirror (a one-disk SHR is one) the data
+// starts at a fixed offset. A read-only loop device cannot write at all.
+func (t *trial) volume(ctx, quiet context.Context, part storage.Partition) (synoVolume, error) {
+	ex, err := t.cmd(ctx, "mdadm", "--examine", part.Path)
+	if err != nil {
+		return synoVolume{}, fmt.Errorf("RAID 정보를 읽지 못했습니다: %w", err)
+	}
+	lv, off, n := raidLevel.FindStringSubmatch(ex), dataOffset.FindStringSubmatch(ex), raidDevices.FindStringSubmatch(ex)
+	if lv == nil || lv[1] != "raid1" || n == nil || n[1] != "1" {
+		return synoVolume{}, errors.New("디스크 하나짜리 SHR 만 열 수 있습니다")
+	}
+	v := synoVolume{} // old RAID format (0.90): data first
+	if off != nil {
+		v.start, _ = strconv.ParseInt(off[1], 10, 64)
+	}
+	if v.loop, err = t.loop(ctx, quiet, "-r", "-o", strconv.FormatInt(v.start*512, 10), part.Path); err != nil {
+		return synoVolume{}, err
+	}
+	t.say("%s 을 읽기 전용으로 연결했습니다", part.Name)
+	v.dev = v.loop
+	v.fsType, _ = t.cmd(ctx, "blkid", "-p", "-o", "value", "-s", "TYPE", v.loop)
+	if v.fsType == "LVM2_member" {
+		if v.dev, v.fsType, err = t.lvm(ctx, quiet, v.loop); err != nil {
+			return synoVolume{}, err
+		}
+	}
+	if v.fsType != "btrfs" && v.fsType != "ext4" {
+		return synoVolume{}, fmt.Errorf("볼륨의 파일시스템(%q)을 알 수 없습니다", v.fsType)
+	}
+	t.say("볼륨을 찾았습니다 (%s)", v.fsType)
+	return v, nil
 }
 
 func (t *trial) loop(ctx, quiet context.Context, args ...string) (string, error) {
@@ -248,6 +264,15 @@ func (t *trial) lvm(ctx, quiet context.Context, loop string) (dev, fsType string
 	return "", "", errors.New("읽을 수 있는 볼륨(btrfs/ext4)을 찾지 못했습니다")
 }
 
+func deviceSize(dev string) (int64, error) {
+	f, err := os.Open(dev)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	return f.Seek(0, io.SeekEnd)
+}
+
 func (t *trial) overlay(ctx, quiet context.Context, origin string) (string, error) {
 	if err := os.MkdirAll(workDir, 0o700); err != nil {
 		return "", err
@@ -265,12 +290,7 @@ func (t *trial) overlay(ctx, quiet context.Context, origin string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	o, err := os.Open(origin)
-	if err != nil {
-		return "", err
-	}
-	size, err := o.Seek(0, io.SeekEnd)
-	_ = o.Close()
+	size, err := deviceSize(origin)
 	if err != nil {
 		return "", err
 	}
@@ -305,12 +325,13 @@ func unmount(dir string) error {
 }
 
 // sample lists the shared folders and reads the start of a few files in each:
-// btrfs checks their checksums.
-func sample(ctx context.Context, mnt string) (folders []string, files int, bad error) {
+// btrfs checks their checksums. owner is the DSM user most entries belong to.
+func sample(ctx context.Context, mnt string) (folders []string, files, owner int, bad error) {
 	top, err := os.ReadDir(mnt)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
+	owners := map[int]int{}
 	for _, e := range top {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), "@") || strings.HasPrefix(e.Name(), "#") {
 			continue
@@ -321,10 +342,15 @@ func sample(ctx context.Context, mnt string) (folders []string, files int, bad e
 			if err != nil {
 				return err
 			}
-			if seen++; n >= 5 || seen > 5000 || ctx.Err() != nil {
+			if seen++; seen > 2000 || ctx.Err() != nil {
 				return filepath.SkipAll
 			}
-			if !d.Type().IsRegular() {
+			if i, err := d.Info(); err == nil {
+				if uid := int(i.Sys().(*syscall.Stat_t).Uid); uid >= 1000 && uid < 65534 {
+					owners[uid]++
+				}
+			}
+			if n >= 5 || !d.Type().IsRegular() {
 				return nil
 			}
 			f, err := os.Open(p)
@@ -344,7 +370,12 @@ func sample(ctx context.Context, mnt string) (folders []string, files int, bad e
 	if bad == nil {
 		bad = ctx.Err()
 	}
-	return folders, files, bad
+	for uid, n := range owners {
+		if n > owners[owner] || n == owners[owner] && uid < owner {
+			owner = uid
+		}
+	}
+	return folders, files, owner, bad
 }
 
 // writeTest creates and removes a file at the top and in the first folder

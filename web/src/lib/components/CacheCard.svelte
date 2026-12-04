@@ -73,7 +73,7 @@
 		</div>
 		<DataTable
 			caption="캐시 SSD 수명"
-			columns={[{ label: '이름' }, { label: '모델' }, { label: '수명 사용', numeric: true }, { label: '하루 평균 쓰기', numeric: true }, { label: '예상 남은 수명', numeric: true }]}
+			columns={[{ label: '이름' }, { label: '모델' }, { label: '남은 수명', numeric: true }, { label: '하루 평균 쓰기', numeric: true }, { label: '예상 남은 기간', numeric: true }]}
 			rows={members}
 			key={(d) => d.id}
 		>
@@ -83,7 +83,7 @@
 				<td>{d.model}</td>
 				<td class="num">
 					{#if w && w.usedPercent >= 0}
-						<StatusBadge status={wearLevel(w.usedPercent)} label={`${w.usedPercent}%`} />
+						<StatusBadge status={wearLevel(w.usedPercent)} label={`${Math.max(0, 100 - w.usedPercent)}%`} />
 					{:else}
 						<span class="muted">알 수 없음</span>
 					{/if}
@@ -93,7 +93,7 @@
 			{/snippet}
 		</DataTable>
 		<p class="caption muted">
-			캐시는 패리티로 보호되지 않습니다{cache.filesystem === 'btrfs-raid1' ? ' — 대신 두 SSD가 서로를 복제합니다' : ' — SSD가 고장 나면 캐시의 파일을 잃습니다'}. 수명 사용이 80%를 넘으면 알림을 보냅니다. 앱·VM 데이터 백업은 Docker/VM 기능과 함께 추가됩니다.
+			캐시는 패리티로 보호되지 않습니다{cache.filesystem === 'btrfs-raid1' ? ' — 대신 두 SSD가 서로를 복제합니다' : ' — SSD가 고장 나면 캐시의 파일을 잃습니다'}. 남은 수명이 20% 아래로 내려가면 알림을 보냅니다. 앱·VM 데이터 백업은 Docker/VM 기능과 함께 추가됩니다.
 		</p>
 		<div class="actions">
 			<Button disabled={!writable} title={!writable ? disabledTitle : '캐시에 있는 공유를 먼저 지우거나 옮겨야 합니다'} onclick={remove}>캐시 풀 해제…</Button>

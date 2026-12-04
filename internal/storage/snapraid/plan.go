@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/freeraid/freeraid/internal/config"
+	"github.com/freeraid/freeraid/internal/shr"
 	"github.com/freeraid/freeraid/internal/storage"
 )
 
@@ -223,6 +224,13 @@ func (b *Backend) Stop(ctx context.Context, report func(storage.Progress)) error
 	report(storage.Progress{Indefinite: true, Message: "디스크 마운트 해제", LogLine: "stop " + strings.Join(units, " ")})
 	if err := b.systemctl(ctx, append([]string{"stop"}, units...)...); err != nil {
 		return err
+	}
+	for _, d := range b.layout.Data {
+		if d.SHR != nil {
+			if err := shr.Close(ctx, b.run, d.Name); err != nil {
+				return err
+			}
+		}
 	}
 	if err := b.stopCache(ctx); err != nil {
 		return fmt.Errorf("unmount the cache (is something still using %s?): %w", config.CacheMount, err)

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -46,6 +47,7 @@ import (
 	"github.com/freeraid/freeraid/internal/tlscert"
 	"github.com/freeraid/freeraid/internal/update"
 	"github.com/freeraid/freeraid/internal/ups"
+	"github.com/freeraid/freeraid/internal/usbcopy"
 	"github.com/freeraid/freeraid/internal/version"
 	"github.com/freeraid/freeraid/internal/vms"
 )
@@ -277,6 +279,25 @@ func run() error {
 	}
 	if !authStore.HasPassword() {
 		slog.Warn("no admin password yet: open the web UI from this network to set one")
+	}
+
+	// A copy of the settings at the end of the boot USB, for when a new image
+	// is written to it. Not while running on fallback settings.
+	if *fallbackPath != "" && source == config.SourceFile {
+		save := copySettings(cfgDir)
+		defer save() // also the last change before a shutdown
+		go func() {
+			t := time.NewTicker(time.Minute)
+			defer t.Stop()
+			for {
+				save()
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		}()
 	}
 
 	// SSH: off unless enabled in the web UI, key-only. Only on the installed
@@ -568,6 +589,30 @@ func run() error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return shutdown(shutdownCtx)
+	}
+}
+
+// copySettings returns a function that updates the settings copy on the boot
+// USB when something changed. A problem is logged once.
+func copySettings(cfgDir string) func() {
+	var mu sync.Mutex
+	last := ""
+	return func() {
+		mu.Lock()
+		defer mu.Unlock()
+		a, err := usbcopy.Find(filepath.Dir(cfgDir))
+		saved := false
+		if err == nil {
+			saved, err = a.Save(cfgDir)
+		}
+		switch {
+		case err != nil && err.Error() != last:
+			last = err.Error()
+			slog.Warn("settings copy on the boot USB", "err", err)
+		case saved:
+			last = ""
+			slog.Info("settings copied to the end of the boot USB")
+		}
 	}
 }
 

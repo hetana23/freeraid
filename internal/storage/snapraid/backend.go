@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/freeraid/freeraid/internal/config"
+	"github.com/freeraid/freeraid/internal/shr"
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/storage/arrayconf"
 	"github.com/freeraid/freeraid/internal/storage/discovery"
@@ -153,7 +154,9 @@ func (b *Backend) start(ctx context.Context) error {
 		return fmt.Errorf("discover disks: %w", err)
 	}
 	system := map[string]bool{}
+	byDev := map[string]storage.Disk{}
 	for _, d := range found {
+		byDev[d.Device] = d
 		if d.System {
 			system[d.Device] = true
 		}
@@ -167,6 +170,11 @@ func (b *Backend) start(ctx context.Context) error {
 			slog.Warn("array disk missing", "slot", d.Name, "id", d.ID)
 		case system[dev]:
 			return fmt.Errorf("refusing to start: %s (%s) is the boot/system disk", d.Name, d.ID)
+		case d.SHR != nil:
+			if err := shr.Open(ctx, b.run, byDev[dev], d.Name, false, func(storage.Progress) {}); err != nil {
+				return fmt.Errorf("%s (%s): %w", d.Name, d.ID, err)
+			}
+			present = append(present, d)
 		case b.resolve(d.ID+"-part1") == "":
 			return fmt.Errorf("refusing to start: %s (%s) has no partition 1 — is it formatted?", d.Name, d.ID)
 		default:
@@ -232,6 +240,13 @@ func (b *Backend) start(ctx context.Context) error {
 	if len(remount) > 0 {
 		if err := b.systemctl(ctx, append([]string{"restart"}, remount...)...); err != nil {
 			return fmt.Errorf("remount after layout change (is something using the pool?): %w", err)
+		}
+	}
+	for _, d := range presentData {
+		if d.SHR != nil {
+			if err := shr.OpenFolders(d.Dir); err != nil {
+				slog.Warn("shared folders on the Synology disk", "err", err)
+			}
 		}
 	}
 	b.applySpindown(ctx, found)
@@ -607,7 +622,11 @@ func (b *Backend) Array(ctx context.Context) (storage.ArrayStatus, error) {
 
 	if !b.Protected() {
 		s := storage.Summarize(disks, state, storage.ParityNone)
-		problems = append(problems, "패리티 디스크가 없어 데이터가 보호되지 않습니다 — 디스크가 고장 나면 그 디스크의 파일을 잃습니다. 패리티 디스크를 추가하세요")
+		msg := "패리티 디스크가 없어 데이터가 보호되지 않습니다 — 디스크가 고장 나면 그 디스크의 파일을 잃습니다. 패리티 디스크를 추가하세요"
+		if slices.ContainsFunc(b.layout.Data, func(d Disk) bool { return d.SHR != nil }) {
+			msg = "시놀로지 디스크는 패리티로 보호할 수 없습니다 — 디스크가 고장 나면 파일을 잃습니다. 중요한 파일은 다른 곳에도 복사해 두세요"
+		}
+		problems = append(problems, msg)
 		s.Problems = problems
 		s.StoppedByUser = stopped && state == storage.ArrayStopped
 		s.Cache = b.cacheStatus(mounts)

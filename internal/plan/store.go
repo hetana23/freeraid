@@ -21,7 +21,7 @@ var (
 	ErrExpired  = errors.New("plan expired; preview it again")
 	// ErrNotAcknowledged: the plan erases disks and the user did not tick
 	// "I understand the data will be erased".
-	ErrNotAcknowledged = errors.New("this plan erases disks: acknowledge it first")
+	ErrNotAcknowledged = errors.New("this plan puts data at risk: acknowledge it first")
 )
 
 // Store holds plans in memory. A reboot (RAM-booted OS) drops them, which
@@ -82,7 +82,7 @@ func (s *Store) Take(id string, acknowledged bool) (storage.Plan, error) {
 // (A serial-number confirmation was tried first and dropped: almost nobody
 // knows their disks' serials.)
 func CheckAck(p storage.Plan, acknowledged bool) error {
-	if len(p.Destroys) > 0 && !acknowledged {
+	if (len(p.Destroys) > 0 || p.Confirm != "") && !acknowledged {
 		return ErrNotAcknowledged
 	}
 	return nil

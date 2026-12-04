@@ -27,16 +27,16 @@ import (
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/netconf"
 	"github.com/freeraid/freeraid/internal/sshsvc"
+	"github.com/freeraid/freeraid/internal/usbcopy"
 )
 
-// eraseMark in the settings folder: start without settings at the next boot.
-const eraseMark = ".erase-settings"
+const eraseMark = usbcopy.EraseMark
 
 // eraseSettings runs before anything reads the settings. The old ones stay
-// on the USB as config.old.
-func eraseSettings(dir string) {
+// on the USB as config.old. It reports whether erasing was asked for.
+func eraseSettings(dir string) bool {
 	if _, err := os.Stat(filepath.Join(dir, eraseMark)); err != nil {
-		return
+		return false
 	}
 	old := dir + ".old"
 	err := os.RemoveAll(old)
@@ -45,9 +45,30 @@ func eraseSettings(dir string) {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "freeraid: settings not erased:", err)
-		return
+		return true
 	}
 	_ = os.Remove(filepath.Join(old, eraseMark))
+	return true
+}
+
+// restoreSettings brings the settings back from the copy at the end of the
+// USB, after a new image was written to it. Erasing also wipes that copy.
+func restoreSettings(dir string, erased bool) {
+	a, err := usbcopy.Find(filepath.Dir(dir))
+	if err != nil {
+		return // no USB, or no room for a copy
+	}
+	if erased {
+		err = a.Wipe()
+	} else {
+		var did bool
+		if did, err = a.Restore(dir); did {
+			fmt.Fprintln(os.Stderr, "freeraid: settings restored from the copy on this USB")
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "freeraid: settings copy on the USB:", err)
+	}
 }
 
 type menu struct {

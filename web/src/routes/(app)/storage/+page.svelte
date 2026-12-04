@@ -42,7 +42,7 @@
 {/if}
 
 {#if synology.length > 0}
-	<div class="import"><ShrTryCard disks={synology} writable={!!system.data?.writable} /></div>
+	<div class="import"><ShrTryCard disks={synology} canKeep={canImport} writable={!!system.data?.writable} /></div>
 {/if}
 {#if canImport && disks.data}
 	<div class="import"><ArraySetupCard disks={disks.data} writable={!!system.data?.writable} /></div>
@@ -76,7 +76,7 @@
 			{ label: '모델' },
 			{ label: '시리얼' },
 			{ label: 'SMART' },
-			{ label: 'SSD 수명', numeric: true }
+			{ label: 'SSD 남은 수명', numeric: true }
 		]}
 		rows={disks.data ?? []}
 		key={(d) => d.id}
@@ -111,7 +111,7 @@
 			</td>
 			<td class="num">
 				{#if d.wear && d.wear.usedPercent >= 0}
-					<span class="wear {wearLevel(d.wear.usedPercent)}" title="제조사 기준 수명 사용률">{d.wear.usedPercent}%</span>
+					<span class="wear {wearLevel(d.wear.usedPercent)}" title="제조사 기준. 100%면 새것">{Math.max(0, 100 - d.wear.usedPercent)}%</span>
 				{:else}
 					<span class="muted">—</span>
 				{/if}

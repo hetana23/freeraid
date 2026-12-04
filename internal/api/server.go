@@ -338,7 +338,8 @@ func (s *Server) tryShr(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.runJob(w, "shr-try", func(ctx context.Context, report func(storage.Progress)) error {
-		return shr.Try(ctx, sysexec.Run, d, report)
+		_, err := shr.Try(ctx, sysexec.Run, d, report)
+		return err
 	})
 }
 

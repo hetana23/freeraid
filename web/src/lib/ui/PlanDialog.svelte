@@ -29,7 +29,7 @@
 		!!plan && ((plan.destroys?.length ?? 0) > 0 || (plan.steps ?? []).some((s) => s.destructive))
 	);
 	let erases = $derived((plan?.destroys ?? []).length > 0);
-	let confirmed = $derived(!erases || acknowledged);
+	let confirmed = $derived((!erases && !plan?.confirm) || acknowledged);
 
 	async function preview(o: string) {
 		plan = null;
@@ -125,6 +125,13 @@
 					<span>위 디스크 {plan.destroys?.length}개의 데이터가 모두 지워지고 되돌릴 수 없다는 것을 이해했습니다</span>
 				</label>
 			</section>
+		{/if}
+
+		{#if plan.confirm && !erases}
+			<label class="ack">
+				<input type="checkbox" bind:checked={acknowledged} />
+				<span>{plan.confirm}</span>
+			</label>
 		{/if}
 
 		<p class="caption muted">이 미리보기는 {new Date(plan.expiresAt).toLocaleTimeString()}까지 유효합니다. 그 사이 디스크가 바뀌면 실행이 거부됩니다.</p>

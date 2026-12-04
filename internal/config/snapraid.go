@@ -67,6 +67,13 @@ const ScheduleOff = "off"
 type DataSlot struct {
 	Slot string `yaml:"slot"` // disk1, disk2, ...
 	ID   string `yaml:"id"`   // by-id name of the whole disk
+	// SHR: a Synology disk used as it is (docs/ko/design-migration.md §5).
+	SHR *SHRSlot `yaml:"shr,omitempty"`
+}
+
+// SHRSlot describes a Synology disk.
+type SHRSlot struct {
+	Owner int `yaml:"owner,omitempty"` // DSM user the files belong to (0: leave owners alone)
 }
 
 // PoolConfig configures the mergerfs pool.
@@ -173,6 +180,14 @@ func (s SnapRAIDConfig) Validate() error {
 		}
 		seenSlot[d.Slot] = true
 		checkID(d.ID, d.Slot)
+		if d.SHR != nil {
+			if len(s.Parity) > 0 {
+				add("%s 은 시놀로지 디스크라 아직 패리티로 보호할 수 없습니다", d.Slot)
+			}
+			if o := d.SHR.Owner; o != 0 && (o < 1000 || o >= 65534) {
+				add("%s: shr.owner %d is not a DSM user", d.Slot, o)
+			}
+		}
 	}
 
 	if s.Cache != nil {

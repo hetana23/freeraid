@@ -24,7 +24,8 @@ const usbConfig = "/boot/config/freeraid.yaml"
 // networkRender is run by freeraid-net.service before systemd-networkd.
 // A missing or broken USB config leaves only the image's DHCP default.
 func networkRender(cfgPath string) error {
-	eraseSettings(filepath.Dir(cfgPath))
+	dir := filepath.Dir(cfgPath)
+	restoreSettings(dir, eraseSettings(dir))
 	cfg, err := config.Load(cfgPath, true)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "freeraid: network settings not read, using DHCP:", err)

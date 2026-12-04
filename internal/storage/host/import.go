@@ -57,11 +57,14 @@ func (b *Backend) Fingerprint(ctx context.Context) (string, error) {
 
 // PlanOp implements storage.Planner.
 func (b *Backend) PlanOp(ctx context.Context, op string, params json.RawMessage) (storage.Plan, error) {
-	if b.setup == nil || (op != OpImport && op != OpCreate) {
+	if b.setup == nil || (op != OpImport && op != OpCreate && op != OpKeepSHR) {
 		return storage.Plan{}, fmt.Errorf("%w: %s", storage.ErrUnknownOp, op)
 	}
-	if op == OpCreate {
+	switch op {
+	case OpCreate:
 		return b.planCreateOp(ctx, params)
+	case OpKeepSHR:
+		return b.planKeepSHR(ctx, params)
 	}
 	if !b.setup.Writable {
 		return storage.Plan{}, &storage.RefusedError{Reason: arrayconf.NotWritable}
@@ -220,6 +223,8 @@ func (b *Backend) ApplyOp(ctx context.Context, p storage.Plan, report func(stora
 		return b.saveAndRestart(sc, report)
 	case OpCreate:
 		return b.applyCreate(ctx, p, report)
+	case OpKeepSHR:
+		return b.applyKeepSHR(ctx, p, report)
 	}
 	return fmt.Errorf("%w: %s", storage.ErrUnknownOp, p.Op)
 }

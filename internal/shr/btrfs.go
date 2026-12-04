@@ -55,25 +55,26 @@ var (
 	castagnoli = crc32.MakeTable(crc32.Castagnoli)
 )
 
-// ClearFlags clears the flags mainline Linux does not know. dev must be a
-// throw-away overlay: the original disk is never given to this function.
-func ClearFlags(dev readWriterAt) (Fixed, error) {
+// openBtrfs reads the superblock and the block map. The root tree's address
+// is returned too.
+func openBtrfs(dev readWriterAt) (*btrfs, uint64, error) {
+	b := &btrfs{dev: dev, seen: map[uint64]bool{}}
 	sb := make([]byte, 4096)
 	if _, err := dev.ReadAt(sb, superAt); err != nil {
-		return Fixed{}, err
+		return b, 0, err
 	}
 	if string(sb[64:72]) != "_BHRfS_M" {
-		return Fixed{}, errors.New("not btrfs")
+		return b, 0, errors.New("not btrfs")
 	}
 	if t := le.Uint16(sb[196:]); t != 0 {
-		return Fixed{}, fmt.Errorf("checksum type %d is not supported", t)
+		return b, 0, fmt.Errorf("checksum type %d is not supported", t)
 	}
 	if n := le.Uint64(sb[136:]); n != 1 {
-		return Fixed{}, fmt.Errorf("%d devices in one btrfs are not supported", n)
+		return b, 0, fmt.Errorf("%d devices in one btrfs are not supported", n)
 	}
-	b := &btrfs{dev: dev, nodeSize: int(le.Uint32(sb[148:])), seen: map[uint64]bool{}}
+	b.nodeSize = int(le.Uint32(sb[148:]))
 	if b.nodeSize < 4096 || b.nodeSize > 65536 {
-		return Fixed{}, fmt.Errorf("node size %d", b.nodeSize)
+		return b, 0, fmt.Errorf("node size %d", b.nodeSize)
 	}
 	b.fixed.Dirty = le.Uint64(sb[96:]) != 0
 	b.fixed.Compat = fmt.Sprintf("compat=%#x compat_ro=%#x incompat=%#x", le.Uint64(sb[172:]), le.Uint64(sb[180:]), le.Uint64(sb[188:]))
@@ -83,12 +84,12 @@ func ClearFlags(dev readWriterAt) (Fixed, error) {
 	if n := int(le.Uint32(sb[160:])); n <= 2048 {
 		arr = arr[:n]
 	} else {
-		return b.fixed, errors.New("bad system chunk array")
+		return b, 0, errors.New("bad system chunk array")
 	}
 	for len(arr) >= 17+48 {
 		n, err := b.addChunk(le.Uint64(arr[9:]), arr[17:])
 		if err != nil {
-			return b.fixed, err
+			return b, 0, err
 		}
 		arr = arr[17+n:]
 	}
@@ -100,11 +101,17 @@ func ClearFlags(dev readWriterAt) (Fixed, error) {
 		return false, nil
 	})
 	if err != nil {
-		return b.fixed, fmt.Errorf("chunk tree: %w", err)
+		return b, 0, fmt.Errorf("chunk tree: %w", err)
 	}
+	return b, le.Uint64(sb[80:]), nil
+}
 
-	var trees []uint64
-	err = b.walk(le.Uint64(sb[80:]), func(key key, item []byte) (bool, error) {
+// roots visits the root tree and returns the file trees. Flags are counted,
+// and cleared when clear is set.
+func (b *btrfs) roots(at uint64, clear bool) (trees []uint64, err error) {
+	b.fixed.Roots = 0
+	b.seen = map[uint64]bool{}
+	err = b.walk(at, func(key key, item []byte) (bool, error) {
 		if key.typ != keyRootItem || len(item) < 239 {
 			return false, nil
 		}
@@ -112,10 +119,34 @@ func ClearFlags(dev readWriterAt) (Fixed, error) {
 		if (key.id == 5 || key.id >= 256 && key.id < 1<<63) && le.Uint32(item[216:]) > 0 {
 			trees = append(trees, le.Uint64(item[176:]))
 		}
-		return clearBits(item[208:], rootFlagMask, &b.fixed.Roots), nil
+		return clearBits(item[208:], rootFlagMask, &b.fixed.Roots) && clear, nil
 	})
 	if err != nil {
-		return b.fixed, fmt.Errorf("root tree: %w", err)
+		err = fmt.Errorf("root tree: %w", err)
+	}
+	return trees, err
+}
+
+// CheckFlags counts the volumes and shared folders with unknown flags. It is
+// quick and changes nothing.
+func CheckFlags(dev readWriterAt) (Fixed, error) {
+	b, at, err := openBtrfs(dev)
+	if err == nil {
+		_, err = b.roots(at, false)
+	}
+	return b.fixed, err
+}
+
+// ClearFlags clears the flags mainline Linux does not know. The root tree
+// comes last: it tells whether there is still something to do.
+func ClearFlags(dev readWriterAt) (Fixed, error) {
+	b, at, err := openBtrfs(dev)
+	if err != nil {
+		return b.fixed, err
+	}
+	trees, err := b.roots(at, false)
+	if err != nil {
+		return b.fixed, err
 	}
 	for _, t := range trees {
 		b.fixed.Trees++
@@ -129,7 +160,8 @@ func ClearFlags(dev readWriterAt) (Fixed, error) {
 			return b.fixed, fmt.Errorf("file tree: %w", err)
 		}
 	}
-	return b.fixed, nil
+	_, err = b.roots(at, true)
+	return b.fixed, err
 }
 
 func clearBits(p []byte, mask uint64, count *int) bool {
@@ -244,6 +276,12 @@ func (b *btrfs) walk(logical uint64, visit func(key, []byte) (bool, error)) erro
 	for _, p := range at {
 		if _, err := b.dev.WriteAt(n, p); err != nil {
 			return err
+		}
+		// One copy after the other: a power cut leaves one of them whole.
+		if f, ok := b.dev.(interface{ Sync() error }); ok {
+			if err := f.Sync(); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

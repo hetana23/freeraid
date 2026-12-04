@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/freeraid/freeraid/internal/config"
+	"github.com/freeraid/freeraid/internal/shr"
 )
 
 // UnitDir is where generated mount units go. /run is in RAM, which matches
@@ -23,13 +24,19 @@ const ConfPath = "/etc/snapraid.conf"
 
 // Disk is one configured array member.
 type Disk struct {
-	Name string // parity1, disk1, ...
-	ID   string // /dev/disk/by-id name of the whole disk
-	Dir  string // mount point
+	Name string          // parity1, disk1, ...
+	ID   string          // /dev/disk/by-id name of the whole disk
+	Dir  string          // mount point
+	SHR  *config.SHRSlot // a Synology disk used as it is
 }
 
 // Partition is the device path of the disk's single partition.
-func (d Disk) Partition() string { return "/dev/disk/by-id/" + d.ID + "-part1" }
+func (d Disk) Partition() string {
+	if d.SHR != nil {
+		return shr.Device(d.Name)
+	}
+	return "/dev/disk/by-id/" + d.ID + "-part1"
+}
 
 // Unit is the systemd mount unit name for the disk.
 func (d Disk) Unit() string { return MountUnitName(d.Dir) }
@@ -54,7 +61,7 @@ func NewLayout(s config.SnapRAIDConfig) Layout {
 		l.Parity = append(l.Parity, Disk{Name: name, ID: id, Dir: "/mnt/" + name})
 	}
 	for _, d := range s.Data {
-		l.Data = append(l.Data, Disk{Name: d.Slot, ID: d.ID, Dir: "/mnt/" + d.Slot})
+		l.Data = append(l.Data, Disk{Name: d.Slot, ID: d.ID, Dir: "/mnt/" + d.Slot, SHR: d.SHR})
 	}
 	// SnapRAID wants (parity count + 1) content copies on different disks,
 	// and refuses to run with fewer than two ("You must have at least 2
@@ -114,6 +121,10 @@ func (l Layout) SnapRAIDConf() File {
 
 // DiskUnit renders the mount unit of one parity or data disk.
 func DiskUnit(d Disk) File {
+	opts := ""
+	if d.SHR != nil {
+		opts = shr.MountOptions(d.SHR.Owner)
+	}
 	content := header + fmt.Sprintf(`[Unit]
 Description=freeRaid %s (%s)
 # A missing disk must not hold up the rest of the array.
@@ -125,8 +136,8 @@ Conflicts=umount.target
 [Mount]
 What=%s
 Where=%s
-Options=noatime,x-systemd.device-timeout=20s
-`, d.Name, d.ID, d.Partition(), d.Dir)
+Options=noatime,x-systemd.device-timeout=20s%s
+`, d.Name, d.ID, d.Partition(), d.Dir, opts)
 	return File{Path: path.Join(UnitDir, d.Unit()), Content: content}
 }
 

@@ -382,6 +382,7 @@ export interface Plan {
 	steps: PlanStep[] | null;
 	warnings: string[] | null;
 	destroys: DiskRef[] | null;
+	confirm?: string; // to tick although nothing is erased
 	fingerprint: string;
 	createdAt: string;
 	expiresAt: string;

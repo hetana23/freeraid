@@ -15,6 +15,7 @@
 
 - **Linux:** `sudo scripts/create-usb.sh` — USB 디스크 목록에서 고르면 미리보기를 보여주고 확인 후 씁니다. 시스템 디스크·마운트된 디스크·USB 가 아닌 디스크는 거부합니다. 이미 freeRaid USB 면 기존 설정(`config/`)을 먼저 백업합니다.
 - **Windows / macOS:** [balenaEtcher](https://etcher.balena.io/) 로 `freeraid-<버전>.img` 를 USB 에 씁니다 (Rufus 는 "DD 이미지" 모드).
+- **새 버전을 같은 USB 에 다시 쓰면** 관리자 계정과 설정이 첫 부팅 때 자동으로 돌아옵니다. 처음부터 새로 시작하려면 모니터 메뉴의 "Erase all settings" 를 쓰세요. USB 를 남에게 줄 때는 전체를 지우세요 (빠른 포맷으로는 설정이 남습니다).
 
 ## 2. 부팅
 

@@ -35,7 +35,7 @@ func TestSnapRAIDSectionParsesWithDefaults(t *testing.T) {
 }
 
 func TestSnapRAIDValidation(t *testing.T) {
-	ok := SnapRAIDConfig{Parity: []string{"ata-P"}, Data: []DataSlot{{"disk1", "ata-A"}}}
+	ok := SnapRAIDConfig{Parity: []string{"ata-P"}, Data: []DataSlot{{Slot: "disk1", ID: "ata-A"}}}
 	cases := map[string]struct {
 		mutate func(*SnapRAIDConfig)
 		want   string
@@ -43,7 +43,7 @@ func TestSnapRAIDValidation(t *testing.T) {
 		"no data":         {func(s *SnapRAIDConfig) { s.Data = nil }, "data disk is required"},
 		"seven parity":    {func(s *SnapRAIDConfig) { s.Parity = []string{"a", "b", "c", "d", "e", "f", "g"} }, "at most 6"},
 		"bad slot":        {func(s *SnapRAIDConfig) { s.Data[0].Slot = "media" }, "disk1..disk99"},
-		"duplicate slot":  {func(s *SnapRAIDConfig) { s.Data = append(s.Data, DataSlot{"disk1", "ata-B"}) }, "listed twice"},
+		"duplicate slot":  {func(s *SnapRAIDConfig) { s.Data = append(s.Data, DataSlot{Slot: "disk1", ID: "ata-B"}) }, "listed twice"},
 		"disk used twice": {func(s *SnapRAIDConfig) { s.Data[0].ID = "ata-P" }, "already used by parity1"},
 		"partition id":    {func(s *SnapRAIDConfig) { s.Data[0].ID = "ata-A-part1" }, "whole-disk"},
 		"path in id":      {func(s *SnapRAIDConfig) { s.Data[0].ID = "../../sda" }, "whole-disk"},
@@ -83,7 +83,7 @@ func TestNoParityIsAllowed(t *testing.T) {
 }
 
 func TestScheduleOff(t *testing.T) {
-	s := SnapRAIDConfig{Parity: []string{"ata-P"}, Data: []DataSlot{{"disk1", "ata-A"}},
+	s := SnapRAIDConfig{Parity: []string{"ata-P"}, Data: []DataSlot{{Slot: "disk1", ID: "ata-A"}},
 		Schedule: Schedule{Sync: ScheduleOff, Scrub: ScheduleOff}}
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)

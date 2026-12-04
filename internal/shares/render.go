@@ -44,6 +44,9 @@ func RenderConf(shares []config.Share, pool, passdb string) string {
 	log level = 1
 	usershare max shares = 0
 	unix password sync = no
+	# thumbnail folders on a Synology disk
+	veto files = /@eaDir/
+	delete veto files = yes
 	# macOS Finder compatibility
 	vfs objects = catia fruit streams_xattr
 	fruit:metadata = stream
