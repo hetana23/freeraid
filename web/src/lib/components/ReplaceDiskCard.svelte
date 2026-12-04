@@ -51,7 +51,7 @@
 						<select bind:value={() => chosen[d.name] ?? '', (v) => (chosen[d.name] = v)} disabled={!writable} aria-label="{d.name}의 새 디스크">
 							<option value="">새 디스크 선택…</option>
 							{#each candidates as c (c.id)}
-								<option value={c.id}>{c.name} · {bytes(c.sizeBytes)} · {c.model}</option>
+								<option value={c.id}>{c.name} · {bytes(c.sizeBytes)} · {c.model}{c.contents ? ` · ${c.contents} 있음` : ''}</option>
 							{/each}
 						</select>
 					{/if}

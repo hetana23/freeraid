@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -278,6 +279,10 @@ func (s *Server) disks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to list disks")
 		return
 	}
+	d = slices.Clone(d) // the backend may keep its slice
+	for i := range d {
+		d[i].Contents = storage.Contents(d[i])
+	}
 	writeJSON(w, http.StatusOK, d)
 }
 
@@ -445,6 +450,22 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Params = body.Params
+	// Every operation that erases disks shows what is on them.
+	if len(p.Destroys) > 0 {
+		disks, err := s.store.Disks(r.Context())
+		if err != nil {
+			slog.Error("plan: list disks", "op", body.Op, "err", err)
+			writeError(w, http.StatusInternalServerError, "failed to list disks")
+			return
+		}
+		for i := range p.Destroys {
+			for _, d := range disks {
+				if d.ID == p.Destroys[i].ID {
+					p.Destroys[i].Contents = storage.Contents(d)
+				}
+			}
+		}
+	}
 	writeJSON(w, http.StatusCreated, s.plans.Put(p))
 }
 

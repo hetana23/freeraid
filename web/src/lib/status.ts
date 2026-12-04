@@ -61,7 +61,11 @@ export function usageStatus(pct: number, warnAt = USAGE_WARN, dangerAt = USAGE_D
 export const TEMP_WARN = 45;
 export const TEMP_DANGER = 55;
 
-export function tempStatus(c: number | null | undefined): Status | 'normal' {
+// CPUs run much hotter than disks.
+export const CPU_TEMP_WARN = 80;
+export const CPU_TEMP_DANGER = 90;
+
+export function tempStatus(c: number | null | undefined, warnAt = TEMP_WARN, dangerAt = TEMP_DANGER): Status | 'normal' {
 	if (c == null) return 'unknown';
-	return c >= TEMP_DANGER ? 'danger' : c >= TEMP_WARN ? 'warn' : 'normal';
+	return c >= dangerAt ? 'danger' : c >= warnAt ? 'warn' : 'normal';
 }

@@ -32,7 +32,7 @@
 		if (m === 'create') return '';
 		const p = part1(d);
 		if (!p) return '파티션 없음';
-		if (!supported.includes(p.fstype)) return p.fstype ? `${p.fstype} 미지원` : '파일시스템 없음';
+		if (!supported.includes(p.fstype)) return d.contents ? '그대로 쓸 수 없음' : '파일시스템 없음';
 		return '';
 	}
 
@@ -78,7 +78,7 @@
 			{ label: '이름' },
 			{ label: '용량', numeric: true },
 			{ label: '모델' },
-			{ label: '파일시스템' },
+			{ label: '들어 있는 것' },
 			{ label: '상태' },
 			{ label: '역할' }
 		]}
@@ -87,13 +87,12 @@
 	>
 		{#snippet row(d)}
 			{@const why = blocker(d, mode)}
-			{@const p = part1(d)}
 			<td><strong>{d.name}</strong></td>
-			<td class="num">{bytes(p?.sizeBytes ?? d.sizeBytes)}</td>
+			<td class="num">{bytes(d.sizeBytes)}</td>
 			<td>{d.model}</td>
-			<td>{p?.fstype || '—'}{#if p?.label}<span class="muted">{` · ${p.label}`}</span>{/if}</td>
+			<td>{d.contents || '비어 있음'}</td>
 			<td>
-				{#if why}<StatusBadge status="unknown" label={why} />{:else if mode === 'create'}<StatusBadge status="warn" label="포맷 가능" />{:else}<StatusBadge status="ok" label="가져오기 가능" />{/if}
+				{#if why}<StatusBadge status="unknown" label={why} />{:else if mode === 'create' && d.contents}<StatusBadge status="danger" label="고르면 지워짐" />{:else if mode === 'create'}<StatusBadge status="ok" label="사용 가능" />{:else}<StatusBadge status="ok" label="가져오기 가능" />{/if}
 			</td>
 			<td>
 				<select
@@ -102,12 +101,16 @@
 					aria-label="{d.name} 역할"
 				>
 					<option value="none">사용 안 함</option>
-					<option value="parity">패리티</option>
-					<option value="data">데이터</option>
+					<option value="parity">패리티 (고장 대비)</option>
+					<option value="data">데이터 (파일 저장)</option>
 				</select>
 			</td>
 		{/snippet}
 	</DataTable>
+
+	{#if disks.some((d) => d.contents?.includes('시놀로지'))}
+		<p class="caption warn synology">시놀로지 디스크의 파일을 옮기려면 다른 빈 디스크로 어레이를 먼저 만드세요. 그러면 이 화면에 파일을 복사해 오는 메뉴가 나옵니다.</p>
+	{/if}
 
 	<div class="actions">
 		{#if mode === 'create'}
@@ -121,6 +124,9 @@
 			</label>
 		{/if}
 		<span class="muted caption">패리티 {parity.length}개 · 데이터 {data.length}개 선택</span>
+		{#if parity.length > 0 && data.length === 0}
+			<span class="caption warn">파일을 저장할 디스크가 없습니다 — 디스크를 하나만 쓰려면 패리티 대신 데이터로 고르세요</span>
+		{/if}
 		{#if ready && parity.length === 0}
 			<span class="caption warn">패리티 없음 — 보호되지 않습니다</span>
 		{/if}
@@ -147,6 +153,10 @@
 </Card>
 
 <style>
+	.synology {
+		margin-top: var(--sp-3);
+	}
+
 	.intro {
 		margin-bottom: var(--sp-3);
 	}

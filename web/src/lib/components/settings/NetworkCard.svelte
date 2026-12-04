@@ -310,7 +310,8 @@
 		box-shadow: inset 0 -2px 0 var(--accent-start);
 	}
 
-	.check {
+	.check,
+	.form > label.check {
 		display: flex;
 		gap: var(--sp-2);
 		align-items: flex-start;

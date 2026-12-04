@@ -54,6 +54,8 @@ type Disk struct {
 	System bool `json:"system"`
 	// Partitions on the disk (only filled by discovery).
 	Partitions []Partition `json:"partitions"`
+	// Contents is what the disk holds now, in plain words (see Contents; filled by the API).
+	Contents string `json:"contents,omitempty"`
 	// Wear is SSD/NVMe wear from SMART (nil for HDDs or when unknown).
 	Wear *SSDWear `json:"wear,omitempty"`
 }

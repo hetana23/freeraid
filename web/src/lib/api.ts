@@ -24,6 +24,7 @@ export interface Disk {
 	transport: string;
 	system: boolean; // holds the running OS — never assign to the array
 	partitions: Partition[] | null;
+	contents?: string; // what the disk holds now, e.g. 시놀로지 데이터
 	wear?: SSDWear | null; // SSDs: from SMART
 }
 
@@ -370,6 +371,7 @@ export interface DiskRef {
 	model: string;
 	serial: string;
 	sizeBytes: number;
+	contents?: string; // what would be lost
 }
 
 // A previewed operation (design §6.1): nothing changes until applied.

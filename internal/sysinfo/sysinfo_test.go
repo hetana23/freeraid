@@ -1,6 +1,7 @@
 package sysinfo
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -45,6 +46,22 @@ func TestSampleFromFakeProc(t *testing.T) {
 	}
 	if got.UptimeSeconds != 1234 || got.Load1 != 0.42 {
 		t.Errorf("uptime/load = %d/%v", got.UptimeSeconds, got.Load1)
+	}
+}
+
+// AMD PCs have no thermal zone for the CPU, only the k10temp sensor.
+func TestCPUTempFromHwmon(t *testing.T) {
+	dir := t.TempDir()
+	for i, name := range []string{"nvme", "k10temp"} {
+		d := fmt.Sprintf("class/hwmon/hwmon%d", i)
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeProc(t, dir, d+"/name", name+"\n")
+		writeProc(t, dir, d+"/temp1_input", fmt.Sprintf("%d\n", 41000+i*10000))
+	}
+	if c := (&Sampler{sysDir: dir}).readTemp(); c == nil || *c != 51 {
+		t.Errorf("cpu temp = %v, want 51", c)
 	}
 }
 

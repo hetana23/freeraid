@@ -15,7 +15,7 @@
 	import { ago, bytes, duration, jobKindLabel, percent, rate } from '#lib/format.ts';
 	import Button from '#lib/ui/Button.svelte';
 	import PlanDialog from '#lib/ui/PlanDialog.svelte';
-	import { diskWord, statusOf, tempStatus } from '#lib/status.ts';
+	import { CPU_TEMP_DANGER, CPU_TEMP_WARN, diskWord, statusOf, tempStatus } from '#lib/status.ts';
 	import Card from '#lib/ui/Card.svelte';
 	import UsageBar from '#lib/ui/UsageBar.svelte';
 	import StatusBadge from '#lib/ui/StatusBadge.svelte';
@@ -120,7 +120,7 @@
 			<dl class="metrics">
 				<div>
 					<dt>CPU 온도</dt>
-					<dd class="metric temp {tempStatus(cpuTemp)}">{cpuTemp == null ? '—' : `${cpuTemp}°C`}</dd>
+					<dd class="metric temp {tempStatus(cpuTemp, CPU_TEMP_WARN, CPU_TEMP_DANGER)}">{cpuTemp == null ? '—' : `${cpuTemp}°C`}</dd>
 				</div>
 				<div>
 					<dt>가동 시간</dt>
@@ -248,7 +248,7 @@
 						{#if d.role === 'parity'}
 							<span class="muted">패리티</span>
 						{:else if d.role === 'unassigned'}
-							<span class="muted">{d.system ? '시스템 디스크' : '미할당'}</span>
+							<span class="muted">{d.system ? '시스템' : '미할당'}</span>
 						{:else}
 							<div class="usage-inline"><UsageBar value={used} /><span class="num">{used}%</span></div>
 						{/if}

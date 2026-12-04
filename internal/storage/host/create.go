@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/freeraid/freeraid/internal/config"
@@ -125,6 +126,7 @@ func planCreate(cp CreateParams, disks []storage.Disk) (config.SnapRAIDConfig, [
 
 	plan := storage.Plan{Title: "새 어레이 만들기 (포맷)"}
 	var existing []string
+	importable := false
 	for _, t := range targets {
 		plan.Destroys = append(plan.Destroys, storage.DiskRef{Slot: t.slot, ID: t.disk.ID, Device: t.disk.Device,
 			Model: t.disk.Model, Serial: t.disk.Serial, SizeBytes: t.disk.SizeBytes})
@@ -132,14 +134,11 @@ func planCreate(cp CreateParams, disks []storage.Disk) (config.SnapRAIDConfig, [
 			Title:       fmt.Sprintf("%s = %s (%s, %s): 파티션 테이블 초기화 → GPT 파티션 1개 → %s 포맷 (라벨 %s)", t.slot, t.disk.Name, t.disk.Model, gb(t.disk.SizeBytes), t.fs, t.label),
 			Destructive: true,
 		})
+		if c := storage.Contents(t.disk); c != "" {
+			existing = append(existing, fmt.Sprintf("%s(%s)", t.disk.Name, c))
+		}
 		for _, p := range t.disk.Partitions {
-			if p.FSType != "" {
-				desc := p.FSType
-				if p.Label != "" {
-					desc += " '" + p.Label + "'"
-				}
-				existing = append(existing, fmt.Sprintf("%s(%s)", t.disk.Name, desc))
-			}
+			importable = importable || slices.Contains([]string{"xfs", "ext4", "btrfs"}, p.FSType)
 		}
 	}
 	plan.Steps = append(plan.Steps,
@@ -151,8 +150,11 @@ func planCreate(cp CreateParams, disks []storage.Disk) (config.SnapRAIDConfig, [
 		plan.Warnings = append(plan.Warnings, noParityWarning)
 	}
 	if len(existing) > 0 {
-		plan.Warnings = append(plan.Warnings, "다음 디스크에 파일시스템이 있습니다: "+strings.Join(existing, ", ")+
-			" — 지키고 싶은 데이터가 있다면 취소하고 \"가져오기\"를 쓰세요")
+		w := "다음 디스크에 데이터가 있습니다: " + strings.Join(existing, ", ") + " — 지키고 싶은 파일이 있다면 취소하세요"
+		if importable {
+			w += ". 파일(xfs, ext4, btrfs)이 있는 디스크는 \"가져오기\"로 그대로 쓸 수 있습니다"
+		}
+		plan.Warnings = append(plan.Warnings, w)
 	}
 	return sc, targets, problems, plan
 }

@@ -39,6 +39,7 @@ type DiskRef struct {
 	Model     string `json:"model"`
 	Serial    string `json:"serial"`
 	SizeBytes uint64 `json:"sizeBytes"`
+	Contents  string `json:"contents,omitempty"` // what would be lost (filled by the API)
 }
 
 // Planner is implemented by backends that support planned operations.

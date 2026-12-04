@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -175,10 +176,24 @@ func (s *Sampler) readUptime() (int64, error) {
 	return int64(v), err
 }
 
-// readTemp returns the first thermal zone's temperature, if the kernel
-// exposes one (often missing in VMs and WSL).
+// readTemp returns the CPU temperature: the CPU's own sensor (AMD k10temp,
+// Intel coretemp), else the first thermal zone. Often missing in VMs and WSL.
 func (s *Sampler) readTemp() *int {
-	b, err := os.ReadFile(s.sysDir + "/class/thermal/thermal_zone0/temp")
+	names, _ := filepath.Glob(s.sysDir + "/class/hwmon/hwmon*/name")
+	for _, n := range names {
+		b, _ := os.ReadFile(n)
+		switch strings.TrimSpace(string(b)) {
+		case "k10temp", "coretemp":
+			if c := milliC(filepath.Join(filepath.Dir(n), "temp1_input")); c != nil {
+				return c
+			}
+		}
+	}
+	return milliC(s.sysDir + "/class/thermal/thermal_zone0/temp")
+}
+
+func milliC(path string) *int {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}

@@ -61,6 +61,6 @@ export function health(
 	if (warn.length) return { status: 'warn', label: '경고', issues: warn };
 	// No array yet (e.g. the read-only "host" backend): nothing is wrong, but
 	// nothing is protected either, so don't claim "Healthy".
-	if (!configured) return { status: 'unknown', label: 'Not configured', issues: ['어레이가 구성되지 않았습니다'] };
+	if (!configured) return { status: 'unknown', label: '어레이 없음', issues: ['어레이가 구성되지 않았습니다'] };
 	return { status: 'ok', label: '정상', issues: [] };
 }

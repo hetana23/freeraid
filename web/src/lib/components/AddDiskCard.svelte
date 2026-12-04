@@ -55,11 +55,12 @@
 	{#if candidates.length === 0}
 		<p class="muted">추가할 수 있는 디스크가 없습니다. 새 디스크를 연결하면 여기에 나타납니다.</p>
 	{:else}
-		<DataTable caption="추가할 수 있는 디스크" columns={[{ label: '이름' }, { label: '용량', numeric: true }, { label: '모델' }, { label: '추가', hideLabel: true }]} rows={candidates} key={(d) => d.id}>
+		<DataTable caption="추가할 수 있는 디스크" columns={[{ label: '이름' }, { label: '용량', numeric: true }, { label: '모델' }, { label: '들어 있는 것' }, { label: '추가', hideLabel: true }]} rows={candidates} key={(d) => d.id}>
 			{#snippet row(d)}
 				<td><strong>{d.name}</strong></td>
 				<td class="num">{bytes(d.sizeBytes)}</td>
 				<td>{d.model}</td>
+				<td>{d.contents || '비어 있음'}</td>
 				<td class="actions">
 					{#if tooBigForData(d)}
 						<Button disabled={!writable} title={!writable ? disabledTitle : `${smallestParity?.name}(${bytes(smallestParity?.sizeBytes ?? 0)})보다 커서 데이터로는 쓸 수 없습니다. 이 디스크를 패리티로 쓰고 지금 패리티 디스크를 데이터로 돌립니다.`} onclick={() => swap(d)}>패리티를 이 디스크로 옮기기…</Button>

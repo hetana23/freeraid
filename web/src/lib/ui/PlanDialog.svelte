@@ -116,6 +116,7 @@
 							<strong>{d.slot || d.device}</strong>
 							<span>{bytes(d.sizeBytes)} · {d.model}</span>
 							<span class="muted">{d.device}</span>
+							{#if d.contents}<span class="lost">지금 들어 있음: {d.contents}</span>{/if}
 						</li>
 					{/each}
 				</ul>
@@ -208,6 +209,12 @@
 		gap: var(--sp-1) var(--sp-3);
 		padding: var(--sp-2) 0;
 		border-top: 1px solid var(--border);
+	}
+
+	.lost {
+		flex-basis: 100%;
+		color: var(--danger);
+		font-weight: 600;
 	}
 
 	.ack {

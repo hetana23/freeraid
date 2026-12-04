@@ -105,13 +105,14 @@
 		{#if candidates.length === 0}
 			<p class="muted">쓸 수 있는 디스크가 없습니다. SSD를 연결하면 여기에 나타납니다.</p>
 		{:else}
-			<DataTable caption="캐시로 쓸 수 있는 디스크" columns={[{ label: '선택', hideLabel: true }, { label: '이름' }, { label: '종류' }, { label: '용량', numeric: true }, { label: '모델' }]} rows={candidates} key={(d) => d.id}>
+			<DataTable caption="캐시로 쓸 수 있는 디스크" columns={[{ label: '선택', hideLabel: true }, { label: '이름' }, { label: '종류' }, { label: '용량', numeric: true }, { label: '모델' }, { label: '들어 있는 것' }]} rows={candidates} key={(d) => d.id}>
 				{#snippet row(d)}
 					<td><input type="checkbox" aria-label={`${d.name} 선택`} checked={picked.includes(d.id)} disabled={!writable} onchange={(e) => toggle(d.id, e.currentTarget.checked)} /></td>
 					<td><strong>{d.name}</strong></td>
 					<td>{kind(d)}{#if d.rotational}<span class="warn">{' · 느림'}</span>{/if}</td>
 					<td class="num">{bytes(d.sizeBytes)}</td>
 					<td>{d.model}</td>
+					<td>{d.contents || '비어 있음'}</td>
 				{/snippet}
 			</DataTable>
 			<div class="create">

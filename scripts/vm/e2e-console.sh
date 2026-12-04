@@ -8,12 +8,14 @@ source scripts/vm/netlib.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pull_file /boot/config/freeraid.yaml "$T/array.yaml"
 grep -q 'backend: snapraid' "$T/array.yaml" || { echo "FAIL: no array config"; exit 1; }
+# The helpers below use HTTPS; the create test leaves a config without it.
+grep -q tls_listen "$T/array.yaml" || sed -i 's/^\( *\)listen: .*/&\n\1tls_listen: ":443"/' "$T/array.yaml"
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
 	make image-dev > "$T/build.log" 2>&1 && make usb-img vhdx >/dev/null 2>&1 || { echo "FAIL: build"; tail -5 "$T/build.log"; exit 1; }
 	vm_update_boot
-	push_file "$T/array.yaml" /boot/config/freeraid.yaml
-	con 'systemctl restart freeraidd; sleep 10; echo ok' >/dev/null
 fi
+push_file "$T/array.yaml" /boot/config/freeraid.yaml
+con 'systemctl restart freeraidd; sleep 10; echo ok' >/dev/null
 keys() { # each argument is typed key by key, then Enter (TypeText arrives garbled in Linux)
 	local c="\$k=Get-CimInstance -Namespace root\\virtualization\\v2 -ClassName Msvm_ComputerSystem -Filter \"ElementName='$FR_VM'\" | Get-CimAssociatedInstance -ResultClassName Msvm_Keyboard;" a
 	c+="function K(\$m,\$n){Invoke-CimMethod -InputObject \$k -MethodName \$m -Arguments @{keyCode=[uint32]\$n} | Out-Null};"

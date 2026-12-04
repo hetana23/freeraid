@@ -72,6 +72,6 @@ describe('health', () => {
 		expect(h.issues).toEqual(expect.arrayContaining(['disk1 50°C', 'disk1 공간 부족']));
 	});
 	it('does not call an unconfigured system healthy', () => {
-		expect(health(array({ dataDisks: 0 }), []).label).toBe('Not configured');
+		expect(health(array({ dataDisks: 0 }), []).label).toBe('어레이 없음');
 	});
 });
