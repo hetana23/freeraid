@@ -7,10 +7,12 @@
 	import { api, type AuthStatus } from '#lib/api.ts';
 	import X from '@lucide/svelte/icons/x';
 	import StatusBadge from '#lib/ui/StatusBadge.svelte';
+	import PowerDialog from '#lib/components/PowerDialog.svelte';
 	import UsageBar from '#lib/ui/UsageBar.svelte';
 	import Search from '@lucide/svelte/icons/search';
 	import Bell from '@lucide/svelte/icons/bell';
-	import User from '@lucide/svelte/icons/user';
+	import Power from '@lucide/svelte/icons/power';
+	import RotateCw from '@lucide/svelte/icons/rotate-cw';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import Menu from '@lucide/svelte/icons/menu';
 	import Sun from '@lucide/svelte/icons/sun';
@@ -79,7 +81,16 @@
 		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
 
 	let h = $derived(health(array.data, disks.data, system.data?.configSource, system.data?.configWarnings ?? []));
-	let menuOpen = $state(false);
+	let menuOpen = $state(false); // narrow screens: everything in one menu
+	let powerOpen = $state(false);
+	let power = $state<'reboot' | 'shutdown' | null>(null);
+	function closeMenus() {
+		menuOpen = powerOpen = false;
+	}
+	function askPower(what: 'reboot' | 'shutdown') {
+		closeMenus();
+		power = what;
+	}
 	let themeLabel = $derived(theme.value === 'dark' ? '라이트 테마로 전환' : '다크 테마로 전환');
 
 	let jobText = $derived.by(() => {
@@ -117,6 +128,27 @@
 	<title>{system.data?.hostname ?? 'freeRaid'} · freeRaid</title>
 </svelte:head>
 
+<svelte:window
+	onclick={(e) => {
+		if (!(e.target as Element).closest?.('[data-menu]')) closeMenus();
+	}}
+	onkeydown={(e) => {
+		if (e.key === 'Escape') closeMenus();
+	}}
+/>
+
+{#snippet powerItems()}
+	{#if auth?.loggedIn}
+		<li><button type="button" onclick={logout}><LogOut /> 로그아웃</button></li>
+		<li class="menu__line" role="separator"></li>
+	{/if}
+	<li><button type="button" disabled={!system.data?.writable || !!running} onclick={() => askPower('reboot')}><RotateCw /> 다시 시작</button></li>
+	<li><button type="button" class="danger" disabled={!system.data?.writable || !!running} onclick={() => askPower('shutdown')}><Power /> 종료</button></li>
+	{#if running}<li class="menu__note">작업이 끝난 뒤에 할 수 있습니다</li>{/if}
+{/snippet}
+
+{#if power}<PowerDialog what={power} onclose={() => (power = null)} />{/if}
+
 <div class="shell">
 	<header class="header">
 		<div class="header__inner">
@@ -135,13 +167,27 @@
 					{#if theme.value === 'dark'}<Sun />{:else}<Moon />{/if}
 				</button>
 				<button type="button" class="icon-btn" aria-label="알림"><Bell /></button>
-				{#if auth?.loggedIn}
-					<button type="button" class="icon-btn" aria-label="로그아웃" title="로그아웃" onclick={logout}><LogOut /></button>
-				{:else}
-					<button type="button" class="icon-btn" aria-label="사용자 메뉴" title={auth?.trusted ? '이 기기에서는 로그인 없이 관리할 수 있습니다' : undefined}><User /></button>
-				{/if}
+				<div class="power" data-menu>
+					<button
+						type="button"
+						class="icon-btn"
+						aria-label="로그아웃, 다시 시작, 종료"
+						title="로그아웃 · 다시 시작 · 종료"
+						aria-expanded={powerOpen}
+						aria-controls="power-menu"
+						onclick={() => (powerOpen = !powerOpen)}
+					>
+						<Power />
+					</button>
+					{#if powerOpen}
+						<ul class="menu" id="power-menu">
+							{#if auth?.loggedIn && auth.username}<li class="menu__note">{auth.username}</li>{/if}
+							{@render powerItems()}
+						</ul>
+					{/if}
+				</div>
 			</div>
-			<div class="header__menu icon-md">
+			<div class="header__menu icon-md" data-menu>
 				<button
 					type="button"
 					class="icon-btn"
@@ -162,7 +208,8 @@
 							</button>
 						</li>
 						<li><button type="button"><Bell /> 알림</button></li>
-						{#if auth?.loggedIn}<li><button type="button" onclick={logout}><LogOut /> 로그아웃</button></li>{/if}
+						<li class="menu__line" role="separator"></li>
+						{@render powerItems()}
 					</ul>
 				{/if}
 			</div>
@@ -278,8 +325,12 @@
 
 	.header__actions {
 		display: flex;
-		gap: var(--sp-1);
+		gap: var(--sp-3);
 		margin-left: auto;
+	}
+
+	.power {
+		position: relative;
 	}
 
 	.header__menu {
@@ -313,8 +364,11 @@
 		position: absolute;
 		right: 0;
 		top: calc(100% + var(--sp-1));
+		display: grid;
+		gap: var(--sp-2);
+		min-width: 12rem;
 		margin: 0;
-		padding: var(--sp-1);
+		padding: var(--sp-2);
 		list-style: none;
 		background: var(--surface);
 		border: 1px solid var(--border);
@@ -336,8 +390,28 @@
 		transition: background-color var(--duration) ease-out;
 	}
 
-	.menu button:hover {
+	.menu button:hover:not(:disabled) {
 		background-color: var(--surface-2);
+	}
+
+	.menu button:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+
+	.menu .danger {
+		color: var(--danger);
+	}
+
+	.menu__note {
+		padding: var(--sp-1) var(--sp-3);
+		font-size: var(--fs-caption);
+		color: var(--text-muted);
+	}
+
+	.menu__line {
+		height: 1px;
+		background: var(--border);
 	}
 
 	.tabs {
