@@ -3,6 +3,7 @@
 package shr
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -213,19 +214,28 @@ func (b *btrfs) physical(logical uint64) []int64 {
 	return nil
 }
 
-// read returns a good copy of a tree block.
-func (b *btrfs) read(logical uint64) ([]byte, []int64, error) {
-	at := b.physical(logical)
-	for _, p := range at {
+// read returns the newest good copy of a tree block, and where it is. Another
+// copy can be older (a write the disk lost): it must not replace the new one.
+func (b *btrfs) read(logical uint64) (best []byte, at []int64, err error) {
+	for _, p := range b.physical(logical) {
 		n := make([]byte, b.nodeSize)
 		if _, err := b.dev.ReadAt(n, p); err != nil {
 			continue
 		}
-		if le.Uint64(n[48:]) == logical && crc32.Checksum(n[32:], castagnoli) == le.Uint32(n) {
-			return n, at, nil
+		if le.Uint64(n[48:]) != logical || crc32.Checksum(n[32:], castagnoli) != le.Uint32(n) {
+			continue
+		}
+		switch {
+		case best != nil && bytes.Equal(n, best):
+			at = append(at, p)
+		case best == nil || le.Uint64(n[80:]) > le.Uint64(best[80:]):
+			best, at = n, []int64{p}
 		}
 	}
-	return nil, nil, fmt.Errorf("block %d cannot be read", logical)
+	if best == nil {
+		return nil, nil, fmt.Errorf("block %d cannot be read", logical)
+	}
+	return best, at, nil
 }
 
 // walk visits every item below a tree block. visit returns true when it

@@ -18,6 +18,9 @@ func synologyEnv(t *testing.T, disks ...string) *env {
 	t.Helper()
 	e := newEnv(t)
 	addEnv(t, e)
+	e.b.readable = func(_ context.Context, _ sysexec.Runner, dev, _, _, _ string, _ func(storage.Progress)) (string, func(), error) {
+		return dev, func() {}, nil
+	}
 	e.mountAll()
 	l := e.b.lister.(*fakeLister)
 	md := func(uuid, name, level string, n int) sysexec.Result {
@@ -41,7 +44,7 @@ func TestRAIDSourcesGroupsSynologyArrays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(src) != 1 || src[0].Host != "DiskStation" || len(src[0].Arrays) != 2 || src[0].Problem != "" {
+	if len(src) != 1 || src[0].Host != "DiskStation-aaaa" || len(src[0].Arrays) != 2 || src[0].Problem != "" {
 		t.Fatalf("sources = %+v", src)
 	}
 	a := src[0].Arrays
@@ -61,7 +64,7 @@ func TestRAIDSourceMissingDisks(t *testing.T) {
 	if len(src) != 1 || !strings.Contains(src[0].Problem, "3개 중 1개") {
 		t.Fatalf("sources = %+v", src)
 	}
-	_, err := e.b.PlanOp(context.Background(), OpCopyIn, []byte(`{"raid":"DiskStation"}`))
+	_, err := e.b.PlanOp(context.Background(), OpCopyIn, []byte(`{"raid":"DiskStation-aaaa"}`))
 	var r *storage.RefusedError
 	if !errors.As(err, &r) {
 		t.Errorf("err = %v", err)
@@ -76,7 +79,7 @@ func TestCopyInFromSynologyIsReadOnlyAndTornDown(t *testing.T) {
 	e.run.out["-o vg_name --config "+lvmConfig(nil)+" /dev/md/frimport1"] = sysexec.Result{Output: []byte("  vg1000\n")}
 	e.run.out["vg_name,lv_name,lv_path --config "+lvmConfig([]string{"vg1000"})+" vg1000"] = sysexec.Result{Output: []byte("  vg1000|volume_1|/dev/vg1000/volume_1\n")}
 	e.run.out["-s TYPE /dev/vg1000/volume_1"] = sysexec.Result{Output: []byte("btrfs\n")}
-	e.mounts["/mnt/import/DiskStation-volume_1"] = mountInfo{FSType: "btrfs"}
+	e.mounts["/mnt/import/DiskStation-aaaa-volume_1"] = mountInfo{FSType: "btrfs"}
 	var rsync []string
 	e.b.lineRun = func(_ context.Context, _ func(string), name string, args ...string) (sysexec.Result, error) {
 		e.run.mu.Lock()
@@ -86,18 +89,19 @@ func TestCopyInFromSynologyIsReadOnlyAndTornDown(t *testing.T) {
 		return sysexec.Result{}, nil
 	}
 	ctx := context.Background()
-	p, err := e.b.PlanOp(ctx, OpCopyIn, []byte(`{"raid":"DiskStation"}`))
+	p, err := e.b.PlanOp(ctx, OpCopyIn, []byte(`{"raid":"DiskStation-aaaa"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Destroys) != 0 || !strings.Contains(p.Title, "/mnt/user/imported-DiskStation") {
+	if len(p.Destroys) != 0 || !strings.Contains(p.Title, "/mnt/user/imported-DiskStation-aaaa") {
 		t.Fatalf("plan = %+v", p)
 	}
-	p.Params = []byte(`{"raid":"DiskStation"}`)
+	p.Params = []byte(`{"raid":"DiskStation-aaaa"}`)
 	if err := e.b.ApplyOp(ctx, p, func(storage.Progress) {}); err != nil {
 		t.Fatal(err)
 	}
 	calls := strings.Join(e.run.calls, "\n")
+	calls = calls[strings.Index(calls, "mdadm --assemble"):] // after cleaning up older copies
 	idx := func(s string) int {
 		i := strings.Index(calls, s)
 		if i < 0 {
@@ -108,7 +112,7 @@ func TestCopyInFromSynologyIsReadOnlyAndTornDown(t *testing.T) {
 	asm := idx("mdadm --assemble --readonly --run /dev/md/frimport0 --uuid=aaaa:5")
 	act := idx(`vgchange -ay --config ` + lvmConfig([]string{"vg1000"}))
 	cp := idx("RSYNC")
-	umount := idx("systemctl stop mnt-import-DiskStation\\x2dvolume_1.mount")
+	umount := idx("systemctl stop mnt-import-DiskStation\\x2daaaa\\x2dvolume_1.mount")
 	deact := idx("vgchange -an")
 	stop := idx("mdadm --stop /dev/md/frimport0")
 	if !(asm < act && act < cp && cp < umount && umount < deact && deact < stop) {
@@ -117,7 +121,7 @@ func TestCopyInFromSynologyIsReadOnlyAndTornDown(t *testing.T) {
 	if !strings.Contains(lvmConfig([]string{"vg1000"}), `metadata_read_only = 1`) || !strings.Contains(lvmConfig([]string{"vg1000"}), `read_only_volume_list = [ "vg1000" ]`) {
 		t.Error("LVM must be read-only")
 	}
-	if rsync[len(rsync)-1] != "/mnt/user/imported-DiskStation/volume_1/" || !strings.Contains(strings.Join(rsync, " "), "--exclude=@eaDir") {
+	if rsync[len(rsync)-1] != "/mnt/user/imported-DiskStation-aaaa/volume_1/" || !strings.Contains(strings.Join(rsync, " "), "--exclude=@eaDir") {
 		t.Errorf("rsync args %q", rsync)
 	}
 }
@@ -128,8 +132,8 @@ func TestCopyInFromSynologyTearsDownOnFailure(t *testing.T) {
 	e.run.out["-s TYPE /dev/md/frimport0"] = sysexec.Result{Output: []byte("ext4\n")}
 	e.run.out["-s TYPE /dev/md/frimport1"] = sysexec.Result{Output: []byte("ext4\n")}
 	// no mount appears for md0 -> tempMount fails
-	p, _ := e.b.PlanOp(context.Background(), OpCopyIn, []byte(`{"raid":"DiskStation"}`))
-	p.Params = []byte(`{"raid":"DiskStation"}`)
+	p, _ := e.b.PlanOp(context.Background(), OpCopyIn, []byte(`{"raid":"DiskStation-aaaa"}`))
+	p.Params = []byte(`{"raid":"DiskStation-aaaa"}`)
 	if err := e.b.ApplyOp(context.Background(), p, func(storage.Progress) {}); err == nil {
 		t.Fatal("expected failure")
 	}

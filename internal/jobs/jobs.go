@@ -61,6 +61,10 @@ const (
 	maxHistory = 50
 )
 
+// unfinished lists the jobs a power cut must not make vanish: someone may
+// think that all files arrived and erase the old disks.
+var unfinished = map[string]bool{"copy-in": true}
+
 // Manager runs jobs one at a time and keeps their history.
 type Manager struct {
 	persistPath string
@@ -101,6 +105,9 @@ func (m *Manager) Start(kind, trigger string, fn Func) (Job, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.current, m.cancel = j, cancel
 	m.finished = make(chan struct{})
+	if unfinished[kind] {
+		m.persistLocked()
+	}
 	go m.run(ctx, j, fn, m.finished)
 	return m.snapshot(j), nil
 }
@@ -239,12 +246,21 @@ func (m *Manager) loadLocked() {
 		m.loaded = true
 		return
 	}
+	cut := false
 	seen := map[string]bool{}
 	for _, h := range m.history {
 		seen[h.ID] = true
 	}
 	for _, s := range saved {
-		if !seen[s.ID] {
+		if !seen[s.ID] && (m.current == nil || m.current.ID != s.ID) {
+			if s.State == Running {
+				cut = true
+				s.State, s.EndedAt = Failed, &s.StartedAt
+				s.Error = "중간에 끊겼습니다 (전원이 꺼졌거나 다시 시작됨). 다시 실행하면 이어서 합니다. 끝나기 전에는 원본 디스크를 지우지 마세요"
+				if m.onFinish != nil {
+					go m.onFinish(s)
+				}
+			}
 			m.history = append(m.history, s)
 		}
 	}
@@ -252,6 +268,9 @@ func (m *Manager) loadLocked() {
 		m.history = m.history[:maxHistory]
 	}
 	m.loaded = true
+	if cut {
+		m.persistLocked() // told once
+	}
 }
 
 func (m *Manager) persistLocked() {
@@ -259,7 +278,11 @@ func (m *Manager) persistLocked() {
 		return // array not up: keep history in memory until it is
 	}
 	m.loadLocked()
-	data, err := json.MarshalIndent(m.history, "", "  ")
+	all := m.history
+	if m.current != nil && unfinished[m.current.Kind] {
+		all = append([]Job{m.snapshot(m.current)}, all...)
+	}
+	data, err := json.MarshalIndent(all, "", "  ")
 	if err != nil {
 		return
 	}

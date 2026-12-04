@@ -45,6 +45,8 @@ type Backend struct {
 	lister    Lister
 	run       sysexec.Runner
 	lineRun   sysexec.LineRunner
+	jbod      func(ctx context.Context, run sysexec.Runner, name string, members []string) (string, func(), error)
+	readable  func(ctx context.Context, run sysexec.Runner, dev, fsType, dir, name string, report func(storage.Progress)) (string, func(), error)
 	byIDDir   string
 	confPath  string
 	unitDir   string
@@ -95,6 +97,8 @@ func New(s config.SnapRAIDConfig) *Backend {
 		lister:    discovery.New(),
 		run:       sysexec.Run,
 		lineRun:   sysexec.Stream,
+		jbod:      shr.JBOD,
+		readable:  shr.Readable,
 		byIDDir:   "/dev/disk/by-id",
 		confPath:  ConfPath,
 		unitDir:   UnitDir,
@@ -149,6 +153,7 @@ func (b *Backend) Start(ctx context.Context) error {
 }
 
 func (b *Backend) start(ctx context.Context) error {
+	b.clearImports(ctx)
 	found, err := b.lister.List(ctx)
 	if err != nil {
 		return fmt.Errorf("discover disks: %w", err)

@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"hash/crc32"
 	"io"
+	"math/rand/v2"
 	"os"
 	"testing"
 )
@@ -121,4 +122,71 @@ func TestClearFlagsLeavesOthersAlone(t *testing.T) {
 	if _, err := ClearFlags(make(mem, 1<<20)); err == nil {
 		t.Error("an empty disk was accepted")
 	}
+}
+
+// Whatever is damaged, ClearFlags neither crashes nor writes anything but
+// flags and checksums.
+func TestClearFlagsOnDamagedVolumes(t *testing.T) {
+	orig := volume(t)
+	setFlags(t, orig)
+	// The blocks that matter: everything in the first copy of the metadata.
+	var used []int
+	for p := 0; p+4096 <= len(orig); p += 4096 {
+		if !bytes.Equal(orig[p:p+4096], make([]byte, 4096)) {
+			used = append(used, p)
+		}
+	}
+	r := rand.New(rand.NewPCG(1, 2))
+	d := append(mem(nil), orig...)
+	ns := int(le.Uint32(orig[superAt+148:]))
+	fixed, refused := 0, 0
+	for range 4000 {
+		for range 1 + r.IntN(40) {
+			at := used[r.IntN(len(used))] + r.IntN(4096)
+			n := min(1+r.IntN(8), len(d)-at)
+			for i := range n {
+				d[at+i] = byte(r.Uint32())
+			}
+			if r.IntN(2) == 0 { // with a matching checksum, as if the kernel had written it
+				b := at &^ (ns - 1)
+				le.PutUint32(d[b:], crc32.Checksum(d[b+32:b+ns], castagnoli))
+			}
+		}
+		w := &recorder{mem: d, t: t}
+		if _, err := ClearFlags(w); err != nil {
+			refused++
+		} else {
+			fixed++
+		}
+		for _, p := range used {
+			copy(d[p:p+4096], orig[p:p+4096])
+		}
+	}
+	t.Logf("%d volumes fixed, %d refused", fixed, refused)
+}
+
+// recorder checks every write: a tree block, the same but for a few bits.
+type recorder struct {
+	mem
+	t *testing.T
+}
+
+func (r *recorder) WriteAt(p []byte, off int64) (int, error) {
+	if off < 0 || off+int64(len(p)) > int64(len(r.mem)) {
+		r.t.Fatalf("write outside the volume at %d", off)
+	}
+	old := r.mem[off : off+int64(len(p))]
+	if le.Uint64(p[48:]) != le.Uint64(old[48:]) && crc32.Checksum(old[32:], castagnoli) == le.Uint32(old) {
+		r.t.Fatalf("a healthy block at %d replaced by another one", off)
+	}
+	set := 0
+	for i := 32; i < len(p); i++ {
+		if p[i]&^old[i] != 0 {
+			set++
+		}
+	}
+	if set > 0 && crc32.Checksum(old[32:], castagnoli) == le.Uint32(old) {
+		r.t.Fatalf("bits were set at %d", off)
+	}
+	return r.mem.WriteAt(p, off)
 }

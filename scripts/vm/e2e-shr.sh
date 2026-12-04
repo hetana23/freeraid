@@ -70,8 +70,9 @@ for s in json.load(sys.stdin)['raid']:
   for a in s['arrays']: print('     ', a['name'], a['level'], a['present'], '/', a['devices'], a['members'])"
 
 echo "===== 4. copy-in from DiskStation"
-planapply '{"raid":"DiskStation"}'
-con 'cd /mnt/user/imported-DiskStation/volume_1 && find . -type f | sort; sed "s#  #  /mnt/user/imported-DiskStation/volume_1/#" /mnt/user/system/test-shr.md5 | md5sum -c; echo "  md arrays after: $(grep -c ^md /proc/mdstat)  vg1000: $(ls /dev/vg1000 2>/dev/null | wc -l)  import units: $(ls /run/systemd/system | grep -c import)"'
+SRC=$(api /api/v1/storage/import-sources | python3 -c "import sys,json; print(json.load(sys.stdin)['raid'][0]['host'])")
+planapply "{\"raid\":\"$SRC\"}"
+con 'cd /mnt/user/imported-DiskStation-*/volume_1 && find . -type f | sort; md5sum -c /mnt/user/system/test-shr.md5; echo "  md arrays after: $(grep -c ^md /proc/mdstat)  vg1000: $(ls /dev/vg1000 2>/dev/null | wc -l)  import units: $(ls /run/systemd/system | grep -c import)"'
 events > "$TMP/events.after"
 diff "$TMP/events.before" "$TMP/events.after" >/dev/null && echo "  superblock events unchanged" || { echo "  FAIL: superblocks changed"; diff "$TMP/events.before" "$TMP/events.after"; }
 
@@ -81,7 +82,7 @@ api /api/v1/storage/import-sources | python3 -c "
 import sys,json
 for s in json.load(sys.stdin)['raid']:
   print('  ', s['host'], repr(s['problem']), [(a['level'], a['present'], a['devices']) for a in s['arrays']])"
-planapply '{"raid":"DiskStation"}'
+planapply "{\"raid\":\"$SRC\"}"
 events > "$TMP/events.degraded"
 grep -v "$(basename $A)" "$TMP/events.before" | diff - "$TMP/events.degraded" >/dev/null && echo "  superblock events unchanged (remaining disks)" || { echo "  FAIL: superblocks changed"; cat "$TMP/events.degraded"; }
 

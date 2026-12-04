@@ -87,6 +87,8 @@ type RAIDArray struct {
 	Devices int      `json:"devices"` // members the array was built with
 	Present int      `json:"present"` // members connected now
 	Members []string `json:"members"` // partition names, e.g. sdg5
+	// When the array was last written to (Unix time).
+	LastUsed int64 `json:"lastUsed"`
 }
 
 // ImportSourceLister is implemented by backends that can copy files in from

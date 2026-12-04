@@ -3,6 +3,7 @@ package snapraid
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -192,7 +193,7 @@ func (b *Backend) planCopyIn(ctx context.Context, params json.RawMessage) (stora
 		},
 	}
 	if _, err := os.Stat(b.root + c.dest); err == nil {
-		p.Warnings = append(p.Warnings, fmt.Sprintf("%s 폴더가 이미 있습니다 — 같은 파일은 건너뛰고, 이름이 같은 다른 파일은 원본으로 덮어씁니다", c.dest))
+		p.Warnings = append(p.Warnings, fmt.Sprintf("%s 폴더가 이미 있습니다 — 같은 파일은 건너뜁니다. 이름이 같고 내용이 다른 파일은 지우지 않고 이름 뒤에 .이전-날짜 를 붙여 남깁니다", c.dest))
 	}
 	return p, nil
 }
@@ -242,7 +243,7 @@ Options=%s
 		return err
 	}
 
-	if err := b.rsyncInto(ctx, c.mount, c.dest, nil, report); err != nil {
+	if err := b.rsyncInto(ctx, []string{c.src}, c.mount, c.dest, nil, report); err != nil {
 		return err
 	}
 	report(storage.Progress{Percent: 100, Message: "복사 완료 — 동기화하면 보호됩니다", LogLine: "copied to " + c.dest})
@@ -251,21 +252,26 @@ Options=%s
 
 // rsyncInto copies the tree under src into dest (which must exist),
 // skipping OS housekeeping files, with progress.
-func (b *Backend) rsyncInto(ctx context.Context, src, dest string, extraExcludes []string, report func(storage.Progress)) error {
+// A file that is already there with other contents is kept under a new name,
+// and a second look makes sure that nothing is missing. disks are the device
+// nodes src is read from.
+func (b *Backend) rsyncInto(ctx context.Context, disks []string, src, dest string, rules []string, report func(storage.Progress)) error {
 	// Files are given to nobody:users like everything written through SMB
 	// (docs/ko/design-shares.md), so shares can change them right away.
-	args := []string{"-rlt", "--partial", "--info=progress2", "--no-inc-recursive",
+	args := []string{"-rltS", "-8", "--partial-dir=" + partialDir, "--info=progress2", "--no-inc-recursive",
+		"--backup", "--suffix=.이전-" + b.now().Format("20060102-150405"),
 		"--chown=nobody:users", "--chmod=D775,F664"}
 	for _, x := range copyExcludes {
 		args = append(args, "--exclude=/"+x)
 	}
-	for _, x := range extraExcludes {
-		args = append(args, "--exclude="+x)
-	}
+	args = append(args, rules...)
 	args = append(args, src+"/", dest+"/")
 	report(storage.Progress{Indefinite: true, Message: "파일 목록 만드는 중", LogLine: "rsync " + strings.Join(args, " ")})
-	start := b.now()
+	b.clearTemp(src, dest)
+	unplugged := watch(disks)
+	start, errs := b.now(), b.btrfsErrors(ctx, src)
 	var last string
+	damaged := map[string]bool{}
 	res, err := b.lineRun(ctx, func(line string) {
 		if pr, ok := parseRsyncProgress(line); ok {
 			report(storage.Progress{Percent: pr.percent, BytesDone: pr.bytes, BytesPerS: pr.speed, ETA: pr.eta,
@@ -274,20 +280,76 @@ func (b *Backend) rsyncInto(ctx context.Context, src, dest string, extraExcludes
 		}
 		if t := strings.TrimSpace(line); t != "" {
 			last = t
+			if m := reReadError.FindStringSubmatch(t); m != nil {
+				if rel, err := filepath.Rel(src, m[1]); err == nil && filepath.IsLocal(rel) {
+					damaged[rel] = true
+				}
+			}
 			report(storage.Progress{Indefinite: true, Message: t, LogLine: t})
 		}
 	}, "rsync", args...)
 	if err != nil {
 		return err
 	}
+	if unplugged() {
+		return errors.New("복사하는 동안 원본 디스크의 연결이 끊겼습니다. 케이블을 확인하고 다시 실행하면 이어서 복사합니다")
+	}
 	// 24: some source files vanished during the copy — impossible on a
-	// read-only mount, but harmless if it happens.
-	if res.ExitCode != 0 && res.ExitCode != 24 {
+	// read-only mount, but harmless if it happens. 23: some files could not be
+	// copied; the second look tells which.
+	if res.ExitCode != 0 && res.ExitCode != 24 && res.ExitCode != 23 {
 		return fmt.Errorf("rsync: exit %d: %s (다시 실행하면 이어서 복사)", res.ExitCode, last)
 	}
+	report(storage.Progress{Indefinite: true, Message: "빠진 파일이 없는지 확인하는 중"})
+	hidden := b.btrfsErrors(ctx, src) > errs
+	if hidden {
+		for _, f := range b.btrfsDamaged(ctx, src, start) {
+			if !damaged[f] {
+				b.setAside(src, dest, f)
+				damaged[f] = true
+			}
+		}
+	}
+	first, missing := res.ExitCode, 0
+	var names []string
+	res, err = b.lineRun(ctx, func(line string) {
+		if f, ok := strings.CutPrefix(line, "missing "); ok && !strings.HasSuffix(f, "/") {
+			if missing++; missing <= 3 {
+				names = append(names, f)
+			}
+			if missing <= 10 {
+				report(storage.Progress{Indefinite: true, LogLine: line})
+			}
+		}
+	}, "rsync", append([]string{"--dry-run", "--out-format=missing %n"}, args...)...)
+	if err != nil {
+		return err
+	}
+	list := strings.Join(names, ", ")
+	if missing > len(names) {
+		list += " 등"
+	}
+	switch {
+	case missing > 0 && missing <= len(damaged) && res.ExitCode == 0:
+		for f := range damaged {
+			b.salvage(dest, f)
+		}
+		return fmt.Errorf("원본 디스크에서 손상된 파일 %d개를 온전히 읽지 못했습니다: %s. 나머지는 모두 복사했습니다. 읽은 부분은 이름에 '.손상' 을 붙여 두었습니다", missing, list)
+	case missing > 0:
+		return fmt.Errorf("파일 %d개가 복사되지 않았습니다: %s (다시 실행하면 이어서 복사)", missing, list)
+	case res.ExitCode != 0 || first == 23:
+		return fmt.Errorf("복사가 끝까지 되지 않았습니다: %s (다시 실행하면 이어서 복사)", last)
+	case hidden && len(damaged) == 0:
+		return errors.New("원본 디스크에 손상된 부분이 있지만 어느 파일인지 알 수 없습니다. 복사한 파일을 확인하기 전에는 원본 디스크를 지우지 마세요")
+	}
+	report(storage.Progress{Indefinite: true, LogLine: "확인: 빠진 파일 없음"})
 	slog.Info("copy-in finished", "from", src, "to", dest, "took", b.now().Sub(start).Round(time.Second))
 	return nil
 }
+
+const partialDir = ".freeraid-partial"
+
+var reReadError = regexp.MustCompile(`read errors mapping "(.+)": `)
 
 type rsyncProgress struct {
 	bytes   uint64

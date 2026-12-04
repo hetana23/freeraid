@@ -124,3 +124,25 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// A copy cut off by a power failure must show up as failed afterwards.
+func TestInterruptedCopyIsReported(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "jobs.json")
+	hang := make(chan struct{})
+	defer close(hang)
+	m := NewManager(path, nil)
+	if _, err := m.Start("copy-in", "manual", func(context.Context, func(storage.Progress), func(string)) error { <-hang; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	told := make(chan Job, 1)
+	after := NewManager(path, func(j Job) { told <- j }).List()
+	if len(after) != 1 || after[0].State != Failed || after[0].Error == "" {
+		t.Fatalf("after the restart: %+v", after)
+	}
+	if j := <-told; j.ID != after[0].ID {
+		t.Errorf("told about %s", j.ID)
+	}
+	if l := m.List(); len(l) != 1 || l[0].State != Running {
+		t.Errorf("while it runs: %+v", l)
+	}
+}

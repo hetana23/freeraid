@@ -109,7 +109,7 @@ func Try(ctx context.Context, run sysexec.Runner, d storage.Disk, report func(st
 	dev, fsType := v.dev, v.fsType
 
 	// 3. The overlay.
-	over, err := t.overlay(ctx, quiet, dev)
+	over, err := t.overlay(ctx, quiet, dev, workDir, dmName, overlayBytes)
 	if err != nil {
 		return 0, err
 	}
@@ -119,7 +119,7 @@ func Try(ctx context.Context, run sysexec.Runner, d storage.Disk, report func(st
 		if err != nil {
 			return 0, err
 		}
-		fixed, err := ClearFlags(f)
+		fixed, err := ClearFlags(noSync{f, f})
 		if e := errors.Join(f.Sync(), f.Close()); err == nil {
 			err = e
 		}
@@ -190,8 +190,8 @@ func (t *trial) volume(ctx, quiet context.Context, part storage.Partition) (syno
 		return synoVolume{}, fmt.Errorf("RAID 정보를 읽지 못했습니다: %w", err)
 	}
 	lv, off, n := raidLevel.FindStringSubmatch(ex), dataOffset.FindStringSubmatch(ex), raidDevices.FindStringSubmatch(ex)
-	if lv == nil || lv[1] != "raid1" || n == nil || n[1] != "1" {
-		return synoVolume{}, errors.New("디스크 하나짜리 SHR 만 열 수 있습니다")
+	if lv == nil || n == nil || n[1] != "1" {
+		return synoVolume{}, errors.New("디스크 여러 개를 묶은 볼륨입니다. 이 디스크를 그대로 둔 채 파일 가져오기로 복사하세요")
 	}
 	v := synoVolume{} // old RAID format (0.90): data first
 	if off != nil {
@@ -207,6 +207,9 @@ func (t *trial) volume(ctx, quiet context.Context, part storage.Partition) (syno
 		if v.dev, v.fsType, err = t.lvm(ctx, quiet, v.loop); err != nil {
 			return synoVolume{}, err
 		}
+	}
+	if v.fsType == "crypto_LUKS" {
+		return synoVolume{}, errors.New("암호화된 볼륨입니다. 시놀로지에서 암호화하지 않은 볼륨으로 옮긴 뒤 하세요")
 	}
 	if v.fsType != "btrfs" && v.fsType != "ext4" {
 		return synoVolume{}, fmt.Errorf("볼륨의 파일시스템(%q)을 알 수 없습니다", v.fsType)
@@ -253,15 +256,22 @@ func (t *trial) lvm(ctx, quiet context.Context, loop string) (dev, fsType string
 	if err != nil {
 		return "", "", err
 	}
+	found := 0
 	for _, p := range strings.Fields(out) {
-		if !strings.HasPrefix(p, "/dev/") {
+		if !strings.HasPrefix(p, "/dev/") || strings.HasSuffix(p, "/syno_vg_reserved_area") {
 			continue
 		}
-		if ft, _ := t.cmd(ctx, "blkid", "-p", "-o", "value", "-s", "TYPE", p); ft == "btrfs" || ft == "ext4" {
-			return p, ft, nil
-		}
+		found++
+		dev = p
 	}
-	return "", "", errors.New("읽을 수 있는 볼륨(btrfs/ext4)을 찾지 못했습니다")
+	// One would be left out and look lost.
+	if found > 1 {
+		return "", "", fmt.Errorf("볼륨이 %d개 있는 디스크는 이어 쓸 수 없습니다. 파일 가져오기로 복사하세요", found)
+	}
+	if fsType, _ = t.cmd(ctx, "blkid", "-p", "-o", "value", "-s", "TYPE", dev); dev == "" || fsType == "" {
+		return "", "", errors.New("읽을 수 있는 볼륨(btrfs/ext4)을 찾지 못했습니다")
+	}
+	return dev, fsType, nil
 }
 
 func deviceSize(dev string) (int64, error) {
@@ -273,23 +283,26 @@ func deviceSize(dev string) (int64, error) {
 	return f.Seek(0, io.SeekEnd)
 }
 
-func (t *trial) overlay(ctx, quiet context.Context, origin string) (string, error) {
-	if err := os.MkdirAll(workDir, 0o700); err != nil {
+// overlay makes a device that reads like origin and keeps all writes in dir.
+func (t *trial) overlay(ctx, quiet context.Context, origin, dir, name string, bytes int64) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	cow := filepath.Join(workDir, "overlay")
+	cow := filepath.Join(dir, name)
 	f, err := os.Create(cow)
 	if err != nil {
 		return "", err
 	}
-	t.undo = append(t.undo, func() { _ = os.RemoveAll(cow) })
-	if err := errors.Join(f.Truncate(overlayBytes), f.Close()); err != nil {
+	defer os.Remove(cow) // the loop device keeps it until the layer is gone
+	if err := errors.Join(f.Truncate(bytes), f.Close()); err != nil {
 		return "", err
 	}
-	cowDev, err := t.loop(ctx, quiet, cow)
+	cowDev, err := t.cmd(ctx, "losetup", "-f", "--show", cow)
 	if err != nil {
 		return "", err
 	}
+	// Takes effect when the layer lets go of it, even if we crash before.
+	defer t.cmd(quiet, "losetup", "-d", cowDev) //nolint:errcheck
 	size, err := deviceSize(origin)
 	if err != nil {
 		return "", err
@@ -297,12 +310,54 @@ func (t *trial) overlay(ctx, quiet context.Context, origin string) (string, erro
 	if _, err := t.cmd(ctx, "modprobe", "dm_snapshot"); err != nil {
 		return "", err
 	}
-	if _, err := t.cmd(ctx, "dmsetup", "create", dmName, "--table", fmt.Sprintf("0 %d snapshot %s %s N 8", size/512, origin, cowDev)); err != nil {
+	if _, err := t.cmd(ctx, "dmsetup", "create", name, "--table", fmt.Sprintf("0 %d snapshot %s %s N 8", size/512, origin, cowDev)); err != nil {
 		return "", err
 	}
-	t.cleanup(quiet, "dmsetup", "remove", "--retry", dmName)
+	t.cleanup(quiet, "dmsetup", "remove", "--retry", name)
 	_, _ = t.cmd(ctx, "udevadm", "settle")
-	return "/dev/mapper/" + dmName, nil
+	return "/dev/mapper/" + name, nil
+}
+
+// noSync leaves out the waiting that only matters on the real disk.
+type noSync struct {
+	io.ReaderAt
+	io.WriterAt
+}
+
+// Readable returns a device Linux can mount for a DSM volume: a layer over it
+// takes what has to change (Synology's btrfs flags, the journal after a power
+// cut). The layer lives in dir and needs room only for that; dev is never
+// written to. done removes it.
+func Readable(ctx context.Context, run sysexec.Runner, dev, fsType, dir, name string, report func(storage.Progress)) (out string, done func(), err error) {
+	t := &trial{run: run, report: report}
+	done = func() {
+		for i := len(t.undo) - 1; i >= 0; i-- {
+			t.undo[i]()
+		}
+	}
+	defer func() {
+		if err != nil {
+			done()
+		}
+	}()
+	out, err = t.overlay(ctx, context.WithoutCancel(ctx), dev, dir, name, 256<<30)
+	if err != nil || fsType != "btrfs" {
+		return out, done, err
+	}
+	f, err := os.OpenFile(out, os.O_RDWR, 0)
+	if err != nil {
+		return "", nil, err
+	}
+	defer f.Close()
+	t.say("시놀로지 전용 표시를 확인하는 중입니다 (원본은 바꾸지 않음)")
+	fixed, err := ClearFlags(noSync{f, f})
+	if err != nil {
+		return "", nil, fmt.Errorf("btrfs 를 읽지 못했습니다: %w", err)
+	}
+	if fixed.Dirty {
+		t.say("정상적으로 꺼지지 않은 디스크입니다. 꺼지기 직전 30초 안에 저장한 파일은 빠질 수 있습니다")
+	}
+	return out, done, f.Sync()
 }
 
 func (t *trial) mount(dev, dir, fsType string, flags uintptr, opts string) error {

@@ -28,6 +28,7 @@ var allowed = map[string]bool{
 	// copy-in: copies from a read-only mounted source into the pool.
 	"rsync": true,
 	"du":    true,
+	"btrfs": true, // damage counters and file names only
 	// copy-in from Synology/mdadm disks: read-only assembly and activation
 	// only (--readonly, LVM metadata_read_only) — see snapraid/raid.go.
 	"mdadm":    true,
