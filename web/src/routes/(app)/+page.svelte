@@ -12,7 +12,7 @@
 		useVMs
 	} from '#lib/live.svelte.ts';
 	import { api } from '#lib/api.ts';
-	import { ago, bytes, duration, jobKindLabel, percent, rate } from '#lib/format.ts';
+	import { ago, bytes, duration, jobKindLabel, jobStateLabel, percent, rate } from '#lib/format.ts';
 	import Button from '#lib/ui/Button.svelte';
 	import PlanDialog from '#lib/ui/PlanDialog.svelte';
 	import { CPU_TEMP_DANGER, CPU_TEMP_WARN, diskWord, statusOf, tempStatus } from '#lib/status.ts';
@@ -51,10 +51,6 @@
 	let maintainable = $derived(array.data?.parityMode === 'snapshot' && configuredArray && rebuildPending.length === 0);
 	let noParity = $derived(array.data?.parityMode === 'none' && configuredArray);
 	let jobError = $state('');
-	const jobStateLabel: Record<string, string> = {
-		succeeded: '완료', failed: '실패', cancelled: '취소됨', refused: '거부됨'
-	};
-
 	async function startJob(kind: 'sync' | 'scrub') {
 		jobError = '';
 		try {

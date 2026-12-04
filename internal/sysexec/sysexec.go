@@ -33,6 +33,10 @@ var allowed = map[string]bool{
 	"pvs":      true,
 	"lvs":      true,
 	"vgchange": true,
+	// Trying a Synology disk: read-only loop device and an overlay in RAM
+	// (internal/shr).
+	"losetup": true,
+	"dmsetup": true,
 	// SMB shares: accounts for share users (no login shell) and their
 	// Samba passwords (given on stdin only, see RunInput).
 	"useradd":   true,

@@ -33,9 +33,11 @@ import (
 	"github.com/freeraid/freeraid/internal/plan"
 	"github.com/freeraid/freeraid/internal/power"
 	"github.com/freeraid/freeraid/internal/shares"
+	"github.com/freeraid/freeraid/internal/shr"
 	"github.com/freeraid/freeraid/internal/sshsvc"
 	"github.com/freeraid/freeraid/internal/storage"
 	"github.com/freeraid/freeraid/internal/sysconf"
+	"github.com/freeraid/freeraid/internal/sysexec"
 	"github.com/freeraid/freeraid/internal/sysinfo"
 	"github.com/freeraid/freeraid/internal/tlscert"
 	"github.com/freeraid/freeraid/internal/update"
@@ -199,6 +201,7 @@ func New(d Deps) *Server {
 	s.mux.HandleFunc("GET /api/v1/storage/plans/{id}", s.getPlan)
 	s.mux.HandleFunc("POST /api/v1/storage/plans/{id}/apply", s.applyPlan)
 	s.mux.HandleFunc("GET /api/v1/storage/import-sources", s.importSources)
+	s.mux.HandleFunc("POST /api/v1/storage/shr-try", s.tryShr)
 	s.mux.HandleFunc("GET /api/v1/jobs", s.listJobs)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}", s.getJob)
 	s.mux.HandleFunc("POST /api/v1/jobs/{id}/cancel", s.cancelJob)
@@ -302,6 +305,41 @@ func (s *Server) importSources(w http.ResponseWriter, r *http.Request) {
 		out.RAID = append(out.RAID, src...)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// tryShr checks whether a Synology disk can be used as it is. The disk is
+// not changed (internal/shr).
+func (s *Server) tryShr(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if s.jobs == nil {
+		writeError(w, http.StatusNotImplemented, "jobs are not available")
+		return
+	}
+	disks, err := s.store.Disks(r.Context())
+	if err != nil {
+		slog.Error("list disks", "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to list disks")
+		return
+	}
+	i := slices.IndexFunc(disks, func(d storage.Disk) bool { return d.ID == body.ID })
+	if i < 0 {
+		writeError(w, http.StatusNotFound, "no such disk")
+		return
+	}
+	d := disks[i]
+	if _, err := shr.DataPartition(d); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	s.runJob(w, "shr-try", func(ctx context.Context, report func(storage.Progress)) error {
+		return shr.Try(ctx, sysexec.Run, d, report)
+	})
 }
 
 func (s *Server) array(w http.ResponseWriter, r *http.Request) {

@@ -36,8 +36,16 @@ export const jobKindLabel: Record<string, string> = {
 	rebuild: '디스크 복구',
 	'parity-swap': '패리티 옮기기',
 	'copy-in': '파일 가져오기',
+	'shr-try': '시놀로지 디스크 시험',
 	update: 'OS 업데이트 준비',
 	'app-backup': '앱 데이터 백업'
+};
+
+export const jobStateLabel: Record<string, string> = {
+	succeeded: '완료',
+	failed: '실패',
+	cancelled: '취소됨',
+	refused: '거부됨'
 };
 
 export function percent(used: number, total: number): number {

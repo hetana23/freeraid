@@ -592,6 +592,7 @@ export const api = {
 	network: () => get<NetInterface[]>('/network'),
 	notifications: () => get<Notification[]>('/notifications'),
 	jobs: () => get<Job[]>('/jobs'),
+	tryShr: (id: string) => post<Job>('/storage/shr-try', { id }),
 	createPlan: (op: string, params?: unknown) => post<Plan>('/storage/plans', { op, params }),
 	applyPlan: (id: string, acknowledged: boolean) =>
 		post<Job>(`/storage/plans/${encodeURIComponent(id)}/apply`, { acknowledged }),

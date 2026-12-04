@@ -5,6 +5,7 @@
 	import ReplaceDiskCard from '#lib/components/ReplaceDiskCard.svelte';
 	import CopyInCard from '#lib/components/CopyInCard.svelte';
 	import CacheCard from '#lib/components/CacheCard.svelte';
+	import ShrTryCard from '#lib/components/ShrTryCard.svelte';
 	import { bytes, percent, roleLabel, wearLevel } from '#lib/format.ts';
 	import { diskWord, statusOf, tempStatus } from '#lib/status.ts';
 	import Card from '#lib/ui/Card.svelte';
@@ -25,6 +26,7 @@
 			array.data?.state !== 'stopped' &&
 			(disks.data ?? []).some((d) => d.role === 'unassigned' && !d.system && (d.partitions ?? []).some((p) => p.fstype))
 	);
+	let synology = $derived((disks.data ?? []).filter((d) => d.role === 'unassigned' && !d.system && d.contents?.includes('시놀로지')));
 	// The cache pool: offered once the array exists (snapraid backend).
 	let canCache = $derived(!!array.data && array.data.dataDisks > 0 && system.data?.backend === 'snapraid');
 	let needsReplace = $derived(system.data?.backend === 'snapraid' && (disks.data ?? []).some((d) => d.state === 'missing' && d.role !== 'unassigned'));
@@ -39,6 +41,9 @@
 	<p class="error" role="alert">디스크 목록을 불러올 수 없습니다: {disks.error}</p>
 {/if}
 
+{#if synology.length > 0}
+	<div class="import"><ShrTryCard disks={synology} writable={!!system.data?.writable} /></div>
+{/if}
 {#if canImport && disks.data}
 	<div class="import"><ArraySetupCard disks={disks.data} writable={!!system.data?.writable} /></div>
 {/if}
