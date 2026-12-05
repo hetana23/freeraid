@@ -52,12 +52,12 @@ Y
 )
 
 echo "===== 1. create qbittorrent + gluetun"
-api_call POST /api/v1/apps/check "{\"name\":\"qbit\",\"compose\":$COMPOSE}" | cut -c1-400
-r=$(api_call POST /api/v1/apps "{\"name\":\"qbit\",\"compose\":$COMPOSE,\"autostart\":true,\"acknowledged\":true}")
+api_call POST /api/v1/apps/check "{\"name\":\"qbittorrent\",\"compose\":$COMPOSE}" | cut -c1-400
+r=$(api_call POST /api/v1/apps "{\"name\":\"qbittorrent\",\"compose\":$COMPOSE,\"autostart\":true,\"acknowledged\":true}")
 echo "${r:0:300}"
 case "$r" in "HTTP 20"*) ;; *) echo "  FAIL: the app was not accepted"; exit 1 ;; esac
-waitup qbit
-api /api/v1/apps/qbit | python3 -c "
+waitup qbittorrent
+api /api/v1/apps/qbittorrent | python3 -c "
 import sys,json
 a=json.load(sys.stdin); f=a.get('forms') or []
 print('  form containers:', [x['name'] for x in f], '| qbittorrent network:', f[0]['network'] if f else None, '| depends:', f[0].get('dependsOn') if f else None)
@@ -65,9 +65,16 @@ print('  ok: two containers in the form' if len(f)==2 and f[0]['network']=='serv
 
 echo "===== 2. no VPN: qbittorrent must not reach the internet"
 sleep 30
-con 'docker ps --format "{{.Names}} {{.Status}}" | grep qbit; q=$(docker ps -q -f name=qbittorrent | head -1); echo "  network mode: $(docker inspect -f "{{.HostConfig.NetworkMode}}" $q)"; docker exec $q curl -s -m 10 -o /dev/null -w "%{http_code}" https://www.google.com >/dev/null 2>&1 && echo "  FAIL: qbittorrent reached the internet without the VPN" || echo "  ok: qbittorrent has no internet without the VPN"; docker run --rm --pull missing alpine wget -q -T 10 -O /dev/null http://www.google.com && echo "  (another container does reach the internet)" || echo "  (note: no container reaches the internet: the check above proves nothing)"' | tail -5
+con 'net() { python3 -c "import socket,sys; s=socket.create_connection((\"1.1.1.1\",443),8); print(\"open\")" 2>/dev/null || echo closed; }; pid=$(python3 -c "
+import socket,json,http.client
+class C(http.client.HTTPConnection):
+    def connect(self): self.sock=socket.socket(socket.AF_UNIX); self.sock.connect(\"/run/docker.sock\")
+c=C(\"x\"); c.request(\"GET\",\"/containers/json\"); l=json.loads(c.getresponse().read())
+q=[x for x in l if any(\"qbittorrent\" in n and \"gluetun\" not in n for n in x[\"Names\"])][0]
+print(q[\"HostConfig\"][\"NetworkMode\"]); c=C(\"x\"); c.request(\"GET\",\"/containers/%s/json\"%q[\"Id\"]); print(json.loads(c.getresponse().read())[\"State\"][\"Pid\"])
+"); echo "  network mode: $(echo $pid | cut -d" " -f1)"; p=$(echo $pid | cut -d" " -f2); [ -n "$p" ] || { echo "  FAIL: qbittorrent container not found"; exit; }; a=$(nsenter -t $p -n sh -c "$(declare -f net); net"); b=$(net); echo "  NAS itself: $b, inside qbittorrent: $a"; [ "$a" = closed ] && echo "  ok: qbittorrent has no internet without the VPN" || echo "  FAIL: qbittorrent reached the internet without the VPN"; [ "$b" = open ] || echo "  (note: the NAS has no internet either: the check proves nothing)"' | tail -5
 
 echo "===== 3. delete"
-api_call DELETE /api/v1/apps/qbit | cut -c1-200
+api_call DELETE /api/v1/apps/qbittorrent | cut -c1-200
 sleep 10
 con 'docker ps -a --format "{{.Names}}" | grep -c qbit || true' | tail -1 | sed 's/^/  containers left: /'
