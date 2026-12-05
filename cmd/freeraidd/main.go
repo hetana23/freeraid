@@ -3,10 +3,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -29,6 +31,7 @@ import (
 	"github.com/freeraid/freeraid/internal/firewall"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
+	"github.com/freeraid/freeraid/internal/logkeep"
 	"github.com/freeraid/freeraid/internal/netconf"
 	"github.com/freeraid/freeraid/internal/netinfo"
 	"github.com/freeraid/freeraid/internal/notify"
@@ -69,6 +72,22 @@ func main() {
 	}
 }
 
+// leveled marks warnings and errors for the system log, which otherwise
+// takes every line for information.
+type leveled struct{ w io.Writer }
+
+func (l leveled) Write(b []byte) (int, error) {
+	if os.Getenv("JOURNAL_STREAM") != "" {
+		for mark, level := range map[string]string{"<3>": " level=ERROR ", "<4>": " level=WARN "} {
+			if head, _, _ := bytes.Cut(b, []byte(" msg=")); bytes.Contains(append(head, ' '), []byte(level)) {
+				_, err := l.w.Write(append([]byte(mark), b...))
+				return len(b), err
+			}
+		}
+	}
+	return l.w.Write(b)
+}
+
 func run() error {
 	cfgPath := flag.String("config", config.DefaultPath, "path to freeraid.yaml")
 	fallbackPath := flag.String("fallback-config", "", "config to use when -config (and its .bak) is missing or invalid, e.g. the one built into the OS image")
@@ -87,7 +106,7 @@ func run() error {
 	if *debug {
 		level = slog.LevelDebug
 	}
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
+	slog.SetDefault(slog.New(slog.NewTextHandler(leveled{os.Stderr}, &slog.HandlerOptions{Level: level})))
 
 	// A missing config is fine only when the user did not ask for a specific file.
 	cfg, source, err := loadConfig(*cfgPath, *fallbackPath)
@@ -150,6 +169,18 @@ func run() error {
 	notifier := notify.New(filepath.Join(filepath.Dir(*cfgPath), "notifications.yaml"), layout.Writable)
 	onJob := func(j jobs.Job) { notifyJob(notifier, j) }
 
+	// Sign-ins and warnings are kept on the array, across restarts.
+	logins := auth.NewLogins("")
+	logs := &logkeep.Keeper{RunFile: "/run/freeraid-log.cursor", Run: sysexec.Run}
+	if b, ok := store.(*snapraid.Backend); ok {
+		logins = auth.NewLogins(filepath.Join(b.SystemDir(), "logins.json"))
+		logs.Path = filepath.Join(b.SystemDir(), "system.log")
+	}
+	logs.Logins = logins
+	logins.OnRepeated = func(l auth.Login) {
+		notifier.Notify(notify.LevelWarning, "로그인 실패 반복", fmt.Sprintf("%s 에서 비밀번호를 %d번 틀렸습니다. 본인이 아니라면 그 기기를 확인하세요.", l.Address, l.Count))
+	}
+
 	// Long operations run as jobs; history goes to the array once it is up.
 	jobManager := jobs.NewManager("", onJob)
 
@@ -163,6 +194,8 @@ func run() error {
 		power := func(verb string) func() {
 			return func() {
 				if b, ok := store.(*snapraid.Backend); ok {
+					logs.Read(context.Background())
+					logs.Save(true) // the array is gone when freeraidd ends
 					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 					if err := b.Stop(ctx, func(storage.Progress) {}); err != nil {
 						slog.Warn("array did not stop cleanly before "+verb, "err", err)
@@ -490,7 +523,14 @@ func run() error {
 		samples = inventory.NewMock()
 	}
 
+	var keepLogs *logkeep.Keeper // installed OS only: a developer's journal is not ours
+	if *fallbackPath != "" {
+		keepLogs = logs
+		go logs.Start(ctx)
+	}
 	handler := api.New(api.Deps{
+		Logins:        logins,
+		Logs:          keepLogs,
 		Storage:       store,
 		Inventory:     samples,
 		Sys:           sys,

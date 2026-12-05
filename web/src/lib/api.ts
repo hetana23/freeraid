@@ -445,6 +445,15 @@ export interface Plan {
 	expiresAt: string;
 }
 
+/** A sign-in, or wrong passwords in a row from one address. */
+export interface Login {
+	time: string;
+	address: string;
+	via: 'web' | 'recovery' | 'ssh';
+	ok: boolean;
+	count: number;
+}
+
 export type JobState = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'refused';
 
 export interface Job {
@@ -698,6 +707,7 @@ export const api = {
 		if (!res.ok) throw new Error(j?.error ?? `${res.status} ${res.statusText}`);
 		return j;
 	},
+	logins: () => get<Login[]>('/auth/logins'),
 	logs: (source: string) => get<{ log: string }>(`/system/logs?source=${source}`),
 	wake: () => get<{ enabled: boolean; macs: string[] }>('/system/wake'),
 	setWake: (enabled: boolean) => post<{ enabled: boolean; macs: string[] }>('/system/wake', { enabled }, 'PUT'),

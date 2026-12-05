@@ -26,6 +26,10 @@ func (s *Server) routeLogs() {
 			writeError(w, http.StatusNotImplemented, "logs are only available on the installed OS")
 			return
 		}
+		if r.URL.Query().Get("source") == "saved" && s.logs != nil {
+			writeJSON(w, http.StatusOK, map[string]string{"log": s.logs.Tail(500)})
+			return
+		}
 		src, ok := logSources[r.URL.Query().Get("source")]
 		if !ok {
 			writeError(w, http.StatusBadRequest, "unknown log source")

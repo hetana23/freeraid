@@ -6,6 +6,7 @@
 
 	const sources = [
 		['errors', '경고와 오류'],
+		['saved', '보관된 경고와 오류'],
 		['freeraid', 'freeRaid'],
 		['shares', '공유 폴더'],
 		['apps', '앱 (Docker)'],
@@ -52,7 +53,7 @@
 	</div>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	<pre bind:this={box}>{shown || '기록이 없습니다'}</pre>
-	<p class="caption muted">마지막으로 켜진 뒤의 최근 500줄입니다. 다시 시작하면 지워집니다.</p>
+	<p class="caption muted">{source === 'saved' ? '다시 시작해도 남는 기록입니다 (최근 500줄). 갑자기 꺼진 원인을 찾을 때 보세요.' : '마지막으로 켜진 뒤의 최근 500줄입니다. 경고와 오류는 어레이에 따로 보관합니다.'}</p>
 </Card>
 
 <style>

@@ -27,6 +27,7 @@ import (
 	"github.com/freeraid/freeraid/internal/domain"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/jobs"
+	"github.com/freeraid/freeraid/internal/logkeep"
 	"github.com/freeraid/freeraid/internal/netconf"
 	"github.com/freeraid/freeraid/internal/netinfo"
 	"github.com/freeraid/freeraid/internal/notify"
@@ -80,6 +81,10 @@ type Deps struct {
 	// Auth is the web UI login. Nil (tests, development) keeps the old
 	// rule: reads open, writes only from this machine.
 	Auth *auth.Store
+	// Logins remembers who signed in; created when nil.
+	Logins *auth.Logins
+	// Logs keeps warnings across restarts; nil on development machines.
+	Logs *logkeep.Keeper
 	// SSH switches the SSH server; nil hides the settings.
 	SSH *sshsvc.Manager
 	// TLS is the web UI certificate (shown on the system page); may be nil.
@@ -132,6 +137,8 @@ type Server struct {
 	vms     *vms.Manager
 	auth    *auth.Store
 	limiter *auth.Limiter
+	logins  *auth.Logins
+	logs    *logkeep.Keeper
 	ssh     *sshsvc.Manager
 
 	onAdminPassword func(ctx context.Context, user, password string) error
@@ -159,6 +166,10 @@ func New(d Deps) *Server {
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
 		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps, netconf: d.Netconf, access: d.Access, backup: d.Backup, vms: d.VMs,
 		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, liveWarnings: d.LiveWarnings, tls: d.TLS, domain: d.Domain, ups: d.UPS, powerSchedule: d.Power, sysconf: d.System, notify: d.Notify, network: d.Network, update: d.Update, reboot: d.Reboot, shutdown: d.Shutdown,
+	}
+	s.logins, s.logs = d.Logins, d.Logs
+	if s.logins == nil {
+		s.logins = auth.NewLogins("")
 	}
 	if s.plans == nil {
 		s.plans = plan.NewStore()

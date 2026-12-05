@@ -45,6 +45,22 @@ func (s *Server) routeAuth() {
 	s.mux.HandleFunc("POST /api/v1/auth/password", s.authPassword)
 	s.mux.HandleFunc("POST /api/v1/auth/recover", s.authRecover)
 	s.mux.HandleFunc("POST /api/v1/auth/recovery-key", s.authNewRecoveryKey)
+	s.mux.HandleFunc("GET /api/v1/auth/logins", func(w http.ResponseWriter, r *http.Request) {
+		if s.logs != nil {
+			s.logs.Read(r.Context()) // SSH sign-ins of the last minute
+		}
+		writeJSON(w, http.StatusOK, s.logins.List())
+	})
+}
+
+// login records a sign-in for the security page.
+func (s *Server) login(ip, via string, ok bool) {
+	s.logins.Add(auth.Login{Time: time.Now(), Address: ip, Via: via, OK: ok})
+}
+
+func (s *Server) loginFailed(ip, via string) {
+	s.limiter.Fail(ip)
+	s.login(ip, via, false)
 }
 
 // adminPasswordSet tells other parts (the SSH admin account) about a new
@@ -215,11 +231,12 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "관리자 비밀번호를 먼저 설정하세요")
 		return
 	case err != nil:
-		s.limiter.Fail(ip)
+		s.loginFailed(ip, "web")
 		writeError(w, http.StatusUnauthorized, "아이디 또는 비밀번호가 틀렸습니다")
 		return
 	}
 	s.limiter.Succeed(ip)
+	s.login(ip, "web", true)
 	if err := s.startSession(w, r); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -252,7 +269,7 @@ func (s *Server) authPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.auth.VerifyPassword(b.Current); err != nil {
-		s.limiter.Fail(ip)
+		s.loginFailed(ip, "web")
 		writeError(w, http.StatusUnauthorized, "현재 비밀번호가 틀렸습니다")
 		return
 	}
@@ -297,7 +314,7 @@ func (s *Server) authRecover(w http.ResponseWriter, r *http.Request) {
 	key, err := s.auth.Recover(b.Username, b.RecoveryKey, b.NewPassword)
 	switch {
 	case errors.Is(err, auth.ErrBadRecovery):
-		s.limiter.Fail(ip)
+		s.loginFailed(ip, "recovery")
 		writeError(w, http.StatusUnauthorized, "아이디 또는 복구 키가 틀렸습니다")
 		return
 	case err != nil:
@@ -305,6 +322,7 @@ func (s *Server) authRecover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limiter.Succeed(ip)
+	s.login(ip, "recovery", true)
 	s.adminPasswordSet(r, b.NewPassword)
 	if err := s.startSession(w, r); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -329,7 +347,7 @@ func (s *Server) authNewRecoveryKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.auth.VerifyPassword(b.Password); err != nil {
-		s.limiter.Fail(ip)
+		s.loginFailed(ip, "web")
 		writeError(w, http.StatusUnauthorized, "비밀번호가 틀렸습니다")
 		return
 	}

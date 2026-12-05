@@ -9,6 +9,7 @@
 	import DomainCard from '#lib/components/settings/DomainCard.svelte';
 	import NotifyCard from '#lib/components/NotifyCard.svelte';
 	import UpdateCard from '#lib/components/UpdateCard.svelte';
+	import LoginsCard from '#lib/components/settings/LoginsCard.svelte';
 	import LogsCard from '#lib/components/settings/LogsCard.svelte';
 	import BackupCard from '#lib/components/settings/BackupCard.svelte';
 	import SecuritySection from '#lib/components/settings/SecuritySection.svelte';
@@ -84,7 +85,7 @@
 		{:else if current === 'network'}
 			<NetworkSection {writable} />
 		{:else if current === 'security'}
-			<div class="grid"><SecuritySection {writable} /><AdminPasswordCard {username} /><DomainCard {writable} onchange={() => certRev++} />{#key certRev}<TLSCard {writable} />{/key}</div>
+			<div class="grid"><SecuritySection {writable} /><LoginsCard /><AdminPasswordCard {username} /><DomainCard {writable} onchange={() => certRev++} />{#key certRev}<TLSCard {writable} />{/key}</div>
 		{:else if current === 'terminal'}
 			<div class="grid"><SSHCard /></div>
 		{:else if current === 'storage'}
