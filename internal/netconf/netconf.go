@@ -497,8 +497,10 @@ func (m *Manager) urls(l Link, c config.InterfaceConfig, token string) []string 
 		ip, _, _ := net.ParseCIDR(c.Address)
 		hosts = append(hosts, ip.String())
 	}
+	// A port joining a bond loses its own address: the bond answers at the
+	// main port's (added below with the other ports), not at this one's.
 	for _, a := range l.Addrs {
-		if ip, _, err := net.ParseCIDR(a); err == nil && ip.To4() != nil && !slices.Contains(hosts, ip.String()) && c.Mode != "static" {
+		if ip, _, err := net.ParseCIDR(a); err == nil && ip.To4() != nil && !slices.Contains(hosts, ip.String()) && c.Mode != "static" && c.Bond == "" {
 			hosts = append(hosts, ip.String())
 		}
 	}

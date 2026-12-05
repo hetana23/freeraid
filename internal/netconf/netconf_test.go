@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -310,7 +311,10 @@ func TestBond(t *testing.T) {
 	b := BondName(mac)
 	joined := false
 	e.m.Links = func() []Link {
-		a, c := Link{Name: "enp3s0", MAC: mac, Addrs: []string{"192.168.0.23/24"}}, Link{Name: "enp4s0", MAC: mac2, Addrs: []string{"192.168.0.23/24"}}
+		a, c := Link{Name: "enp3s0", MAC: mac, Addrs: []string{"192.168.0.23/24"}}, Link{Name: "enp4s0", MAC: mac2, Addrs: []string{"192.168.0.24/24"}}
+		if joined {
+			c.Addrs = a.Addrs // the bond has the main port's address
+		}
 		if joined {
 			a.Master, c.Master = b, b
 		}
@@ -319,6 +323,10 @@ func TestBond(t *testing.T) {
 	p, err := e.m.Apply(context.Background(), config.InterfaceConfig{MAC: mac2, Mode: "dhcp", Bond: mac})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// the joining port's own address goes away: only the main port's is offered
+	if p.URLs[0] != "https://192.168.0.23/confirm?token="+p.Token || slices.ContainsFunc(p.URLs, func(u string) bool { return strings.Contains(u, "192.168.0.24") }) {
+		t.Errorf("bond confirm urls %v", p.URLs)
 	}
 	e.waitCall(t, "networkctl reconfigure enp3s0 "+b+" enp4s0")
 	if err := e.m.Confirm(p.Token); err != nil {
