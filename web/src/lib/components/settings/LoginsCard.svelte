@@ -17,7 +17,7 @@
 	const when = (t: string) => new Date(t).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 </script>
 
-<Card title="로그인 기록">
+<div class="wide"><Card title="로그인 기록">
 	{#if list.length}
 		<DataTable caption="로그인 기록" columns={[{ label: '결과' }, { label: '시간' }, { label: '방법' }, { label: '접속한 주소' }]} rows={all ? list : list.slice(0, 8)} key={(l) => l.time + l.address + l.via}>
 			{#snippet row(l)}
@@ -31,9 +31,14 @@
 	{:else}
 		<p class="muted">아직 기록이 없습니다.</p>
 	{/if}
-</Card>
+</Card></div>
 
 <style>
+	.wide {
+		grid-column: 1 / -1;
+		min-width: 0;
+	}
+
 	.mono {
 		font-family: ui-monospace, monospace;
 		font-size: var(--fs-caption);

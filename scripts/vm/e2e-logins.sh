@@ -5,12 +5,11 @@ set -u
 cd "$(dirname "$0")/../.."
 source scripts/vm/vmlib.sh
 source scripts/vm/netlib.sh
-export FR_SCHEME=https
 check() { [[ "$2" == *"$3"* ]] && echo "  ok: $1" || echo "  FAIL: $1: got '${2:0:300}', expected '$3'"; }
 up() { for _ in $(seq 40); do IP=$(vmip | tr -d '\r'); at "$IP" GET /api/v1/array 2>/dev/null | grep -q '"state":"started"' && return; sleep 4; done; echo "  FAIL: array not up"; }
 up
 PW=$(head -c 12 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9')x1
-con 'cp -a /boot/config/admin.hash /run/admin.hash 2>/dev/null; rm -f /boot/config/admin.hash; systemctl restart freeraidd; sleep 8; echo ok' >/dev/null; up
+con 'cp -a /boot/config/admin.hash /boot/e2e-admin.hash 2>/dev/null; rm -f /boot/config/admin.hash; systemctl restart freeraidd; sleep 8; echo ok' >/dev/null; up
 at "$IP" POST /api/v1/auth/setup "{\"username\":\"tester\",\"password\":\"$PW\"}" | head -c 8; echo
 for i in 1 2 3 4 5; do at "$IP" POST /api/v1/auth/login '{"username":"tester","password":"wrong-one"}' | head -c 8 >/dev/null; done
 L=$(at "$IP" GET /api/v1/auth/logins)
@@ -27,5 +26,5 @@ check "the error survives a power cut" "$S" "an error to keep"
 check "so does the warning before it" "$S" "a warning to keep"
 check "start of the machine" "$S" "서버가 켜졌습니다"
 check "sign-ins survive" "$(at "$IP" GET /api/v1/auth/logins)" '"count":5'
-con 'if [ -f /run/admin.hash ]; then cp /run/admin.hash /boot/config/admin.hash; else rm -f /boot/config/admin.hash; fi; systemctl restart freeraidd; echo ok' >/dev/null
+con 'if [ -f /boot/e2e-admin.hash ]; then mv /boot/e2e-admin.hash /boot/config/admin.hash; else rm -f /boot/config/admin.hash; fi; systemctl restart freeraidd; echo ok' >/dev/null
 echo done
