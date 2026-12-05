@@ -22,7 +22,8 @@ export interface EnvRow {
 export interface SimpleApp {
 	name: string;
 	image: string;
-	network: '' | 'host';
+	network: string; // '' (its own), 'host', or 'service:<other>' (all traffic through that one)
+	dependsOn: string[];
 	ports: PortRow[];
 	folders: FolderRow[];
 	env: EnvRow[];
@@ -36,7 +37,7 @@ export interface SimpleApp {
 }
 
 export const emptyApp = (): SimpleApp => ({
-	name: '', image: '', network: '', ports: [], folders: [], env: [], devices: [], capAdd: [], security: [],
+	name: '', image: '', network: '', dependsOn: [], ports: [], folders: [], env: [], devices: [], capAdd: [], security: [],
 	shmSize: '', hostname: '', privileged: false, https: false
 });
 
@@ -90,40 +91,62 @@ function samePorts(a: SimpleApp): SimpleApp {
 	};
 }
 
+// through: the container whose network this one uses ('' for none).
+export const through = (a: SimpleApp) => (a.network.startsWith('service:') ? a.network.slice(8) : '');
+
 // toCompose: the compose service is named after the app.
-export function toCompose(app: SimpleApp): string {
-	const a = samePorts(app);
-	const lines = ['services:', `  ${a.name.trim() || 'app'}:`, `    image: ${q(imageName(a.image))}`];
+export const toCompose = (app: SimpleApp) => toComposeAll([app]);
+
+// toComposeAll: the app's own container first, then the ones added to it.
+export function toComposeAll(apps: SimpleApp[]): string {
+	let list = apps.map((a) => ({ ...a, name: a.name.trim() || 'app' }));
+	// A container that goes through another one has its ports there: the
+	// numbers the app must know follow them as they would on its own.
+	for (const a of list) {
+		const via = list.find((x) => x.name === through(a));
+		if (!via) continue;
+		const moved = samePorts({ ...a, network: '', ports: via.ports });
+		via.ports = moved.ports;
+		a.env = moved.env;
+	}
+	list = list.map((a) => (through(a) ? a : samePorts(a)));
+	const lines = ['services:'];
+	for (const a of list) service(a, lines);
+	const declared = list.filter((a) => a.network === 'host').flatMap((a) => a.ports.filter((p) => p.container.trim()).map((p) => q(p.container.trim() + (p.proto === 'udp' ? '/udp' : ''))));
+	if (declared.length || list[0].https) {
+		lines.push('x-freeraid:');
+		if (declared.length) lines.push(`  ports: [${declared.join(', ')}]`);
+		if (list[0].https) lines.push('  https: true');
+	}
+	return lines.join('\n') + '\n';
+}
+
+function service(a: SimpleApp, lines: string[]) {
+	lines.push(`  ${a.name}:`, `    image: ${q(imageName(a.image))}`);
 	const list = (key: string, items: string[]) => {
 		if (items.length) lines.push(`    ${key}:`, ...items.map((i) => `      - ${q(i)}`));
 	};
-	const ports = a.ports.filter((p) => p.container.trim() && (a.network === 'host' || p.host.trim()));
+	const ports = a.ports.filter((p) => p.container.trim() && p.host.trim());
 	const withProto = (port: string, p: PortRow) => port + (p.proto === 'udp' ? '/udp' : '');
 	if (a.hostname.trim()) lines.push(`    hostname: ${q(a.hostname.trim())}`);
 	if (a.privileged) lines.push('    privileged: true');
-	if (a.network) lines.push(`    network_mode: ${a.network}`);
+	if (a.network) lines.push(`    network_mode: ${a.network === 'host' ? 'host' : q(a.network)}`);
+	list('depends_on', a.dependsOn);
 	if (a.shmSize.trim()) lines.push(`    shm_size: ${q(a.shmSize.trim())}`);
 	list('cap_add', a.capAdd);
 	list('security_opt', a.security);
 	list('environment', a.env.filter((e) => e.name.trim()).map((e) => `${e.name.trim()}=${escapeValue(e.value)}`));
-	if (a.network !== 'host') list('ports', ports.map((p) => withProto(`${p.host.trim()}:${p.container.trim()}`, p)));
+	if (a.network === '') list('ports', ports.map((p) => withProto(`${p.host.trim()}:${p.container.trim()}`, p)));
 	list('volumes', a.folders.filter((f) => f.host.trim() && f.container.trim()).map((f) => `${f.host.trim()}:${f.container.trim()}${f.readOnly ? ':ro' : ''}`));
 	list('devices', a.devices.filter((d) => d.trim()).map((d) => d.trim()));
 	lines.push('    restart: unless-stopped');
-	const declared = a.network === 'host' && ports.length > 0;
-	if (declared || a.https) {
-		lines.push('x-freeraid:');
-		if (declared) lines.push(`  ports: [${ports.map((p) => q(withProto(p.container.trim(), p))).join(', ')}]`);
-		if (a.https) lines.push('  https: true');
-	}
-	return lines.join('\n') + '\n';
 }
 
 // fromForm: an existing app back in the form; null when the form would
 // lose something (then it is edited as a compose file).
 export function fromForm(name: string, f: AppForm): SimpleApp | null {
 	const a: SimpleApp = {
-		...emptyApp(), name, image: f.image, network: f.network === 'host' ? 'host' : '', devices: f.devices ?? [], capAdd: f.capAdd ?? [],
+		...emptyApp(), name, image: f.image, network: f.network ?? '', dependsOn: f.dependsOn ?? [], devices: f.devices ?? [], capAdd: f.capAdd ?? [],
 		security: f.security ?? [], shmSize: f.shmSize, hostname: f.hostname, privileged: f.privileged, https: f.https
 	};
 	const port = (text: string, host: string) => {
@@ -149,6 +172,12 @@ export function fromForm(name: string, f: AppForm): SimpleApp | null {
 		a.env.push({ name: e.slice(0, i), value });
 	}
 	return a;
+}
+
+// fromForms: all the containers of an app; null as in fromForm.
+export function fromForms(forms: AppForm[]): SimpleApp[] | null {
+	const out = forms.map((f) => fromForm(f.name, f));
+	return out.every((a) => a) ? (out as SimpleApp[]) : null;
 }
 
 // folderLabel: how a folder is called in the form.

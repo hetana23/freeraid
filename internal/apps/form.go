@@ -2,14 +2,17 @@ package apps
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
 
-// Form is a compose file the web form can show: one service, nothing the
-// form does not know. It mirrors SimpleApp in web/src/lib/compose.ts.
+// Form is one service of a compose file the web form can show, with nothing
+// the form does not know. It mirrors SimpleApp in web/src/lib/compose.ts.
 type Form struct {
+	Name       string   `json:"name" yaml:"-"`
+	DependsOn  []string `json:"dependsOn" yaml:"depends_on"`
 	Image      string   `json:"image" yaml:"image"`
 	Env        []string `json:"env" yaml:"environment"`
 	Ports      []string `json:"ports" yaml:"ports"`
@@ -28,11 +31,12 @@ type Form struct {
 
 var unknownField = regexp.MustCompile(`field (\S+) not found`)
 
-// ReadForm reads a compose file the form can show. Anything else is refused
-// with the reason and stays a compose file, so that nothing in it gets lost.
-// name is the service an installed app must have; "" takes any.
-func ReadForm(name, text string) (*Form, error) {
-	refuse := func(why string) (*Form, error) { return nil, &RefusedError{Reason: why} }
+// ReadForm reads a compose file the form can show: its services in the
+// file's order, the app's own one first. Anything else is refused with the
+// reason and stays a compose file, so that nothing in it gets lost. name is
+// the service an installed app must have; "" takes the first one.
+func ReadForm(name, text string) ([]Form, error) {
+	refuse := func(why string) ([]Form, error) { return nil, &RefusedError{Reason: why} }
 	var f struct {
 		Services map[string]Form `yaml:"services"`
 		Ext      struct {
@@ -48,29 +52,67 @@ func ReadForm(name, text string) (*Form, error) {
 		}
 		return refuse("compose 파일을 UI 설정으로 읽을 수 없습니다: " + firstLine(err.Error()))
 	}
-	if len(f.Services) != 1 {
-		return refuse("UI 설정은 컨테이너가 하나인 앱만 보여줍니다. compose 로 계속 편집하세요")
+	order := serviceOrder(text)
+	if len(f.Services) == 0 || len(order) != len(f.Services) {
+		return refuse("services 가 없습니다")
 	}
-	var s Form
-	for n, only := range f.Services {
-		if name != "" && n != name {
-			return refuse("서비스 이름이 앱 이름(" + name + ")과 달라 UI 설정으로 바꿀 수 없습니다")
+	if name == "" {
+		name = order[0]
+	}
+	if _, ok := f.Services[name]; !ok {
+		return refuse("앱 이름(" + name + ")과 같은 이름의 컨테이너가 없어 UI 설정으로 바꿀 수 없습니다")
+	}
+	order = append([]string{name}, slices.DeleteFunc(order, func(n string) bool { return n == name })...)
+	var out []Form
+	for _, n := range order {
+		s := f.Services[n]
+		s.Name = n
+		other, through := strings.CutPrefix(s.Network, "service:")
+		switch {
+		case s.Image == "":
+			return refuse(n + ": image 항목이 없습니다")
+		case s.Restart != "unless-stopped":
+			return refuse("UI 설정은 restart: unless-stopped 인 컨테이너만 보여줍니다 (" + n + ")")
+		case through && (other == n || f.Services[other].Image == ""):
+			return refuse(n + ": network_mode 의 " + other + " 컨테이너가 없습니다")
+		case through && len(s.Ports) > 0:
+			return refuse(n + ": 다른 컨테이너를 거치는 컨테이너는 포트를 직접 열 수 없습니다. 포트는 " + other + " 에 적으세요")
+		case !through && s.Network != "" && s.Network != "host":
+			return refuse("UI 설정에는 network_mode: " + s.Network + " 가 없습니다")
 		}
-		s = only
-	}
-	switch {
-	case s.Image == "":
-		return refuse("image 항목이 없습니다")
-	case s.Restart != "unless-stopped":
-		return refuse("UI 설정은 restart: unless-stopped 인 앱만 보여줍니다")
-	case s.Network != "" && s.Network != "host":
-		return refuse("UI 설정에는 network_mode: " + s.Network + " 가 없습니다")
+		for _, d := range s.DependsOn {
+			if _, ok := f.Services[d]; !ok || d == n {
+				return refuse(n + ": depends_on 의 " + d + " 컨테이너가 없습니다")
+			}
+		}
+		if s.Network == "host" && f.Ext.Ports != nil {
+			s.HostPorts, f.Ext.Ports = f.Ext.Ports, nil // declared for this one
+		}
+		out = append(out, s)
 	}
 	for _, l := range strings.Split(text, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(l), "#") {
 			return refuse("UI 설정으로 바꾸면 # 설명 줄이 사라집니다. 그 줄을 지우거나 compose 로 계속 편집하세요")
 		}
 	}
-	s.HostPorts, s.HTTPS = f.Ext.Ports, f.Ext.HTTPS
-	return &s, nil
+	out[0].HTTPS = f.Ext.HTTPS
+	return out, nil
+}
+
+// serviceOrder lists the services as the file has them (a Go map has no order).
+func serviceOrder(text string) (names []string) {
+	var doc yaml.Node
+	if yaml.Unmarshal([]byte(text), &doc) != nil || len(doc.Content) == 0 {
+		return nil
+	}
+	top := doc.Content[0]
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		if top.Content[i].Value == "services" {
+			s := top.Content[i+1]
+			for j := 0; j+1 < len(s.Content); j += 2 {
+				names = append(names, s.Content[j].Value)
+			}
+		}
+	}
+	return names
 }

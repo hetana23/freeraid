@@ -16,14 +16,21 @@ import (
 
 func TestFormOf(t *testing.T) {
 	f, _ := ReadForm("web", "services:\n  web:\n    image: \"nginx\"\n    environment:\n      - \"A=1\"\n    ports:\n      - \"8081:80\"\n    restart: unless-stopped\n")
-	if f == nil || f.Image != "nginx" || f.Ports[0] != "8081:80" || f.Env[0] != "A=1" {
+	if len(f) != 1 || f[0].Image != "nginx" || f[0].Ports[0] != "8081:80" || f[0].Env[0] != "A=1" {
 		t.Fatalf("form = %+v", f)
+	}
+	// A VPN in front: the app's own service first, whatever the file's order.
+	two := "services:\n  vpn:\n    image: gluetun\n    ports:\n      - \"8080:8080\"\n    restart: unless-stopped\n  qb:\n    image: qb\n    network_mode: \"service:vpn\"\n    depends_on:\n      - vpn\n    restart: unless-stopped\n"
+	if f, err := ReadForm("qb", two); err != nil || len(f) != 2 || f[0].Name != "qb" || f[0].Network != "service:vpn" || f[1].Ports[0] != "8080:8080" {
+		t.Fatalf("two: %+v %v", f, err)
 	}
 	for why, text := range map[string]string{
 		"other service name": "services:\n  db:\n    image: x\n    restart: unless-stopped\n",
 		"unknown key":        "services:\n  web:\n    image: x\n    command: run\n    restart: unless-stopped\n",
 		"comment":            "# mine\nservices:\n  web:\n    image: x\n    restart: unless-stopped\n",
-		"two services":       "services:\n  web:\n    image: x\n    restart: unless-stopped\n  db:\n    image: y\n",
+		"other one restarts": "services:\n  web:\n    image: x\n    restart: unless-stopped\n  db:\n    image: y\n",
+		"through nothing":    "services:\n  web:\n    image: x\n    network_mode: service:vpn\n    restart: unless-stopped\n",
+		"ports when through": "services:\n  web:\n    image: x\n    network_mode: service:db\n    ports: [\"1:1\"]\n    restart: unless-stopped\n  db:\n    image: y\n    restart: unless-stopped\n",
 		"named volumes":      "services:\n  web:\n    image: x\n    restart: unless-stopped\nvolumes:\n  a:\n",
 	} {
 		if f, err := ReadForm("web", text); f != nil || err == nil {

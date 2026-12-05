@@ -599,7 +599,7 @@ type Input struct {
 	Name    string `json:"name"`
 	Compose string `json:"compose"`
 	Env     string `json:"env"`
-	Form    *Form  `json:"form,omitempty"` // Get only
+	Forms   []Form `json:"forms,omitempty"` // Get only: the form, when it can show the app
 }
 
 func (m *Manager) refuse(format string, a ...any) error {
@@ -874,8 +874,8 @@ func (m *Manager) Get(name string) (Input, error) {
 		return Input{}, ErrNotFound
 	}
 	env, _ := os.ReadFile(filepath.Join(m.appDir(name), ".env"))
-	form, _ := ReadForm(name, string(data))
-	return Input{Name: name, Compose: string(data), Env: string(env), Form: form}, nil
+	forms, _ := ReadForm(name, string(data))
+	return Input{Name: name, Compose: string(data), Env: string(env), Forms: forms}, nil
 }
 
 func writeAtomic(p string, data []byte) error {

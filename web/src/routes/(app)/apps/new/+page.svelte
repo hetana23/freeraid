@@ -6,8 +6,8 @@
 	import { goto } from '$app/navigation';
 	import { api, type AppReport, type StoreApp } from '#lib/api.ts';
 	import { useApps, useSystem } from '#lib/live.svelte.ts';
-	import { appName, emptyApp, fromForm, imageName, notWeb, toCompose } from '#lib/compose.ts';
-	import { about, auto, freePort, fromStore, groupOf, plain, title, withHints, type FormApp } from '#lib/store.ts';
+	import { appName, emptyApp, fromForms, imageName, notWeb, through, toComposeAll } from '#lib/compose.ts';
+	import { about, addons, auto, freePort, fromStore, groupOf, plain, title, withHints, type Addon, type FormApp } from '#lib/store.ts';
 	import Button from '#lib/ui/Button.svelte';
 	import Switch from '#lib/ui/Switch.svelte';
 	import AppIcon from '#lib/components/docker/AppIcon.svelte';
@@ -24,7 +24,22 @@
 
 	let mode = $state<'loading' | 'form' | 'compose'>('loading');
 	let entry = $state.raw<StoreApp | null>(null);
-	let f = $state<FormApp>({ ...emptyApp(), ports: [], folders: [], env: [] });
+	const blank = (): FormApp => ({ ...emptyApp(), ports: [], folders: [], env: [] });
+	let f = $state<FormApp>(blank());
+	// Containers added to the app (a VPN, a database), and the one shown.
+	let extras = $state<FormApp[]>([]);
+	let cur = $state(-1);
+	let c = $derived(cur < 0 ? f : extras[cur]);
+	// The app's own container sends everything through this one (a VPN).
+	let via = $derived(extras.find((x) => x.name === through(f)));
+	// Read containers into the form: the app's own one first.
+	function put(list: FormApp[] | null, store: boolean): boolean {
+		if (!list) return false;
+		f = withHints(f, list[0], store);
+		extras = list.slice(1).map((a) => withHints(extras.find((x) => x.name === a.name) ?? blank(), a, false));
+		cur = Math.min(cur, extras.length - 1);
+		return true;
+	}
 	let name = $state(edit);
 	let autostart = $state(true);
 	let advanced = $state(false);
@@ -43,9 +58,8 @@
 				autostart = list.find((a) => a.name === edit)?.autostart ?? true;
 				text = got.compose;
 				env = got.env;
-				const a = got.form && fromForm(edit, got.form);
-				if (a) f = withHints(f, a, false);
-				mode = a ? 'form' : 'compose';
+				const ok = !!got.forms && put(fromForms(got.forms), false);
+				mode = ok ? 'form' : 'compose';
 				return;
 			}
 			const wanted = query.get('app');
@@ -74,21 +88,22 @@
 	// What the image itself says it needs.
 	let asking = $state(false);
 	async function ask() {
+		const t = c; // the container shown
 		asking = true;
 		error = '';
-		f.env = rowsForUser();
+		if (t === f) t.env = rowsForUser();
 		try {
-			const n = await api.imageNeeds(imageName(f.image));
-			const taken = [...used];
-			f.ports = [];
+			const n = await api.imageNeeds(imageName(t.image));
+			const taken = [...used, ...[f, ...extras].flatMap((x) => (x !== t ? x.ports.map((p) => Number(p.host)) : []))];
+			t.ports = [];
 			for (const p of n.ports) {
 				const [container, proto] = p.split('/');
 				// TCP and UDP on one port stay on one port.
-				const host = f.ports.find((x) => x.container === container)?.host ?? freePort(container, taken);
+				const host = t.ports.find((x) => x.container === container)?.host ?? freePort(container, taken);
 				taken.push(Number(host));
-				f.ports.push({ host, container, proto: proto === 'udp' ? 'udp' : 'tcp', main: true, known: true });
+				t.ports.push({ host, container, proto: proto === 'udp' ? 'udp' : 'tcp', main: true, known: true });
 			}
-			f.folders = n.folders.map((v) => ({ host: './' + v.split('/').filter(Boolean).join('-'), container: v, readOnly: false, main: true, known: true }));
+			t.folders = n.folders.map((v) => ({ host: './' + v.split('/').filter(Boolean).join('-'), container: v, readOnly: false, main: true, known: true }));
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		} finally {
@@ -98,8 +113,8 @@
 
 	let repo = $derived(f.image.replace(/:[^:/]+$/, ''));
 	let tag = $derived(f.image.slice(repo.length + 1) || 'latest');
-	// The first TCP port is the app's web page.
-	let first = $derived(f.ports.find((p) => p.proto === 'tcp' && (p.main || advanced)));
+	// The first TCP port is the app's web page (on the VPN when it goes through one).
+	let first = $derived((via ?? f).ports.find((p) => p.proto === 'tcp' && (p.main || advanced)));
 	let webRow = $derived(first && !notWeb.includes(first.container) ? first : undefined);
 	const note: Record<string, string> = {
 		'/config': '앱의 설정이 저장됩니다. 앱을 지워도 남길 수 있습니다.',
@@ -117,17 +132,57 @@
 	let busy = $state(false);
 	$effect(() => {
 		// Any change makes the last check worthless.
-		void JSON.stringify([f, name, text, env]);
+		void JSON.stringify([f, extras, name, text, env]);
 		report = null;
 		understood = false;
 	});
 	// The store's optional variables stay out of the file until they have a value.
-	const written = () => toCompose({ ...f, name, env: entry ? f.env.filter((e) => e.value) : f.env });
+	const written = () =>
+		toComposeAll([{ ...f, name, env: entry ? f.env.filter((e) => e.value) : f.env }, ...extras.map((x) => ({ ...x, env: x.env.filter((e) => e.value || !e.known) }))]);
+
+	// Adding a container.
+	let adding = $state(false);
+	let pick = $state<Addon>(addons[0]);
+	let how = $state<'vpn' | 'name'>('vpn');
+	let other = $state(''); // the image of "직접 입력"
+	function choose(a: Addon) {
+		pick = a;
+		how = a.how === 'vpn' && f.network !== 'host' && !through(f) ? 'vpn' : 'name';
+	}
+	function attach() {
+		const x = pick.make();
+		if (pick.id === 'other') x.image = imageName(other);
+		x.name = appName(x.image || pick.id, [name, ...extras.map((e) => e.name)]);
+		if (how === 'vpn') {
+			// Its ports go to the VPN: the app has no network of its own any more.
+			x.ports = [...f.ports, ...x.ports];
+			f.ports = [];
+			f.network = `service:${x.name}`;
+		}
+		f.dependsOn = [...f.dependsOn, x.name];
+		extras.push(x);
+		cur = extras.length - 1;
+		adding = false;
+		other = '';
+		if (pick.id === 'other' && x.image) ask();
+	}
+	function detach(i: number) {
+		const x = extras[i];
+		if (through(f) === x.name) {
+			f.ports = [...f.ports, ...x.ports];
+			f.network = '';
+		}
+		f.dependsOn = f.dependsOn.filter((d) => d !== x.name);
+		extras.splice(i, 1);
+		cur = -1;
+	}
+	const secret = (n: string) => /PASS|SECRET|TOKEN|KEY/.test(n);
 	async function submit() {
 		error = '';
-		const need = mode === 'form' ? f.env.find((e) => e.need && !e.value.trim()) : undefined;
-		if (need) {
-			error = `${need.name} 칸을 채워 주세요.`;
+		const missing = mode === 'form' ? [f, ...extras].map((x) => [x, x.env.find((e) => e.need && !e.value.trim())] as const).find(([, e]) => e) : undefined;
+		if (missing) {
+			cur = missing[0] === f ? -1 : extras.indexOf(missing[0]);
+			error = `${missing[1]!.name} 칸을 채워 주세요.`;
 			return;
 		}
 		busy = true;
@@ -164,9 +219,7 @@
 		if (text.trim() && text !== made) {
 			busy = true;
 			try {
-				const a = fromForm(name, await api.readAppForm(edit, text));
-				if (!a) throw new Error('UI 설정으로 보여줄 수 없는 포트, 폴더 또는 변수가 있습니다. compose 로 계속 편집하세요.');
-				f = withHints(f, a, !!entry);
+				if (!put(fromForms(await api.readAppForm(edit, text)), !!entry)) throw new Error('UI 설정으로 보여줄 수 없는 포트, 폴더 또는 변수가 있습니다. compose 로 계속 편집하세요.');
 			} catch (e) {
 				error = e instanceof Error ? e.message : String(e);
 				return;
@@ -227,7 +280,64 @@
 				</div>
 
 				{#if mode === 'form'}
-					{#if entry?.tags && entry.tags.length > 1 && !advanced}
+					<div class="f">
+						<span class="lab">컨테이너</span>
+						<div class="chips">
+							<button type="button" class="chip" class:on={cur < 0} onclick={() => (cur = -1)}>{name || '앱'}</button>
+							{#each extras as x, i (x)}
+								<span class="arrow">{through(f) === x.name ? '→ 통신' : '+'}</span>
+								<span class="chip" class:on={cur === i}>
+									<button type="button" onclick={() => (cur = i)}>{x.name}</button>
+									<button type="button" class="x" aria-label="{x.name} 빼기" onclick={() => detach(i)}><X /></button>
+								</span>
+							{/each}
+							<button type="button" class="chip more" onclick={() => (adding = !adding)}><Plus /> 컨테이너 추가</button>
+						</div>
+						<small>VPN 이나 데이터베이스처럼 앱과 함께 켜고 끄는 컨테이너를 더합니다.</small>
+					</div>
+					{#if adding}
+						<div class="addbox">
+						<div class="f">
+							<span class="lab">무엇을</span>
+							<div class="chips">
+								{#each addons as a (a.id)}
+									<button type="button" class="chip" class:on={pick.id === a.id} onclick={() => choose(a)}>{a.title}<small>{a.about}</small></button>
+								{/each}
+							</div>
+						</div>
+						{#if pick.id === 'other'}
+							<div class="f">
+								<label for="other">이미지</label>
+								<input id="other" bind:value={other} placeholder="ghcr.io/주인/이름:latest" spellcheck="false" autocomplete="off" />
+							</div>
+						{/if}
+						<div class="f">
+							<span class="lab">연결</span>
+							<div class="opts">
+								<label class="opt"><input type="radio" bind:group={how} value="vpn" disabled={f.network === 'host' || !!through(f)} /> 앱의 모든 통신이 이 컨테이너를 거칩니다 (VPN)</label>
+								<label class="opt"><input type="radio" bind:group={how} value="name" /> 앱이 이름으로 찾아갑니다 (데이터베이스 등)</label>
+							</div>
+							<small>{how === 'vpn' ? '앱의 포트가 이 컨테이너로 옮겨집니다. VPN 이 꺼지면 앱도 인터넷에 나가지 못합니다.' : '앱 설정에 주소 대신 이 컨테이너 이름을 적습니다.'}</small>
+						</div>
+						<div class="f">
+							<span class="lab"></span>
+							<div class="two"><Button disabled={pick.id === 'other' && !other.trim()} onclick={attach}><Plus /> 추가</Button><Button onclick={() => (adding = false)}>닫기</Button></div>
+						</div>
+						</div>
+					{/if}
+				{/if}
+
+				{#if mode === 'form'}
+					{#if cur >= 0}
+						<div class="f">
+							<label for="image">이미지</label>
+							<div class="two">
+								<input id="image" bind:value={c.image} required placeholder="ghcr.io/주인/이름:latest" spellcheck="false" autocomplete="off" />
+								{#if through(f) !== c.name}<Button disabled={asking || !c.image.trim()} onclick={ask}>{asking ? '읽는 중…' : '칸 채우기'}</Button>{/if}
+							</div>
+							<small>함께 켜지는 컨테이너입니다. 앱은 <b>{c.name}</b> 이라는 이름으로 찾아갑니다.</small>
+						</div>
+					{:else if entry?.tags && entry.tags.length > 1 && !advanced}
 						<div class="f">
 							<label for="tag">버전</label>
 							<select id="tag" value={tag} onchange={(e) => (f.image = `${repo}:${e.currentTarget.value}`)}>
@@ -239,44 +349,52 @@
 						<div class="f">
 							<label for="image">이미지</label>
 							<div class="two">
-								<input id="image" bind:value={f.image} required placeholder="ghcr.io/주인/이름:latest" spellcheck="false" autocomplete="off" />
-								{#if !entry && !edit}<Button disabled={asking || !f.image.trim()} onclick={ask}>{asking ? '읽는 중…' : '칸 채우기'}</Button>{/if}
+								<input id="image" bind:value={c.image} required placeholder="ghcr.io/주인/이름:latest" spellcheck="false" autocomplete="off" />
+								{#if !entry && !edit}<Button disabled={asking || !c.image.trim()} onclick={ask}>{asking ? '읽는 중…' : '칸 채우기'}</Button>{/if}
 							</div>
 							<small>{entry || edit ? '앱을 받는 주소입니다.' : '칸 채우기를 누르면 포트와 폴더를 이미지에서 읽어 옵니다.'}</small>
 						</div>
 					{/if}
 
+					{#if cur < 0 && via}
+						<div class="f">
+							<span class="lab">네트워크</span>
+							<div class="two"><output>{via.name} 을 거칩니다</output></div>
+							<small>앱의 모든 통신이 {via.name} 을 거칩니다. {via.name} 이 꺼지면 앱도 인터넷에 나가지 못합니다. 포트는 {via.name} 에서 엽니다.</small>
+						</div>
+					{:else}
 					<div class="f">
-						<label for="net">네트워크</label>
-						<select id="net" bind:value={f.network}>
-							<option value="">앱 전용 네트워크</option>
-							<option value="host">NAS 와 같은 네트워크</option>
-						</select>
-						<small>{f.network ? '집 안의 기기를 찾아야 하는 앱에 씁니다.' : '보통 그대로 둡니다.'}</small>
-					</div>
-
-					{#each f.ports as p, i (p)}
+							<label for="net">네트워크</label>
+							<select id="net" bind:value={c.network}>
+								<option value="">앱 전용 네트워크</option>
+								<option value="host">NAS 와 같은 네트워크</option>
+							</select>
+							<small>{c.network === 'host' ? '집 안의 기기를 찾아야 하는 앱에 씁니다.' : '보통 그대로 둡니다.'}</small>
+						</div>
+	
+					{/if}
+					{#each c.ports as p, i (p)}
 						{#if advanced || p.main}
 							<div class="f">
 								<label for="port{i}">{p === webRow ? '접속 포트' : `포트 ${p.container}${p.proto === 'udp' ? ' (UDP)' : ''}`}</label>
 								<div class="two">
-									{#if f.network === 'host' && p.known}
+									{#if c.network === 'host' && p.known}
 										<output>{p.container}</output>
 									{:else}
-										{#if f.network !== 'host'}<input id="port{i}" bind:value={p.host} inputmode="numeric" placeholder="쓰지 않음" aria-label="NAS 포트" />{/if}
+										{#if c.network !== 'host'}<input id="port{i}" bind:value={p.host} inputmode="numeric" placeholder="쓰지 않음" aria-label="NAS 포트" />{/if}
 										{#if !p.known}
 											<input bind:value={p.container} inputmode="numeric" placeholder="앱 안 포트" aria-label="앱 안 포트" />
 											<select class="proto" bind:value={p.proto} aria-label="프로토콜"><option value="tcp">TCP</option><option value="udp">UDP</option></select>
 										{/if}
 									{/if}
-									{#if !p.known || advanced}<button type="button" class="x" aria-label="포트 빼기" onclick={() => f.ports.splice(i, 1)}><X /></button>{/if}
+									{#if !p.known || advanced}<button type="button" class="x" aria-label="포트 빼기" onclick={() => c.ports.splice(i, 1)}><X /></button>{/if}
 								</div>
-								<small>{f.network === 'host' && p.known ? '앱이 정한 번호를 그대로 씁니다.' : p === webRow ? '브라우저에서 앱을 열 때 쓰는 번호입니다.' : plain(p.desc ?? '') || '앱이 쓰는 포트입니다.'}</small>
+								<small>{c.network === 'host' && p.known ? '앱이 정한 번호를 그대로 씁니다.' : p === webRow ? '브라우저에서 앱을 열 때 쓰는 번호입니다.' : plain(p.desc ?? '') || '앱이 쓰는 포트입니다.'}</small>
 							</div>
 						{/if}
 					{/each}
 
-					{#each f.folders as v, i (v)}
+					{#each c.folders as v, i (v)}
 						{#if advanced || v.main}
 							<div class="f">
 								<label for="dir{i}">{v.known ? (kind(v.container) ? `${kind(v.container)} 폴더` : `폴더 ${v.container}`) : '폴더'}</label>
@@ -287,7 +405,7 @@
 										<div class="grow"><FolderField bind:value={v.host} own={own(v.container)} label={kind(v.container) || v.container} disabled={!can || busy} /></div>
 									{/if}
 									{#if !v.known}<input bind:value={v.container} placeholder="앱 안 폴더 (/data)" aria-label="앱 안 폴더" spellcheck="false" />{/if}
-									{#if !v.known || advanced}<button type="button" class="x" aria-label="폴더 빼기" onclick={() => f.folders.splice(i, 1)}><X /></button>{/if}
+									{#if !v.known || advanced}<button type="button" class="x" aria-label="폴더 빼기" onclick={() => c.folders.splice(i, 1)}><X /></button>{/if}
 								</div>
 								<small>{note[v.container] ?? (kind(v.container) ? `${kind(v.container)} 파일이 있는 폴더를 고르세요.` : plain(v.desc ?? '') || '앱이 파일을 두는 곳입니다.')}</small>
 								{#if advanced}<label class="check"><input type="checkbox" bind:checked={v.readOnly} /> 읽기만 허용</label>{/if}
@@ -295,26 +413,26 @@
 						{/if}
 					{/each}
 
-					{#each f.env as e, i (e)}
+					{#each c.env as e, i (e)}
 						{#if advanced || e.main}
 							<div class="f">
 								<label for="env{i}">{e.known ? e.name : '변수'}</label>
 								<div class="two">
 									{#if !e.known}<input bind:value={e.name} placeholder="이름" aria-label="변수 이름" spellcheck="false" />{/if}
-									<input id="env{i}" bind:value={e.value} placeholder={e.need ? '꼭 채워야 합니다' : '값'} spellcheck="false" autocomplete="off" />
-									{#if !e.known || advanced}<button type="button" class="x" aria-label="변수 빼기" onclick={() => f.env.splice(i, 1)}><X /></button>{/if}
+									<input id="env{i}" type={secret(e.name) ? 'password' : 'text'} bind:value={e.value} placeholder={e.need ? '꼭 채워야 합니다' : '값'} spellcheck="false" autocomplete="off" />
+									{#if !e.known || advanced}<button type="button" class="x" aria-label="변수 빼기" onclick={() => c.env.splice(i, 1)}><X /></button>{/if}
 								</div>
 								<small>{auto[e.name] ? 'freeRaid 가 채웁니다. 그대로 두세요.' : plain(e.desc ?? '') || '앱에 전하는 값입니다.'}</small>
 							</div>
 						{/if}
 					{/each}
 
-					{#each f.devices as _, i (i)}
+					{#each c.devices as _, i (i)}
 						<div class="f">
 							<label for="dev{i}">장치</label>
 							<div class="two">
-								<input id="dev{i}" bind:value={f.devices[i]} placeholder="/dev/dri" spellcheck="false" />
-								<button type="button" class="x" aria-label="장치 빼기" onclick={() => f.devices.splice(i, 1)}><X /></button>
+								<input id="dev{i}" bind:value={c.devices[i]} placeholder="/dev/dri" spellcheck="false" />
+								<button type="button" class="x" aria-label="장치 빼기" onclick={() => c.devices.splice(i, 1)}><X /></button>
 							</div>
 							<small>그래픽카드(/dev/dri)나 USB 장치를 앱에 연결합니다.</small>
 						</div>
@@ -330,10 +448,10 @@
 
 			{#if mode === 'form'}
 				<div class="add">
-					<Button disabled={!can} onclick={() => f.ports.push({ host: '', container: '', proto: 'tcp', main: true })}><Plus /> 포트</Button>
-					<Button disabled={!can} onclick={() => f.folders.push({ host: '', container: '', readOnly: false, main: true })}><Plus /> 폴더</Button>
-					<Button disabled={!can} onclick={() => f.env.push({ name: '', value: '', main: true })}><Plus /> 변수</Button>
-					<Button disabled={!can} onclick={() => f.devices.push('')}><Plus /> 장치</Button>
+					<Button disabled={!can} onclick={() => c.ports.push({ host: '', container: '', proto: 'tcp', main: true })}><Plus /> 포트</Button>
+					<Button disabled={!can} onclick={() => c.folders.push({ host: '', container: '', readOnly: false, main: true })}><Plus /> 폴더</Button>
+					<Button disabled={!can} onclick={() => c.env.push({ name: '', value: '', main: true })}><Plus /> 변수</Button>
+					<Button disabled={!can} onclick={() => c.devices.push('')}><Plus /> 장치</Button>
 				</div>
 			{:else}
 				<label class="f">
@@ -574,6 +692,69 @@
 		resize: vertical;
 	}
 
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 4px 10px;
+		border: 1px solid var(--border);
+		border-radius: 999px;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+	}
+	.chip > button {
+		background: none;
+		border: 0;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+		padding: 0;
+	}
+	.chip small {
+		opacity: 0.7;
+	}
+	.chip.on {
+		border-color: var(--accent);
+		background: color-mix(in srgb, var(--accent) 14%, transparent);
+	}
+	.chip.more {
+		border-style: dashed;
+	}
+	.arrow {
+		opacity: 0.6;
+		font-size: 0.85em;
+	}
+	.opts {
+		display: grid;
+		gap: 6px;
+	}
+	.opt {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		cursor: pointer;
+	}
+	.opt input {
+		width: auto;
+		margin: 0;
+	}
+	.addbox {
+		grid-column: 1 / -1;
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+		gap: var(--sp-3) var(--sp-4);
+		padding: var(--sp-3);
+		border: 1px dashed var(--border);
+		border-radius: 10px;
+	}
 	.x {
 		display: grid;
 		place-items: center;

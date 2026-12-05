@@ -299,6 +299,8 @@ export interface FoundImage {
 
 // A compose file the app form can show (compose.ts).
 export interface AppForm {
+	name: string;
+	dependsOn: string[] | null;
 	image: string;
 	env: string[] | null;
 	ports: string[] | null;
@@ -332,7 +334,7 @@ export interface AppInput {
 	name: string;
 	compose: string;
 	env: string;
-	form?: AppForm; // only when read
+	forms?: AppForm[]; // only when read, and only when the form can show the app
 }
 
 export interface AppReport {
@@ -677,7 +679,7 @@ export const api = {
 	app: (name: string) => get<AppInput>(`/apps/${encodeURIComponent(name)}`),
 	checkApp: (a: AppInput, update: boolean) => post<AppReport>('/apps/check', { ...a, update }),
 	// name: the installed app it belongs to, "" for a new one.
-	readAppForm: (name: string, compose: string) => post<AppForm>('/apps/form', { name, compose }),
+	readAppForm: (name: string, compose: string) => post<AppForm[]>('/apps/form', { name, compose }),
 	createApp: (a: AppInput, acknowledged: boolean) => post('/apps', { ...a, acknowledged }),
 	updateApp: (a: AppInput, acknowledged: boolean) => post(`/apps/${encodeURIComponent(a.name)}`, { ...a, acknowledged }, 'PUT'),
 	deleteApp: (name: string, removeData: boolean) =>

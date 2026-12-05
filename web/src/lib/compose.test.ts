@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { AppForm } from './api.ts';
-import { appName, emptyApp, fromForm, imageName, q, toCompose } from './compose.ts';
+import { appName, emptyApp, fromForm, fromForms, imageName, q, through, toCompose, toComposeAll } from './compose.ts';
 
 const form = (f: Partial<AppForm>): AppForm => ({
-	image: 'nginx', env: null, ports: null, volumes: null, devices: null, capAdd: null, security: null,
+	name: 'web', dependsOn: null, image: 'nginx', env: null, ports: null, volumes: null, devices: null, capAdd: null, security: null,
 	network: '', shmSize: '', hostname: '', privileged: false, hostPorts: null, https: false, ...f
 });
 
@@ -93,5 +93,20 @@ describe('app form', () => {
 		for (const f of [{ ports: ['80'] }, { volumes: ['/data'] }, { volumes: ['./a:/a:z'] }, { env: ['A'] }, { env: ['A=${X}-1'] }]) {
 			expect(fromForm('web', form(f))).toBeNull();
 		}
+	});
+});
+
+describe('containers added to an app', () => {
+	it('sends all traffic through the VPN, with the ports there', () => {
+		const qb = { ...emptyApp(), name: 'qb', image: 'qb', network: 'service:vpn', dependsOn: ['vpn'], env: [{ name: 'WEBUI_PORT', value: '8080' }] };
+		const vpn = { ...emptyApp(), name: 'vpn', image: 'gluetun', capAdd: ['NET_ADMIN'], devices: ['/dev/net/tun'], ports: [{ host: '9090', container: '8080', proto: 'tcp' as const }] };
+		const y = toComposeAll([qb, vpn]);
+		expect(y).toContain('  qb:\n    image: "qb"\n    network_mode: "service:vpn"\n    depends_on:\n      - "vpn"');
+		expect(y).toContain('WEBUI_PORT=9090');
+		expect(y).toContain('- "9090:9090"');
+		expect(y.split('ports:').length).toBe(2); // only the VPN opens ports
+		const back = fromForms([form({ name: 'qb', image: 'qb', network: 'service:vpn', dependsOn: ['vpn'] }), form({ name: 'vpn', image: 'gluetun', ports: ['9090:9090'] })])!;
+		expect(back.map((a) => a.name)).toEqual(['qb', 'vpn']);
+		expect(through(back[0])).toBe('vpn');
 	});
 });

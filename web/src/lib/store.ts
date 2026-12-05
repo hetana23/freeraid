@@ -146,3 +146,48 @@ export function withHints(old: FormApp, a: SimpleApp, store: boolean): FormApp {
 	}
 	return f;
 }
+
+// Containers people often add to an app (docs/ko/design-docker.md §4.2).
+// how: 'vpn' sends all of the app's traffic through it, 'name' lets the app
+// reach it by its name (a database).
+export interface Addon {
+	id: string;
+	title: string;
+	about: string;
+	how: 'vpn' | 'name';
+	make: () => FormApp;
+}
+const row = (name: string, value = '', desc = '', need = false) => ({ name, value, desc, need, known: true, main: true });
+const own = (dir: string, container: string) => ({ host: `./${dir}`, container, readOnly: false, known: true, main: true });
+export const addons: Addon[] = [
+	{
+		id: 'gluetun', title: 'gluetun', about: 'VPN · 앱의 통신을 VPN 으로만', how: 'vpn',
+		make: () => ({
+			...emptyApp(), image: 'qmcgaw/gluetun:latest', capAdd: ['NET_ADMIN'], devices: ['/dev/net/tun:/dev/net/tun'], ports: [], folders: [own('gluetun', '/gluetun')],
+			env: [
+				row('VPN_SERVICE_PROVIDER', '', 'VPN 업체 이름 (예: mullvad, nordvpn, protonvpn, surfshark)', true),
+				row('VPN_TYPE', 'wireguard', 'wireguard 또는 openvpn'),
+				row('WIREGUARD_PRIVATE_KEY', '', '업체 웹사이트의 WireGuard 설정에서 복사합니다'),
+				row('WIREGUARD_ADDRESSES', '', '같은 곳에 있는 주소 (예: 10.64.222.21/32). 업체에 따라 필요합니다'),
+				row('SERVER_COUNTRIES', '', '접속할 나라 (예: Sweden). 비우면 업체가 정합니다'),
+				{ ...row('TZ', '${TZ}'), main: false }
+			]
+		})
+	},
+	{
+		id: 'mariadb', title: 'MariaDB', about: '데이터베이스', how: 'name',
+		make: () => ({
+			...emptyApp(), image: 'mariadb:11', ports: [], folders: [own('mariadb', '/var/lib/mysql')],
+			env: [row('MARIADB_ROOT_PASSWORD', '', '관리자 비밀번호', true), row('MARIADB_DATABASE', 'app', '만들 데이터베이스 이름'), row('MARIADB_USER', 'app', '앱이 쓸 계정'), row('MARIADB_PASSWORD', '', '그 계정의 비밀번호', true)]
+		})
+	},
+	{
+		id: 'postgres', title: 'PostgreSQL', about: '데이터베이스', how: 'name',
+		make: () => ({
+			...emptyApp(), image: 'postgres:17', ports: [], folders: [own('postgres', '/var/lib/postgresql/data')],
+			env: [row('POSTGRES_PASSWORD', '', '비밀번호', true), row('POSTGRES_USER', 'app', '계정'), row('POSTGRES_DB', 'app', '데이터베이스 이름')]
+		})
+	},
+	{ id: 'redis', title: 'Redis', about: '캐시', how: 'name', make: () => ({ ...emptyApp(), image: 'redis:7-alpine', ports: [], folders: [own('redis', '/data')], env: [] }) },
+	{ id: 'other', title: '직접 입력', about: '이미지 이름 (예: ghcr.io/주인/이름)', how: 'name', make: () => ({ ...emptyApp(), ports: [], folders: [], env: [] }) }
+];
