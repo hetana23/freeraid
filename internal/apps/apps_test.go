@@ -266,9 +266,9 @@ func TestStorageNotReady(t *testing.T) {
 	ctx := context.Background()
 	e.m.Create(ctx, Input{Name: "a", Compose: whoami}, false)
 	e.m.Stop(ctx)
-	e.m.Locate = func() (Paths, error) { return Paths{}, errors.New("캐시가 연결되지 않았습니다") }
+	e.m.Locate = func() (Paths, error) { return Paths{}, errors.New("SSD 풀이 연결되지 않았습니다") }
 	e.calls = nil
-	if err := e.m.Start(ctx); err == nil || !strings.Contains(e.m.Problem(), "캐시") {
+	if err := e.m.Start(ctx); err == nil || !strings.Contains(e.m.Problem(), "SSD 풀") {
 		t.Errorf("err %v problem %q", err, e.m.Problem())
 	}
 	if strings.Contains(e.joined(), "systemctl start") {

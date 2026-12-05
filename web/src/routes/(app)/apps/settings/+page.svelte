@@ -72,7 +72,7 @@
 		cleaning = false;
 	}
 	let total = $derived(space ? Math.max(space.images + space.appData + space.logs, 1) : 1);
-	let place = $derived(space?.where.startsWith('/mnt/cache') ? 'SSD 캐시' : '데이터 디스크');
+	let place = $derived(space?.where.startsWith('/mnt/cache') ? 'SSD 풀' : '데이터 디스크');
 </script>
 
 <h1 class="visually-hidden">Docker 설정</h1>

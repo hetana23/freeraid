@@ -55,11 +55,11 @@
 
 <PlanDialog bind:op={planOp} {params} onapplied={(_j: Job) => ((applied = lastOp), (picked = []))} />
 
-<Card title="SSD 캐시">
+<Card title="SSD 풀">
 	{#if applied === 'create'}
-		<p class="notice" role="status">SSD를 포맷하고 캐시 풀을 저장했습니다. freeraidd가 재시작하면 /mnt/cache에 연결됩니다.</p>
+		<p class="notice" role="status">SSD를 포맷하고 SSD 풀을 저장했습니다. freeraidd가 재시작하면 /mnt/cache에 연결됩니다.</p>
 	{:else if applied === 'remove'}
-		<p class="notice" role="status">캐시 풀을 해제했습니다. SSD의 파일은 지우지 않았습니다.</p>
+		<p class="notice" role="status">SSD 풀을 해제했습니다. SSD의 파일은 지우지 않았습니다.</p>
 	{/if}
 
 	{#if cache}
@@ -72,7 +72,7 @@
 			{/if}
 		</div>
 		<DataTable
-			caption="캐시 SSD 수명"
+			caption="SSD 풀 수명"
 			columns={[{ label: '이름' }, { label: '모델' }, { label: '남은 수명', numeric: true }, { label: '하루 평균 쓰기', numeric: true }, { label: '예상 남은 기간', numeric: true }]}
 			rows={members}
 			key={(d) => d.id}
@@ -93,19 +93,19 @@
 			{/snippet}
 		</DataTable>
 		<p class="caption muted">
-			캐시는 패리티로 보호되지 않습니다{cache.filesystem === 'btrfs-raid1' ? ' — 대신 두 SSD가 서로를 복제합니다' : ' — SSD가 고장 나면 캐시의 파일을 잃습니다'}. 남은 수명이 20% 아래로 내려가면 알림을 보냅니다. 앱·VM 데이터 백업은 Docker/VM 기능과 함께 추가됩니다.
+			SSD 풀은 패리티로 보호되지 않습니다{cache.filesystem === 'btrfs-raid1' ? ' — 대신 두 SSD가 서로를 복제합니다' : ' — SSD가 고장 나면 SSD 풀의 파일을 잃습니다'}. 남은 수명이 20% 아래로 내려가면 알림을 보냅니다. 앱·VM 데이터 백업은 Docker/VM 기능과 함께 추가됩니다.
 		</p>
 		<div class="actions">
-			<Button disabled={!writable} title={!writable ? disabledTitle : '캐시에 있는 공유를 먼저 지우거나 옮겨야 합니다'} onclick={remove}>캐시 풀 해제…</Button>
+			<Button disabled={!writable} title={!writable ? disabledTitle : 'SSD 풀에 있는 공유를 먼저 지우거나 옮겨야 합니다'} onclick={remove}>SSD 풀 해제…</Button>
 		</div>
 	{:else}
 		<p class="caption intro">
-			SSD를 캐시 풀로 쓰면 앱(Docker)·VM 데이터와 자주 바뀌는 시스템 파일이 SSD에 놓여 빠르고, HDD가 잠들어 있을 수 있습니다. 공유도 "SSD 캐시"에 둘 수 있습니다. 어레이 디스크에는 영향이 없습니다.
+			SSD 풀을 만들면 앱(Docker)·VM 데이터와 자주 바뀌는 시스템 파일이 SSD에 놓여 빠르고, HDD가 잠들어 있을 수 있습니다. 공유도 "SSD 풀"에 둘 수 있습니다. 어레이 디스크에는 영향이 없습니다.
 		</p>
 		{#if candidates.length === 0}
 			<p class="muted">쓸 수 있는 디스크가 없습니다. SSD를 연결하면 여기에 나타납니다.</p>
 		{:else}
-			<DataTable caption="캐시로 쓸 수 있는 디스크" columns={[{ label: '선택', hideLabel: true }, { label: '이름' }, { label: '종류' }, { label: '용량', numeric: true }, { label: '모델' }, { label: '들어 있는 것' }]} rows={candidates} key={(d) => d.id}>
+			<DataTable caption="SSD 풀로 쓸 수 있는 디스크" columns={[{ label: '선택', hideLabel: true }, { label: '이름' }, { label: '종류' }, { label: '용량', numeric: true }, { label: '모델' }, { label: '들어 있는 것' }]} rows={candidates} key={(d) => d.id}>
 				{#snippet row(d)}
 					<td><input type="checkbox" aria-label={`${d.name} 선택`} checked={picked.includes(d.id)} disabled={!writable} onchange={(e) => toggle(d.id, e.currentTarget.checked)} /></td>
 					<td><strong>{d.name}</strong></td>
@@ -130,7 +130,7 @@
 				{:else}
 					<p class="caption muted">SSD를 1개 또는 2개(미러) 고르세요. 고른 디스크는 포맷됩니다.</p>
 				{/if}
-				<Button disabled={!writable || picked.length === 0} title={!writable ? disabledTitle : undefined} onclick={create}>캐시 풀 만들기…</Button>
+				<Button disabled={!writable || picked.length === 0} title={!writable ? disabledTitle : undefined} onclick={create}>SSD 풀 만들기…</Button>
 			</div>
 		{/if}
 	{/if}

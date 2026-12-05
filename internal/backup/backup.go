@@ -193,7 +193,7 @@ func (a *Archive) Plan(cur config.Config, disks []storage.Disk) (Preview, config
 	if next.Storage.SnapRAID == nil || next.Storage.SnapRAID.Cache == nil {
 		next.Shares = slices.DeleteFunc(next.Shares, func(s config.Share) bool {
 			if s.Storage == "cache" {
-				warn("SSD 캐시가 없어 캐시 공유 %s 는 복원하지 않습니다", s.Name)
+				warn("SSD 풀이 없어 SSD 풀 공유 %s 는 복원하지 않습니다", s.Name)
 			}
 			return s.Storage == "cache"
 		})

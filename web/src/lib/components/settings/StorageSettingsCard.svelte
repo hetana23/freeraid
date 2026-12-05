@@ -111,7 +111,7 @@
 						{/each}
 					</ul>
 				{/if}
-				{#if noCache}<p class="caption warn">SSD 캐시가 없어 앱·기록이 disk1 을 자주 깨웁니다.</p>{/if}
+				{#if noCache}<p class="caption warn">SSD 풀이 없어 앱·기록이 disk1 을 자주 깨웁니다.</p>{/if}
 				<p class="caption muted">HDD 만 해당합니다. 일부 USB 케이스는 이 설정을 받지 않습니다.</p>
 			</div>
 		</Card>

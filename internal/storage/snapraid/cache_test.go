@@ -87,7 +87,7 @@ func TestCacheCreateRefusals(t *testing.T) {
 		"unknown fs":    {cacheParams("zfs", "nvme-SSD-sdg"), nil, "xfs, ext4, btrfs"},
 		"already one": {cacheParams("", "nvme-SSD-sdh"), func(e *env) {
 			e.b.layout.Cache = newCacheLayout(&config.CacheConfig{Devices: []string{"nvme-SSD-sdg"}})
-		}, "이미 캐시"},
+		}, "이미 SSD 풀"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -169,7 +169,7 @@ func TestCacheMissingIsAProblemNotAFailure(t *testing.T) {
 		t.Fatalf("a missing cache must not stop the array: %v", err)
 	}
 	a, _ := e.b.Array(context.Background())
-	if !slices.ContainsFunc(a.Problems, func(p string) bool { return strings.Contains(p, "캐시 SSD 를 찾을 수 없습니다") }) {
+	if !slices.ContainsFunc(a.Problems, func(p string) bool { return strings.Contains(p, "SSD 풀의 디스크를 찾을 수 없습니다") }) {
 		t.Errorf("problems = %v", a.Problems)
 	}
 	if a.State != storage.ArrayStarted {
@@ -224,7 +224,7 @@ func TestAppPaths(t *testing.T) {
 	sc := testConfig()
 	sc.Cache = &config.CacheConfig{Devices: []string{"nvme-SSD-sdg"}}
 	e.b.layout = NewLayout(sc)
-	if _, _, err := e.b.AppPaths(); err == nil || !strings.Contains(err.Error(), "캐시") {
+	if _, _, err := e.b.AppPaths(); err == nil || !strings.Contains(err.Error(), "SSD 풀") {
 		t.Errorf("cache not mounted: %v", err)
 	}
 }

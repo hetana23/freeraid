@@ -376,7 +376,7 @@ func (b *Backend) AppPaths() (dataRoot, appData string, err error) {
 	mounts, _ := b.mounts()
 	if c := b.layout.Cache; c != nil {
 		if _, up := mounts[c.Dir]; !up {
-			return "", "", errors.New("SSD 캐시가 연결되지 않았습니다")
+			return "", "", errors.New("SSD 풀이 연결되지 않았습니다")
 		}
 		root := b.root + c.Dir
 		return filepath.Join(root, "system", "docker"), filepath.Join(root, "appdata"), nil

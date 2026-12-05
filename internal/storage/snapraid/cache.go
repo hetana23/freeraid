@@ -114,7 +114,7 @@ func (b *Backend) startCache(ctx context.Context) error {
 	if len(missing) > 0 {
 		// A mirror could mount "degraded"; that needs the user's say-so
 		// (design §5), so it is not done automatically.
-		return fmt.Errorf("캐시 SSD 를 찾을 수 없습니다 (%s) — 캐시를 쓰는 앱·VM·공유는 시작하지 않습니다", strings.Join(missing, ", "))
+		return fmt.Errorf("SSD 풀의 디스크를 찾을 수 없습니다 (%s) — SSD 풀을 쓰는 앱·VM·공유는 시작하지 않습니다", strings.Join(missing, ", "))
 	}
 	f := c.Unit()
 	p := filepath.Join(b.unitDir, strings.TrimPrefix(f.Path, UnitDir))
@@ -127,12 +127,12 @@ func (b *Backend) startCache(ctx context.Context) error {
 	}
 	unit := MountUnitName(c.Dir)
 	if err := b.systemctl(ctx, "start", unit); err != nil {
-		return fmt.Errorf("캐시를 마운트하지 못했습니다: %w", err)
+		return fmt.Errorf("SSD 풀을 마운트하지 못했습니다: %w", err)
 	}
 	if mounts, _ := b.mounts(); string(old) != f.Content && len(old) > 0 {
 		if _, up := mounts[c.Dir]; up {
 			if err := b.systemctl(ctx, "restart", unit); err != nil {
-				return fmt.Errorf("캐시를 다시 마운트하지 못했습니다: %w", err)
+				return fmt.Errorf("SSD 풀을 다시 마운트하지 못했습니다: %w", err)
 			}
 		}
 	}
@@ -259,7 +259,7 @@ type cacheCreation struct {
 
 func (b *Backend) checkCacheCreate(ctx context.Context, cp CacheParams) (cacheCreation, error) {
 	refuse := func(format string, a ...any) (cacheCreation, error) {
-		return cacheCreation{}, &storage.RefusedError{Reason: "캐시를 만들 수 없습니다: " + fmt.Sprintf(format, a...)}
+		return cacheCreation{}, &storage.RefusedError{Reason: "SSD 풀을 만들 수 없습니다: " + fmt.Sprintf(format, a...)}
 	}
 	if b.layoutOpt == nil {
 		return cacheCreation{}, fmt.Errorf("%w: %s", storage.ErrUnknownOp, OpCacheCreate)
@@ -268,7 +268,7 @@ func (b *Backend) checkCacheCreate(ctx context.Context, cp CacheParams) (cacheCr
 		return cacheCreation{}, &storage.RefusedError{Reason: arrayconf.NotWritable}
 	}
 	if b.layout.Cache != nil {
-		return refuse("이미 캐시가 있습니다")
+		return refuse("이미 SSD 풀이 있습니다")
 	}
 	if n := len(cp.Devices); n < 1 || n > 2 {
 		return refuse("SSD 를 1개 또는 2개 고르세요")
@@ -298,7 +298,7 @@ func (b *Backend) checkCacheCreate(ctx context.Context, cp CacheParams) (cacheCr
 			}
 		}
 		if d.Rotational {
-			c.warnings = append(c.warnings, fmt.Sprintf("%s는 HDD 입니다 — 캐시는 SSD 를 권장합니다 (느리고, 앱이 HDD 를 계속 깨웁니다)", d.Name))
+			c.warnings = append(c.warnings, fmt.Sprintf("%s는 HDD 입니다 — SSD 풀에는 SSD 를 권장합니다 (느리고, 앱이 HDD 를 계속 깨웁니다)", d.Name))
 		}
 		c.disks = append(c.disks, d)
 	}
@@ -338,7 +338,7 @@ func (b *Backend) planCacheCreate(ctx context.Context, params json.RawMessage) (
 		return storage.Plan{}, err
 	}
 	var names []string
-	p := storage.Plan{Title: "SSD 캐시 풀 만들기"}
+	p := storage.Plan{Title: "SSD 풀 만들기"}
 	for i, d := range c.disks {
 		slot := "cache"
 		if i > 0 {
@@ -353,14 +353,14 @@ func (b *Backend) planCacheCreate(ctx context.Context, params json.RawMessage) (
 	}
 	p.Steps = []storage.Step{
 		{Title: fmt.Sprintf("%s: 파티션 테이블 초기화 → %s (라벨 %s)", strings.Join(names, ", "), how, cacheLabel), Destructive: true},
-		{Title: "부팅 USB의 freeraid.yaml에 캐시 저장 (이전 파일은 .bak)"},
+		{Title: "부팅 USB의 freeraid.yaml에 SSD 풀 저장 (이전 파일은 .bak)"},
 		{Title: fmt.Sprintf("freeraidd 재시작 → %s 에 마운트, 기본 폴더 %s 만들기", config.CacheMount, strings.Join(CacheFolders, "·"))},
-		{Title: "freeRaid 의 시스템 데이터(작업·알림 기록)를 캐시로 옮김 — 어레이 디스크를 덜 깨움"},
+		{Title: "freeRaid 의 시스템 데이터(작업·알림 기록)를 SSD 풀로 옮김 — 어레이 디스크를 덜 깨움"},
 	}
 	p.Warnings = append([]string{fmt.Sprintf("고른 디스크의 모든 데이터가 지워집니다: %s", strings.Join(names, ", ")),
-		"캐시는 패리티로 보호되지 않습니다 — 앱·VM 데이터는 정기 백업(어레이로 복사)으로 지킵니다"}, c.warnings...)
+		"SSD 풀은 패리티로 보호되지 않습니다 — 앱·VM 데이터는 정기 백업(어레이로 복사)으로 지킵니다"}, c.warnings...)
 	if len(c.disks) == 1 {
-		p.Warnings = append(p.Warnings, "SSD 1개는 고장 나면 캐시의 데이터를 잃습니다. 2개로 미러를 만들면 하나가 고장 나도 괜찮습니다")
+		p.Warnings = append(p.Warnings, "SSD 1개는 고장 나면 SSD 풀의 데이터를 잃습니다. 2개로 미러를 만들면 하나가 고장 나도 괜찮습니다")
 	}
 	return p, nil
 }
@@ -374,7 +374,7 @@ func (b *Backend) applyCacheCreate(ctx context.Context, p storage.Plan, report f
 	if err != nil {
 		return errors.New("aborted before touching the disks: " + err.Error())
 	}
-	report(storage.Progress{Indefinite: true, Message: "캐시 SSD 포맷 중", LogLine: fmt.Sprintf("format cache %v (%s)", cp.Devices, c.fs)})
+	report(storage.Progress{Indefinite: true, Message: "SSD 풀 포맷 중", LogLine: fmt.Sprintf("format cache %v (%s)", cp.Devices, c.fs)})
 	if c.fs == "btrfs-raid1" {
 		err = b.prep.FormatBtrfsRAID1(ctx, [2]string{cp.Devices[0], cp.Devices[1]}, cacheLabel)
 	} else {
@@ -406,15 +406,15 @@ func (b *Backend) planCacheRemove() (storage.Plan, error) {
 		return storage.Plan{}, fmt.Errorf("%w: %s", storage.ErrUnknownOp, OpCacheRemove)
 	}
 	if b.layout.Cache == nil {
-		return storage.Plan{}, &storage.RefusedError{Reason: "캐시가 없습니다"}
+		return storage.Plan{}, &storage.RefusedError{Reason: "SSD 풀이 없습니다"}
 	}
 	if s := b.cacheShares(); len(s) > 0 {
-		return storage.Plan{}, &storage.RefusedError{Reason: "캐시에 있는 공유를 먼저 지우거나 옮기세요: " + strings.Join(s, ", ")}
+		return storage.Plan{}, &storage.RefusedError{Reason: "SSD 풀에 있는 공유를 먼저 지우거나 옮기세요: " + strings.Join(s, ", ")}
 	}
 	return storage.Plan{
-		Title: "캐시 풀 떼어내기",
+		Title: "SSD 풀 떼어내기",
 		Steps: []storage.Step{
-			{Title: "캐시 마운트 해제, 설정에서 빼기 (포맷하지 않음)"},
+			{Title: "SSD 풀 마운트 해제, 설정에서 빼기 (포맷하지 않음)"},
 			{Title: "freeraidd 재시작"},
 		},
 		Warnings: []string{"SSD 의 파일은 지워지지 않고 그대로 남습니다. 다시 쓰려면 디스크 화면에서 미할당 디스크로 보입니다",
@@ -426,7 +426,7 @@ func (b *Backend) applyCacheRemove(ctx context.Context, report func(storage.Prog
 	if _, err := b.planCacheRemove(); err != nil {
 		return err
 	}
-	report(storage.Progress{Indefinite: true, Message: "캐시 마운트 해제", LogLine: "stop cache"})
+	report(storage.Progress{Indefinite: true, Message: "SSD 풀 마운트 해제", LogLine: "stop cache"})
 	// An open SMB session can keep a folder on the cache busy even after
 	// its share was deleted. Shares come back when freeraidd restarts.
 	if b.BeforeStop != nil {
@@ -435,7 +435,7 @@ func (b *Backend) applyCacheRemove(ctx context.Context, report func(storage.Prog
 		}
 	}
 	if err := b.stopCache(ctx); err != nil {
-		return fmt.Errorf("캐시를 마운트 해제하지 못했습니다 (쓰는 중인 앱이 있나요?): %w", err)
+		return fmt.Errorf("SSD 풀을 마운트 해제하지 못했습니다 (쓰는 중인 앱이 있나요?): %w", err)
 	}
 	b.dropCacheUnit(ctx)
 	sc := b.editable()

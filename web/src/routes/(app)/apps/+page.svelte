@@ -114,7 +114,7 @@
 {:else if off}
 	<p class="msg warn">Docker 가 꺼져 있어 앱이 모두 멈춰 있습니다. <a class="link" href="/apps/settings">Docker 설정</a>에서 켤 수 있습니다.</p>
 {:else if array.data && !array.data.cache}
-	<p class="msg warn">SSD 캐시가 없어 앱이 하드디스크를 계속 깨웁니다. <a class="link" href="/storage">디스크 화면</a>에서 SSD 캐시를 만드는 것이 좋습니다.</p>
+	<p class="msg warn">SSD 풀이 없어 앱이 하드디스크를 계속 깨웁니다. <a class="link" href="/storage">디스크 화면</a>에서 SSD 풀을 만드는 것이 좋습니다.</p>
 {/if}
 
 <div class="stats">

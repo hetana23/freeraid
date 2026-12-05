@@ -1,5 +1,7 @@
 # 캐시 풀 (SSD)
 
+> 화면 이름은 **SSD 풀** 이다 (2026-12-05). Synology·QNAP 의 "SSD 캐시"(블록 캐시)와 헷갈리지 않게 바꿨다. 설정 키와 경로(`cache`, `/mnt/cache`)는 그대로.
+
 - 상태: **구상** (2026-11-28) — 구현 전. Docker·VM 의 선행 작업
 - 관련: [design-docker.md](design-docker.md), [design-vms.md](design-vms.md), [design-snapraid-backend.md](design-snapraid-backend.md), [design-shares.md](design-shares.md)
 

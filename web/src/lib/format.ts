@@ -74,7 +74,7 @@ export function ago(iso: string, now = Date.now()): string {
 export const roleLabel: Record<string, string> = {
 	parity: '패리티',
 	data: '데이터',
-	cache: '캐시',
+	cache: 'SSD 풀',
 	unassigned: '미할당'
 };
 

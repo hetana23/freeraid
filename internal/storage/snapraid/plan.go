@@ -113,7 +113,7 @@ func (b *Backend) planStop() (storage.Plan, error) {
 		storage.Step{Title: fmt.Sprintf("풀 %s 마운트 해제 (mergerfs)", b.layout.Pool.Mount)},
 		storage.Step{Title: fmt.Sprintf("디스크 %d개 마운트 해제", n)})
 	if b.layout.Cache != nil {
-		steps = append(steps, storage.Step{Title: "SSD 캐시 " + b.layout.Cache.Dir + " 마운트 해제"})
+		steps = append(steps, storage.Step{Title: "SSD 풀 " + b.layout.Cache.Dir + " 마운트 해제"})
 	}
 	return storage.Plan{
 		Title: "어레이 정지",
