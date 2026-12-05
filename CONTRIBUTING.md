@@ -52,7 +52,7 @@ make test         # go vet, go test, svelte-check
   English versions are planned). Update the design document and
   `docs/ROADMAP.md` together with the code.
 - User-facing text is Korean first (English later via i18n).
-- The project is licensed under **GPL-3.0**. By contributing you agree that
+- The project is licensed under **AGPL-3.0**. By contributing you agree that
   your contribution is released under the same license.
 
 ## Reporting problems

@@ -43,7 +43,7 @@ Docker apps and VMs — managed from a web browser.
   will change (which disks are erased) and asks you to confirm it.
 - **Config as code.** All settings live in one YAML file you can version and move.
 - **API first.** The web UI, the `freeraid` CLI and your scripts use the same REST API.
-- **Truly free.** GPL-3.0. No accounts, no subscriptions, no feature gates.
+- **Truly free.** AGPL-3.0. No accounts, no subscriptions, no feature gates.
 
 ## Repository layout
 
@@ -76,4 +76,4 @@ make run          # build UI + binaries, start daemon with mock disks
 
 ## License
 
-[GPL-3.0](LICENSE)
+[AGPL-3.0](LICENSE)
