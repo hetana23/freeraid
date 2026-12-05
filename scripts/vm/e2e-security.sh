@@ -75,6 +75,9 @@ P=:8443; sleep 8
 echo "  after: 443 $(tcp 443), 8443 $(tcp 8443)"
 vps "\$r=[Net.HttpWebRequest]::Create('http://$IP/storage'); \$r.AllowAutoRedirect=\$false; \$x=\$r.GetResponse(); '  http redirect: ' + [int]\$x.StatusCode + ' ' + \$x.Headers['Location']"
 con 'grep -E "listen" /boot/config/freeraid.yaml' | tail -2
+vps "Restart-VM $FR_VM -Force; Start-Sleep 50" >/dev/null; IP=$(vmip | tr -d '\r')
+for _ in $(seq 30); do [ "$(tcp 8443)" = open ] || [ "$(tcp 8443)" = True ] && break; sleep 3; done
+echo "  after a restart of the machine: 443 $(tcp 443), 8443 $(tcp 8443)"
 T=$(put "s['httpsPort']=9443" | tok)
 echo "  unconfirmed 9443: $(tcp 9443), waiting 95 s…"; sleep 95
 echo "  after the window: 9443 $(tcp 9443), 8443 $(tcp 8443)"

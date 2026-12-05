@@ -46,7 +46,7 @@ func TestKeeper(t *testing.T) {
 	}
 	k.Save(false)
 	b, _ := os.ReadFile(k.Path)
-	if s := string(b); !strings.Contains(s, "slow disk") || !strings.Contains(s, "kernel: I/O") || strings.Contains(s, "Accepted") {
+	if s := string(b); !strings.Contains(s, "경고 kernel: slow disk") || !strings.Contains(s, "오류 kernel: I/O") || strings.Contains(s, "Accepted") {
 		t.Errorf("saved: %s", s)
 	}
 }

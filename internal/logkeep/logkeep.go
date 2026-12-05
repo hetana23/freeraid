@@ -63,6 +63,53 @@ func (e entry) text() string {
 	return strings.ToValidUTF8(string(b), "?")
 }
 
+const stamp = "2006-01-02T15:04:05-07:00"
+
+// reOwn is what freeraidd puts before its messages and the line says already.
+var reOwn = regexp.MustCompile(`^time=\S+ level=\S+ (msg=)?`)
+
+func (e entry) at() time.Time {
+	us, _ := strconv.ParseInt(e.Time, 10, 64)
+	return time.UnixMicro(us)
+}
+
+// line is "<time> <오류|경고|정보> <program>: <message>"; the web UI colors it.
+func (e entry) line() string {
+	level := "정보"
+	if p, err := strconv.Atoi(e.Priority); err == nil && p <= 3 {
+		level = "오류"
+	} else if err == nil && p == 4 {
+		level = "경고"
+	}
+	msg := e.text()
+	if e.Ident == "freeraidd" {
+		msg = reOwn.ReplaceAllString(msg, "")
+	}
+	return fmt.Sprintf("%s %s %s: %s", e.at().Format(stamp), level, e.Ident, strings.ReplaceAll(msg, "\n", " | "))
+}
+
+// Fields are the journal's fields Format needs.
+const Fields = "--output-fields=PRIORITY,SYSLOG_IDENTIFIER,MESSAGE"
+
+// Format makes readable lines of journalctl -o json.
+func Format(out []byte) string {
+	var lines []string
+	for _, e := range parse(out) {
+		lines = append(lines, e.line())
+	}
+	return strings.Join(lines, "\n")
+}
+
+func parse(out []byte) (es []entry) {
+	for _, l := range bytes.Split(out, []byte("\n")) {
+		var e entry
+		if json.Unmarshal(l, &e) == nil && e.Cursor != "" {
+			es = append(es, e)
+		}
+	}
+	return es
+}
+
 var (
 	reAccepted = regexp.MustCompile(`^Accepted \S+ for \S+ from (\S+) port`)
 	reFailed   = regexp.MustCompile(`^(?:Failed \S+ for .* from|Connection (?:closed|reset) by authenticating user \S+) (\S+) port`)
@@ -74,7 +121,7 @@ func (k *Keeper) Start(ctx context.Context) {
 	if b, err := os.ReadFile(k.RunFile); err == nil {
 		k.cursor = string(b) // freeraidd was restarted, not the machine
 	} else {
-		k.lines = append(k.lines, time.Now().Format("2006-01-02T15:04:05-07:00")+" ===== 서버가 켜졌습니다 =====")
+		k.lines = append(k.lines, time.Now().Format(stamp)+" 정보 freeraid: 서버가 켜졌습니다")
 	}
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -94,7 +141,7 @@ func (k *Keeper) Start(ctx context.Context) {
 func (k *Keeper) Read(ctx context.Context) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	args := []string{"-b", "-o", "json", "--no-pager", "-q", "--output-fields=PRIORITY,SYSLOG_IDENTIFIER,MESSAGE"}
+	args := []string{"-b", "-o", "json", "--no-pager", "-q", Fields}
 	if k.cursor != "" {
 		args = append(args, "--after-cursor="+k.cursor)
 	}
@@ -104,14 +151,9 @@ func (k *Keeper) Read(ctx context.Context) {
 	if err != nil || res.ExitCode != 0 {
 		return
 	}
-	for _, line := range bytes.Split(res.Output, []byte("\n")) {
-		var e entry
-		if json.Unmarshal(line, &e) != nil || e.Cursor == "" {
-			continue
-		}
+	for _, e := range parse(res.Output) {
 		k.cursor = e.Cursor
-		us, _ := strconv.ParseInt(e.Time, 10, 64)
-		at, msg := time.UnixMicro(us), e.text()
+		at, msg := e.at(), e.text()
 		if strings.HasPrefix(e.Ident, "sshd") && k.Logins != nil {
 			if m := reAccepted.FindStringSubmatch(msg); m != nil {
 				k.Logins.Add(auth.Login{Time: at, Address: m[1], Via: "ssh", OK: true})
@@ -124,7 +166,7 @@ func (k *Keeper) Read(ctx context.Context) {
 			continue
 		}
 		k.urgent = k.urgent || p <= 3
-		k.lines = append(k.lines, fmt.Sprintf("%s %s: %s", at.Format("2006-01-02T15:04:05-07:00"), e.Ident, msg))
+		k.lines = append(k.lines, e.line())
 	}
 	if n := len(k.lines) - maxLines; n > 0 {
 		k.lines = k.lines[n:]

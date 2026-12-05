@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/freeraid/freeraid/internal/logkeep"
 	"github.com/freeraid/freeraid/internal/sysexec"
 )
 
@@ -35,7 +36,7 @@ func (s *Server) routeLogs() {
 			writeError(w, http.StatusBadRequest, "unknown log source")
 			return
 		}
-		args := append([]string{"-b", "-n", "500", "-o", "short-iso", "--no-hostname", "--no-pager", "-q"}, src...)
+		args := append([]string{"-b", "-n", "500", "-o", "json", logkeep.Fields, "--no-pager", "-q"}, src...)
 		res, err := sysexec.Run(r.Context(), "journalctl", args...)
 		if err == nil && res.ExitCode != 0 && strings.Contains(string(res.Output), "No data available") {
 			writeJSON(w, http.StatusOK, map[string]string{"log": ""}) // no VM ran since the boot
@@ -45,6 +46,6 @@ func (s *Server) routeLogs() {
 			writeError(w, http.StatusInternalServerError, "로그를 읽을 수 없습니다: "+strings.TrimSpace(string(res.Output)))
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"log": string(res.Output)})
+		writeJSON(w, http.StatusOK, map[string]string{"log": logkeep.Format(res.Output)})
 	})
 }
