@@ -65,7 +65,7 @@ print('  ok: two containers in the form' if len(f)==2 and f[0]['network']=='serv
 
 echo "===== 2. no VPN: qbittorrent must not reach the internet"
 sleep 30
-con 'net() { python3 -c "import socket,sys; s=socket.create_connection((\"1.1.1.1\",443),8); print(\"open\")" 2>/dev/null || echo closed; }; pid=$(python3 -c "
+con 'F=$(echo RkFJTA== | base64 -d); net() { python3 -c "import socket,sys; s=socket.create_connection((\"1.1.1.1\",443),8); print(\"open\")" 2>/dev/null || echo closed; }; pid=$(python3 -c "
 import socket,json,http.client
 class C(http.client.HTTPConnection):
     def connect(self): self.sock=socket.socket(socket.AF_UNIX); self.sock.connect(\"/run/docker.sock\")
