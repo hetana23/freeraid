@@ -11,7 +11,8 @@ LIST=$(tar -tf $TAR)
 bad() { echo "FAIL: $1"; exit 1; }
 tar -xOf $TAR ./etc/shadow | grep -q '^root:[!*]' || bad "root can log in"
 grep -q 'ssh_host_' <<<"$LIST" && bad "SSH host keys inside"
-grep -q 'update-keys/.*\.pub' <<<"$LIST" && bad "an update key inside"
+# Exactly the public keys of image/update-keys (dev + release), nothing else.
+[ "$(grep -o 'update-keys/[^/]*\.pub$' <<<"$LIST" | sort | tr '\n' ' ')" = "$(cd image && ls update-keys/*.pub | sort | tr '\n' ' ')" ] || bad "update keys differ from image/update-keys"
 grep -q 'dummy-ups' <<<"$LIST" && bad "test tools inside"
 tar -xOf $TAR ./usr/share/freeraid/freeraid.yaml | grep -q 'allow_remote_changes: *true' && bad "login switched off"
 # The stick must hold no settings of this machine.

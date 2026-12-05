@@ -15,13 +15,15 @@ export SOURCE_DATE_EPOCH
 else
 unexport SOURCE_DATE_EPOCH
 endif
-# Developer update-signing key (never in the repo): make image-dev, make release-dev.
+# Update-signing private keys (never in the repo; their public halves are
+# image/update-keys/*.pub): make release-dev, make release-sign.
 DEV_KEY_DIR ?= $(HOME)/.config/freeraid/dev-signing
+RELEASE_KEY_DIR ?= $(HOME)/.config/freeraid/release-signing
 LDFLAGS := -s -w \
 	-X github.com/freeraid/freeraid/internal/version.Version=$(VERSION) \
 	-X github.com/freeraid/freeraid/internal/version.Commit=$(COMMIT)
 
-.PHONY: release-img help build build-go build-web run run-host dev-api dev-web test test-go test-web fmt clean image image-dev usb-img vhdx release-dev test-vm
+.PHONY: release-img help build build-go build-web run run-host dev-api dev-web test test-go test-web fmt clean image image-dev usb-img vhdx release-dev release-sign test-vm
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -71,12 +73,12 @@ image: build-web ## Build the Debian root filesystem tarball with mkosi (release
 	@# Release identity: the serial decides which A/B slot is newer.
 	mkdir -p image/mkosi.stage/usr/lib/freeraid
 	printf '{"version":"%s","serial":%s}\n' "$(VERSION)" "$${SOURCE_DATE_EPOCH:-$$(date +%s)}" > image/mkosi.stage/usr/lib/freeraid/release.json
-	@# Update signing keys: dev images trust this machine's dev key
-	@# ($(DEV_KEY_DIR), made on first use); release images trust none yet.
+	@# Update signing keys (Q4, 2026-12-05): every image trusts the public
+	@# keys in image/update-keys — the dev key and the release key. The
+	@# private keys stay outside the repo ($(DEV_KEY_DIR), $(RELEASE_KEY_DIR)).
 	mkdir -p image/mkosi.stage/usr/share/freeraid/update-keys
 	find image/mkosi.stage/usr/share/freeraid/update-keys -name '*.pub' -delete
-	$(if $(DEV),test -f $(DEV_KEY_DIR)/signing.pub || $(GO) run ./cmd/frsign keygen $(DEV_KEY_DIR),)
-	$(if $(DEV),cp $(DEV_KEY_DIR)/signing.pub image/mkosi.stage/usr/share/freeraid/update-keys/dev.pub,)
+	cp image/update-keys/*.pub image/mkosi.stage/usr/share/freeraid/update-keys/
 	rm -rf image/mkosi.stage/usr/share/freeraid/web
 	mkdir -p image/mkosi.stage/usr/share/freeraid
 	cp -r web/build image/mkosi.stage/usr/share/freeraid/web
@@ -99,6 +101,10 @@ test-vm: ## Run the VM end-to-end tests (DESTROYS the test VM's disks); TESTS="s
 release-dev: ## Sign the last usb-img's slot as an update (dist/release/), with the dev key
 	@test -d dist/slot || { echo "run 'make image-dev usb-img' first"; exit 1; }
 	scripts/make-release.sh dist/slot dist/release $(DEV_KEY_DIR)/signing.key
+
+release-sign: ## Sign the last usb-img's slot as an update (dist/release/), with the release key
+	test -f $(RELEASE_KEY_DIR)/signing.key || { echo "release key missing: $(RELEASE_KEY_DIR)/signing.key"; exit 1; }
+	scripts/make-release.sh dist/slot dist/release $(RELEASE_KEY_DIR)/signing.key
 
 vhdx: usb-img ## Convert the disk image to VHDX for Hyper-V (dist/freeraid-usb.vhdx)
 	qemu-img convert -f raw -O vhdx -o subformat=dynamic dist/freeraid-usb.img dist/freeraid-usb.vhdx
