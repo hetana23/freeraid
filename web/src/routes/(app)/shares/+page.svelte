@@ -74,7 +74,7 @@
 			name: form.name.trim(),
 			comment: form.comment.trim(),
 			access: form.access,
-			storage: form.folder ? 'array' : form.storage,
+			storage: form.storage,
 			folder: editing ? undefined : form.folder,
 			users: all.filter(([, p]) => p === 'write').map(([u]) => u),
 			readUsers: form.access === 'private' ? all.filter(([, p]) => p === 'read').map(([u]) => u) : []
@@ -129,7 +129,7 @@
 	let previewTimer: ReturnType<typeof setTimeout> | undefined;
 	$effect(() => {
 		const folder = form.folder || form.name.trim();
-		const storage = form.folder ? 'array' : form.storage;
+		const storage = form.storage;
 		clearTimeout(previewTimer);
 		preview = null;
 		if (editing || !real || !folder) return;
@@ -185,14 +185,21 @@
 					<span class="caption muted">이름 (Windows 에서 \\{host}\이름 으로 보임{editing ? ' — 바꿔도 폴더와 파일은 그대로' : ''})</span>
 					<input bind:value={form.name} disabled={!writable} placeholder="photos" maxlength="64" />
 				</label>
+				{#if hasCache || form.storage === 'cache'}
+					<label>
+						<span class="caption muted">저장 위치{editing ? ' (만든 뒤에는 바꿀 수 없음)' : ''}</span>
+						<select bind:value={() => form.storage, (v) => ((form.storage = v), (form.folder = ''))} disabled={!!editing || !writable}>
+							<option value="array">어레이 — 패리티로 보호 (권장)</option>
+							<option value="cache">SSD 풀 — 빠름, 패리티 보호 없음</option>
+						</select>
+					</label>
+				{/if}
 				<div class="label">
 					<span class="caption muted">위치 (공유할 폴더){editing ? ' — 만든 뒤에는 바꿀 수 없음' : ''}</span>
 					{#if editing}
 						<output class="mono path">{editingFolder}</output>
-					{:else if form.storage === 'cache'}
-						<output class="mono path">/mnt/cache/{form.name.trim() || '이름'}</output>
 					{:else}
-						<ShareFolderField bind:value={form.folder} name={form.name} disabled={!writable} />
+						<ShareFolderField bind:value={form.folder} name={form.name} storage={form.storage} disabled={!writable} />
 					{/if}
 				</div>
 				{#if preview?.exists && preview.entries > 0}
@@ -205,15 +212,6 @@
 					<span class="caption muted">설명 (선택)</span>
 					<input bind:value={form.comment} disabled={!writable} maxlength="200" />
 				</label>
-				{#if !form.folder && (hasCache || form.storage === 'cache')}
-					<label>
-						<span class="caption muted">저장 위치{editing ? ' (만든 뒤에는 바꿀 수 없음)' : ''}</span>
-						<select bind:value={form.storage} disabled={!!editing || !writable}>
-							<option value="array">어레이 — 패리티로 보호 (권장)</option>
-							<option value="cache">SSD 풀 — 빠름, 패리티 보호 없음</option>
-						</select>
-					</label>
-				{/if}
 				<label>
 					<span class="caption muted">접근</span>
 					<select bind:value={form.access} disabled={!writable}>

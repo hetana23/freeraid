@@ -83,8 +83,11 @@ func nasFolder(p Paths, name, src string) string {
 
 // SubFolders lists the folders in a folder of the shares (dir "": the
 // shares themselves). os.Root keeps it inside them, symlinks included.
-func SubFolders(dir string) ([]string, error) {
-	root, err := os.OpenRoot(UserRoot)
+func SubFolders(dir string) ([]string, error) { return SubFoldersIn(UserRoot, dir) }
+
+// SubFoldersIn is SubFolders for another top folder (the SSD pool).
+func SubFoldersIn(top, dir string) ([]string, error) {
+	root, err := os.OpenRoot(top)
 	if err != nil {
 		return nil, &RefusedError{Reason: "어레이가 시작되지 않았습니다"}
 	}

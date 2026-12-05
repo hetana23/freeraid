@@ -706,7 +706,8 @@ export const api = {
 	appStore: () => get<StoreApp[]>('/app-store'),
 	searchImages: (q: string) => get<FoundImage[]>(`/app-store/search?q=${encodeURIComponent(q)}`),
 	imageNeeds: (ref: string) => get<{ ports: string[]; folders: string[] }>(`/app-store/image?ref=${encodeURIComponent(ref)}`),
-	folders: (path: string) => get<string[]>(`/system/folders?path=${encodeURIComponent(path)}`),
+	folders: (path: string, root: 'user' | 'cache' = 'user') =>
+		get<string[]>(`/system/folders?path=${encodeURIComponent(path)}${root === 'cache' ? '&root=cache' : ''}`),
 	dockerSpace: () => get<DockerSpace>('/system/docker-space'),
 	pruneImages: () => post('/system/docker-prune'),
 	appSettings: () => get<AppSettings>('/apps/settings'),

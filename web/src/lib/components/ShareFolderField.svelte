@@ -1,14 +1,22 @@
 <script lang="ts">
 	// The folder a share serves: "" is the folder named like the share,
 	// otherwise a folder inside the shares such as data/movie. Synology's
-	// internal folders (@appstore, #recycle) and freeRaid's system/ are hidden.
+	// internal folders (@appstore, #recycle) and freeRaid's own (system/, and on
+	// the SSD pool appdata/ domains/ isos/) are hidden.
 	import { api } from '#lib/api.ts';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import Folder from '@lucide/svelte/icons/folder';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 
-	let { value = $bindable(), name, disabled = false }: { value: string; name: string; disabled?: boolean } = $props();
+	let {
+		value = $bindable(),
+		name,
+		storage = 'array',
+		disabled = false
+	}: { value: string; name: string; storage?: 'array' | 'cache'; disabled?: boolean } = $props();
+	let base = $derived(storage === 'cache' ? '/mnt/cache' : '/mnt/user');
+	const reserved = { array: ['system'], cache: ['appdata', 'system', 'domains', 'isos'] };
 	let open = $state(false);
 	let path = $state(''); // inside the shares, "" lists them
 	let list = $state<string[] | null>(null);
@@ -19,7 +27,7 @@
 		list = null;
 		error = '';
 		try {
-			list = (await api.folders(to)).sort((a, b) => a.localeCompare(b, 'ko'));
+			list = (await api.folders(to, storage === 'cache' ? 'cache' : 'user')).sort((a, b) => a.localeCompare(b, 'ko'));
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -28,7 +36,10 @@
 		value = v;
 		open = false;
 	}
-	let shown = $derived(`/mnt/user/${value || name.trim() || '이름'}`);
+	let shownList = $derived(
+		(list ?? []).filter((d) => !d.startsWith('@') && !d.startsWith('#') && !(path === '' && reserved[storage].includes(d.toLowerCase())))
+	);
+	let shown = $derived(`${base}/${value || name.trim() || '이름'}`);
 </script>
 
 <div class="field">
@@ -42,16 +53,14 @@
 		{#if path}
 			<button type="button" class="row" onclick={() => go(path.split('/').slice(0, -1).join('/'))}><ChevronLeft /> {path}</button>
 		{:else}
-			<p class="muted">공유 폴더(/mnt/user) 안에서 고릅니다. 안으로 들어가 하위 폴더도 고를 수 있습니다.</p>
+			<p class="muted">{storage === 'cache' ? 'SSD 풀' : '공유 폴더'}({base}) 안에서 고릅니다. 안으로 들어가 하위 폴더도 고를 수 있습니다.</p>
 		{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		<div class="list">
-			{#each list ?? [] as d (d)}
-				{#if !d.startsWith('@') && !d.startsWith('#') && !(path === '' && d.toLowerCase() === 'system')}
-					<button type="button" class="row" onclick={() => go(path ? `${path}/${d}` : d)}><Folder /> {d}</button>
-				{/if}
+			{#each shownList as d (d)}
+				<button type="button" class="row" onclick={() => go(path ? `${path}/${d}` : d)}><Folder /> {d}</button>
 			{:else}
-				<p class="muted">{list ? '안에 폴더가 없습니다.' : error ? '' : '불러오는 중…'}</p>
+				<p class="muted">{list ? (path ? '안에 폴더가 없습니다.' : '고를 수 있는 폴더가 없습니다. "이름과 같은 폴더"를 누르면 새 폴더를 만듭니다.') : error ? '' : '불러오는 중…'}</p>
 			{/each}
 		</div>
 		{#snippet actions()}

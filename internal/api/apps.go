@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/freeraid/freeraid/internal/apps"
+	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/inventory"
 	"github.com/freeraid/freeraid/internal/storage"
 )
@@ -77,6 +78,9 @@ func (s *Server) routeApps() {
 		return s.apps.Needs(r.Context(), r.URL.Query().Get("ref"))
 	}))
 	s.mux.HandleFunc("GET /api/v1/system/folders", answer(func(r *http.Request) (any, error) {
+		if r.URL.Query().Get("root") == "cache" { // the SSD pool (share locations)
+			return apps.SubFoldersIn(config.CacheMount, r.URL.Query().Get("path"))
+		}
 		return apps.SubFolders(r.URL.Query().Get("path"))
 	}))
 	s.mux.HandleFunc("GET /api/v1/system/docker-space", answer(func(r *http.Request) (any, error) { return s.apps.Space(r.Context()) }))
