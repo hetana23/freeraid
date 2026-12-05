@@ -14,7 +14,7 @@ api_call() { # <method> <path> [json]
 	vps "$(tlsok)try { \$r=Invoke-WebRequest -UseBasicParsing -Method $1 -Uri '$(vmbase)$2' -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes('${3:-}')); 'HTTP ' + [int]\$r.StatusCode + ' ' + \$r.Content } catch { 'HTTP ' + [int]\$_.Exception.Response.StatusCode + ' ' + \$_.ErrorDetails.Message }"
 }
 json_str() { python3 -c "import json,sys; print(json.dumps(sys.stdin.read()))"; }
-waitup() { for i in $(seq 1 100); do api /api/v1/apps | python3 -c "import sys,json; sys.exit(0 if any(a['name']=='$1' and not a.get('op') and a['state']!='stopped' for a in json.load(sys.stdin)) else 1)" && return 0; sleep 3; done; echo "  (timeout waiting for $1)"; }
+waitup() { for i in $(seq 1 100); do api /api/v1/apps 2>/dev/null | python3 -c "import sys,json; sys.exit(0 if any(a['name']=='$1' and not a.get('op') and a['state']!='stopped' for a in json.load(sys.stdin)) else 1)" 2>/dev/null && return 0; sleep 3; done; echo "  FAIL: timeout waiting for $1"; }
 
 COMPOSE=$(cat <<'Y' | json_str
 services:
@@ -53,7 +53,9 @@ Y
 
 echo "===== 1. create qbittorrent + gluetun"
 api_call POST /api/v1/apps/check "{\"name\":\"qbit\",\"compose\":$COMPOSE}" | cut -c1-400
-api_call POST /api/v1/apps "{\"name\":\"qbit\",\"compose\":$COMPOSE,\"autostart\":true,\"acknowledged\":true}" | cut -c1-300
+r=$(api_call POST /api/v1/apps "{\"name\":\"qbit\",\"compose\":$COMPOSE,\"autostart\":true,\"acknowledged\":true}")
+echo "${r:0:300}"
+case "$r" in "HTTP 20"*) ;; *) echo "  FAIL: the app was not accepted"; exit 1 ;; esac
 waitup qbit
 api /api/v1/apps/qbit | python3 -c "
 import sys,json
