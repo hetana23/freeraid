@@ -72,9 +72,14 @@ con 'cat /mnt/user/restoretest/file.txt; findmnt -rn -o TARGET | grep /mnt/ | so
 
 echo "===== 4. new boot USB, one data disk missing"
 echo "  mounts after the wipe: $(wipe)"
-con 'd=$(lsblk -rno PKNAME,LABEL | grep FR-DISK4 | cut -d" " -f1); echo 1 > /sys/block/$d/device/delete; sleep 3; echo "removed $d"' | tail -1
+# The last data disk (create makes 3, older arrays had 4).
+gone=$(con 'l=$(lsblk -rno LABEL | grep -E "^FR-DISK[0-9]+$" | sort -V | tail -1); d=$(lsblk -rno PKNAME,LABEL | grep " $l$" | cut -d" " -f1); [ -n "$d" ] && echo 1 > /sys/block/$d/device/delete && sleep 3 && echo "removed $l ($d)"' | tail -1)
+echo "  $gone"
+case "$gone" in removed*) ;; *) echo "  FAIL: no data disk to remove" ;; esac
 sleep 35 # the disk list is cached for 30 s
-restore ""
+r=$(restore "")
+echo "$r"
+echo "$r" | grep -q "restores: 어레이" && echo "  FAIL: it would restore the array with a disk missing" || echo "  ok: the array is left out with a disk missing"
 
 echo "===== cleanup: reboot with the original settings"
 con 'rm -rf /boot/config/* && cp -r /root/keep/config/* /boot/config/; sync; echo restored' | tail -1
