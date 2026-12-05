@@ -7,6 +7,8 @@ source scripts/vm/vmlib.sh
 source scripts/vm/netlib.sh
 check() { [[ "$2" == *"$3"* ]] && echo "  ok: $1" || echo "  FAIL: $1: got '${2:0:300}', expected '$3'"; }
 up() { for _ in $(seq 40); do IP=$(vmip | tr -d '\r'); at "$IP" GET /api/v1/array 2>/dev/null | grep -q '"state":"started"' && return; sleep 4; done; echo "  FAIL: array not up"; }
+# It talks HTTPS, as an installed NAS does; create leaves the VM on HTTP only.
+con 'grep -q tls_listen /boot/config/freeraid.yaml || { sed -i "s/^server:/server:\n  tls_listen: \":443\"/" /boot/config/freeraid.yaml; systemctl restart freeraidd; sleep 10; }; echo ok' >/dev/null
 up
 PW=$(head -c 12 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9')x1
 con 'cp -a /boot/config/admin.hash /boot/e2e-admin.hash 2>/dev/null; rm -f /boot/config/admin.hash; systemctl restart freeraidd; sleep 8; echo ok' >/dev/null; up
