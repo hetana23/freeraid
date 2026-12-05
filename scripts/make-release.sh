@@ -3,6 +3,9 @@
 #   <out>/<serial>/{vmlinuz,initrd.img,rootfs.squashfs}
 #   <out>/index.json + index.json.sig     (ed25519 over index.json)
 # usage: scripts/make-release.sh <slot-dir> <out-dir> <signing.key> [notes]
+# BASE_URL (optional): the files' address, e.g. a GitHub release
+# (https://github.com/<owner>/<repo>/releases/download/<tag>); the index then
+# names them there instead of next to itself.
 set -euo pipefail
 SLOT=$1
 OUT=$2
@@ -14,7 +17,7 @@ SERIAL=$(cat "$SLOT/SERIAL")
 mkdir -p "$OUT/$SERIAL"
 cp "$SLOT/vmlinuz" "$SLOT/initrd.img" "$SLOT/rootfs.squashfs" "$OUT/$SERIAL/"
 file_json() { # <name>
-	printf '"%s":{"url":"%s/%s","sha256":"%s","size":%s}' "$1" "$SERIAL" "$1" \
+	printf '"%s":{"url":"%s/%s","sha256":"%s","size":%s}' "$1" "${BASE_URL:-$SERIAL}" "$1" \
 		"$(sha256sum "$OUT/$SERIAL/$1" | cut -d' ' -f1)" "$(stat -c %s "$OUT/$SERIAL/$1")"
 }
 cat > "$OUT/index.json" <<JSON

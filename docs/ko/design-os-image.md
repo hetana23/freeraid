@@ -178,7 +178,7 @@ scripts/
 - **부팅 성공 조건:** freeraidd 가 정상 응답하고, 어레이 자동 시작이 켜져 있다면 어레이가 시작됨. 둘 중 하나라도 5분 안에 안 되면 실패로 본다.
 - **업데이트 금지 조건:** 스토리지 Job(sync, fix, 교체)이 실행 중일 때.
 - 이전 슬롯은 다음 업데이트 전까지 남겨 두므로, UI에서 **"이전 버전으로 되돌리기"** 를 수동으로도 할 수 있다.
-- 서명 키 (§10 Q4, 2026-12-05 결정): **개발용 키 + 배포용 키** 두 개를 모든 이미지가 믿는다. 공개키는 저장소의 `image/update-keys/{dev,release}.pub`, 비밀키는 저장소 밖(`~/.config/freeraid/dev-signing`, `~/.config/freeraid/release-signing`). 서명은 `make release-dev` / `make release-sign`. 키 하나를 잃어도 다른 키로 업데이트할 수 있고, 키를 바꿀 때는 새 공개키를 넣은 이미지를 기존 키로 서명해 내보낸다.
+- 서명 키 (§10 Q4, 2026-12-05 결정): **개발용 키 + 배포용 키** 두 개를 모든 이미지가 믿는다. 공개키는 저장소의 `image/update-keys/{dev,release}.pub`. **개발용 비밀키는 개발자 PC**(`~/.config/freeraid/dev-signing`, `make release-dev`), **배포용 비밀키는 GitHub 에만** (Actions secret `RELEASE_SIGNING_KEY`). 버전 태그(`v…`)를 올리면 `.github/workflows/release.yml` 이 이미지를 만들고 검사한 뒤 서명해 GitHub 릴리스로 낸다. NAS 의 업데이트 주소는 `https://github.com/<owner>/<repo>/releases/latest/download/index.json` (저장소가 공개여야 NAS 가 로그인 없이 받는다). 키 하나를 잃어도 다른 키로 업데이트할 수 있고, 키를 바꿀 때는 새 공개키를 넣은 이미지를 기존 키로 서명해 내보낸다.
 
 > **구현 (2026-12):**
 > - 업데이트 = 서명된 목록 `index.json` + `index.json.sig`(ed25519). 목록에 슬롯 파일별 SHA-256·크기가 있어 파일 자체는 따로 서명하지 않는다. 출처는 `system.update_url` (https 또는 로컬 디스크의 `file://`)
@@ -364,7 +364,7 @@ VM 에서 통과한 것은 **"VM 에서 확인됨"** 이지 실제 하드웨어�
 | Q1 | 구형 BIOS(레거시) 부팅 지원 | 1차 버전은 UEFI 전용. 수요가 확인되면 GRUB 으로 추가 |
 | Q2 | initrd | Debian live-boot 로 시작 |
 | Q3 | 매 부팅마다 squashfs SHA256 검증 | 하지 않음 (업데이트 시에만 검증, 부팅 시간 절약). USB 불량 의심 시 UI에서 수동 검사 |
-| Q4 | 업데이트 서명 키 관리 | **결정 (2026-12-05)**: 개발용 키 + 배포용 키를 모두 믿음. 배포용 비밀키는 평소 PC 밖(별도 USB·비밀번호 관리자)에 보관 권장 |
+| Q4 | 업데이트 서명 키 관리 | **결정 (2026-12-05)**: 개발용 키 + 배포용 키를 모두 믿음. 배포용 비밀키는 GitHub secret 에만 둔다 |
 | Q5 | 시스템 데이터 경로 | `/mnt/user/system/` (작업 기록, 로그, 설정 백업) |
 | Q6 | 최소 RAM | 4GB 권장 유지, **2GB 에서도 NAS 기능만은 동작할 것으로 봄** (측정: 부팅 직후 사용 685 MB = RAM 에 복사한 이미지 359 MB + 실행 약 330 MB, VM 4 GB). Docker·VM 을 쓰면 그만큼 더. 실제 하드웨어에서 확인 후 확정 |
 | Q7 | 보안 업데이트 적용 방식 (§6.1, §6.2) | **결정:** 기준은 항상 새 이미지 (자동 다운로드·스테이징). 커널 외 패치는 같은 패키지를 RAM 에 설치하고 서비스만 재시작해 재부팅 없이 적용, 커널 패치는 재부팅 필요 (기본은 사용자가 직접, 유지보수 시간대 자동 재부팅은 선택, kexec 빠른 재부팅) |

@@ -15,15 +15,15 @@ export SOURCE_DATE_EPOCH
 else
 unexport SOURCE_DATE_EPOCH
 endif
-# Update-signing private keys (never in the repo; their public halves are
-# image/update-keys/*.pub): make release-dev, make release-sign.
+# Update signing (public halves: image/update-keys/*.pub). The dev key
+# lives on the developer's PC (make release-dev); the release key only in
+# GitHub, where a version tag builds and signs a release (release.yml).
 DEV_KEY_DIR ?= $(HOME)/.config/freeraid/dev-signing
-RELEASE_KEY_DIR ?= $(HOME)/.config/freeraid/release-signing
 LDFLAGS := -s -w \
 	-X github.com/freeraid/freeraid/internal/version.Version=$(VERSION) \
 	-X github.com/freeraid/freeraid/internal/version.Commit=$(COMMIT)
 
-.PHONY: release-img help build build-go build-web run run-host dev-api dev-web test test-go test-web fmt clean image image-dev usb-img vhdx release-dev release-sign test-vm
+.PHONY: release-img help build build-go build-web run run-host dev-api dev-web test test-go test-web fmt clean image image-dev usb-img vhdx release-dev test-vm
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -75,7 +75,8 @@ image: build-web ## Build the Debian root filesystem tarball with mkosi (release
 	printf '{"version":"%s","serial":%s}\n' "$(VERSION)" "$${SOURCE_DATE_EPOCH:-$$(date +%s)}" > image/mkosi.stage/usr/lib/freeraid/release.json
 	@# Update signing keys (Q4, 2026-12-05): every image trusts the public
 	@# keys in image/update-keys — the dev key and the release key. The
-	@# private keys stay outside the repo ($(DEV_KEY_DIR), $(RELEASE_KEY_DIR)).
+	@# private keys stay outside the repo (the dev key on the PC, the release
+	@# key as a GitHub secret).
 	mkdir -p image/mkosi.stage/usr/share/freeraid/update-keys
 	find image/mkosi.stage/usr/share/freeraid/update-keys -name '*.pub' -delete
 	cp image/update-keys/*.pub image/mkosi.stage/usr/share/freeraid/update-keys/
@@ -102,9 +103,6 @@ release-dev: ## Sign the last usb-img's slot as an update (dist/release/), with 
 	@test -d dist/slot || { echo "run 'make image-dev usb-img' first"; exit 1; }
 	scripts/make-release.sh dist/slot dist/release $(DEV_KEY_DIR)/signing.key
 
-release-sign: ## Sign the last usb-img's slot as an update (dist/release/), with the release key
-	test -f $(RELEASE_KEY_DIR)/signing.key || { echo "release key missing: $(RELEASE_KEY_DIR)/signing.key"; exit 1; }
-	scripts/make-release.sh dist/slot dist/release $(RELEASE_KEY_DIR)/signing.key
 
 vhdx: usb-img ## Convert the disk image to VHDX for Hyper-V (dist/freeraid-usb.vhdx)
 	qemu-img convert -f raw -O vhdx -o subformat=dynamic dist/freeraid-usb.img dist/freeraid-usb.vhdx

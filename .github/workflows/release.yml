@@ -1,0 +1,53 @@
+name: Release
+
+# A version tag (v0.1.0 ...) builds the install image and the update slot,
+# signs the update with the release key and publishes a GitHub release.
+# The release key exists only here, as the secret RELEASE_SIGNING_KEY
+# (the content of signing.key from `frsign keygen`); its public half is
+# image/update-keys/release.pub. docs/ko/design-os-image.md §6.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mkosi squashfs-tools dosfstools mtools fdisk debian-archive-keyring
+      - name: Build and check the install image
+        run: sudo -E make release-img
+      - name: Sign the update
+        env:
+          KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          BASE_URL: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}
+        run: |
+          test -n "$KEY" || { echo "secret RELEASE_SIGNING_KEY is missing"; exit 1; }
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/release.key"
+          sudo chown -R "$(id -u):$(id -g)" dist
+          scripts/make-release.sh dist/slot dist/release "$RUNNER_TEMP/release.key" "${{ github.ref_name }}"
+          rm -f "$RUNNER_TEMP/release.key"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(cat dist/slot/VERSION); S=$(cat dist/slot/SERIAL)
+          gh release create "${{ github.ref_name }}" --title "freeRaid ${{ github.ref_name }}" --generate-notes \
+            dist/release/index.json dist/release/index.json.sig \
+            dist/release/$S/vmlinuz dist/release/$S/initrd.img dist/release/$S/rootfs.squashfs \
+            "dist/freeraid-$V.img" "dist/freeraid-$V.img.sha256"
