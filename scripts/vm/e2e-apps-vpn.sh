@@ -72,7 +72,7 @@ class C(http.client.HTTPConnection):
 c=C(\"x\"); c.request(\"GET\",\"/containers/json\"); l=json.loads(c.getresponse().read())
 q=[x for x in l if any(\"qbittorrent\" in n and \"gluetun\" not in n for n in x[\"Names\"])][0]
 print(q[\"HostConfig\"][\"NetworkMode\"]); c=C(\"x\"); c.request(\"GET\",\"/containers/%s/json\"%q[\"Id\"]); print(json.loads(c.getresponse().read())[\"State\"][\"Pid\"])
-"); echo "  network mode: $(echo $pid | cut -d" " -f1)"; p=$(echo $pid | cut -d" " -f2); [ -n "$p" ] || { echo "  FAIL: qbittorrent container not found"; exit; }; a=$(nsenter -t $p -n sh -c "$(declare -f net); net"); b=$(net); echo "  NAS itself: $b, inside qbittorrent: $a"; [ "$a" = closed ] && echo "  ok: qbittorrent has no internet without the VPN" || echo "  FAIL: qbittorrent reached the internet without the VPN"; [ "$b" = open ] || echo "  (note: the NAS has no internet either: the check proves nothing)"' | tail -5
+"); echo "  network mode: $(echo $pid | cut -d" " -f1)"; p=$(echo $pid | cut -d" " -f2); [ -n "$p" ] || { echo "  $F: qbittorrent container not found"; exit; }; a=$(nsenter -t $p -n sh -c "$(declare -f net); net"); b=$(net); echo "  NAS itself: $b, inside qbittorrent: $a"; [ "$a" = closed ] && echo "  ok: qbittorrent has no internet without the VPN" || echo "  $F: qbittorrent reached the internet without the VPN"; [ "$b" = open ] || echo "  (note: the NAS has no internet either: the check proves nothing)"' | tail -5
 
 echo "===== 3. delete"
 api_call DELETE /api/v1/apps/qbittorrent | cut -c1-200
