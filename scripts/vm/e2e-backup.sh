@@ -31,6 +31,12 @@ wipe() { # a fresh boot USB: no settings (the test needs remote access without l
 echo "===== 0. image"
 pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: no array config"; exit 1; }
+# The test talks HTTPS, as an installed NAS does; create leaves the VM on HTTP only.
+if ! grep -q tls_listen "$TMP/array.yaml"; then
+	sed -i 's/^server:/server:\n  tls_listen: ":443"/' "$TMP/array.yaml"
+	push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
+	[ "$SKIP_BUILD" = 1 ] && con 'systemctl restart freeraidd; sleep 15; echo ok' >/dev/null
+fi
 if [ "$SKIP_BUILD" != 1 ]; then
 	make image-dev >"$TMP/build-bak.log" 2>&1 && make usb-img vhdx >/dev/null 2>&1 || { echo "FAIL: build"; exit 1; }
 	vm_update_boot
