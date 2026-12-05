@@ -193,6 +193,9 @@ type Status struct {
 	DNS   []string `json:"dns"` // servers in use now
 	// Pending: a change waits for its confirmation until this time.
 	Pending *time.Time `json:"pending,omitempty"`
+	// Change is that change, so the signed-in settings page can confirm it
+	// after a reload (it no longer knows the token Apply returned).
+	Change *Pending `json:"change,omitempty"`
 	// Warnings, e.g. two ports in one subnet (both got it by DHCP).
 	Warnings []string `json:"warnings,omitempty"`
 }
@@ -203,6 +206,14 @@ type Pending struct {
 	Deadline time.Time `json:"deadline"`
 	// URLs to open the confirmation page at (the new address first).
 	URLs []string `json:"urls"`
+	// MAC of the port that changes.
+	MAC string `json:"mac,omitempty"`
+}
+
+// Outcome is what became of a change once it no longer waits.
+type Outcome struct {
+	State string `json:"state"` // confirmed, cancelled or reverted
+	Why   string `json:"why,omitempty"`
 }
 
 // RefusedError is a change that cannot be made as asked.
@@ -242,7 +253,13 @@ type Manager struct {
 	mu      sync.Mutex
 	saved   config.NetworkConfig
 	pending *pendingChange
-	wakeOn  bool
+	// last: the change that waited last, so a page still polling with its
+	// token learns whether it was confirmed (in another tab) or reverted.
+	last struct {
+		token string
+		Outcome
+	}
+	wakeOn bool
 }
 
 type pendingChange struct {
@@ -250,6 +267,24 @@ type pendingChange struct {
 	deadline time.Time
 	cfg      config.NetworkConfig
 	timer    *time.Timer
+	urls     []string
+	mac      string
+}
+
+// finished records what became of the change with token. Caller holds mu.
+func (m *Manager) finished(token, state, why string) {
+	m.last.token, m.last.State, m.last.Why = token, state, why
+}
+
+// OutcomeOf reports what became of the change with token, once it no
+// longer waits.
+func (m *Manager) OutcomeOf(token string) (Outcome, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if token == "" || m.last.token != token {
+		return Outcome{}, false
+	}
+	return m.last.Outcome, true
 }
 
 // New returns a manager for the saved settings.
@@ -277,14 +312,16 @@ func (m *Manager) Status() Status {
 	m.mu.Lock()
 	saved := m.saved
 	var pend *time.Time
-	if m.pending != nil {
-		d := m.pending.deadline
+	var change *Pending
+	if p := m.pending; p != nil {
+		d := p.deadline
 		pend = &d
-		saved = m.pending.cfg // what is applied now
+		change = &Pending{Token: p.token, Deadline: p.deadline, URLs: p.urls, MAC: p.mac}
+		saved = p.cfg // what is applied now
 	}
 	m.mu.Unlock()
 	gws := m.Gateways()
-	st := Status{DNS: m.DNS(), Pending: pend, Links: []Link{}}
+	st := Status{DNS: m.DNS(), Pending: pend, Change: change, Links: []Link{}}
 	for _, l := range m.Links() {
 		l.Gateway = gws[l.Name]
 		if l.Master != "" {
@@ -405,14 +442,17 @@ func (m *Manager) Apply(ctx context.Context, change config.InterfaceConfig) (Pen
 	if _, err := rand.Read(tok); err != nil {
 		return Pending{}, err
 	}
-	p := &pendingChange{token: hex.EncodeToString(tok), deadline: time.Now().Add(m.Window), cfg: next}
+	p := &pendingChange{token: hex.EncodeToString(tok), deadline: time.Now().Add(m.Window), cfg: next, mac: change.MAC}
+	p.urls = m.urls(link, change, p.token) // takes mu itself
 	m.mu.Lock()
 	if m.pending != nil {
 		m.mu.Unlock()
 		return Pending{}, &RefusedError{Reason: "확인을 기다리는 변경이 있습니다"}
 	}
 	m.pending = p
-	p.timer = time.AfterFunc(m.Window, func() { m.revert(p.token) })
+	p.timer = time.AfterFunc(m.Window, func() {
+		m.revert(p.token, "reverted", "새 네트워크 설정이 확인되지 않아 원래 설정으로 되돌렸습니다")
+	})
 	m.mu.Unlock()
 
 	go func() {
@@ -421,7 +461,7 @@ func (m *Manager) Apply(ctx context.Context, change config.InterfaceConfig) (Pen
 			slog.Error("network change", "err", err)
 		}
 	}()
-	return Pending{Token: p.token, Deadline: p.deadline, URLs: m.urls(link, change, p.token)}, nil
+	return Pending{Token: p.token, Deadline: p.deadline, URLs: p.urls, MAC: p.mac}, nil
 }
 
 func hasAddr(l Link, ip net.IP) bool {
@@ -614,8 +654,6 @@ func (m *Manager) Confirm(token string) error {
 	}
 	p.timer.Stop()
 	m.pending = nil
-	m.mu.Unlock()
-	m.mu.Lock()
 	saved := m.saved
 	m.mu.Unlock()
 	cfg, err := config.Load(m.ConfigPath, false)
@@ -624,11 +662,16 @@ func (m *Manager) Confirm(token string) error {
 		err = config.Save(m.ConfigPath, cfg)
 	}
 	if err != nil {
-		m.revertTo(saved, "새 설정을 부팅 USB에 저장하지 못해 되돌렸습니다: "+err.Error())
+		why := "새 설정을 부팅 USB에 저장하지 못해 되돌렸습니다: " + err.Error()
+		m.mu.Lock()
+		m.finished(token, "reverted", why)
+		m.mu.Unlock()
+		m.revertTo(saved, why)
 		return err
 	}
 	m.mu.Lock()
 	m.saved = p.cfg
+	m.finished(token, "confirmed", "")
 	m.mu.Unlock()
 	slog.Info("network change confirmed and saved")
 	return nil
@@ -642,11 +685,11 @@ func (m *Manager) Cancel(token string) error {
 	if !ok {
 		return ErrBadToken
 	}
-	m.revert(token)
+	m.revert(token, "cancelled", "원래 설정으로 되돌렸습니다")
 	return nil
 }
 
-func (m *Manager) revert(token string) {
+func (m *Manager) revert(token, state, why string) {
 	m.mu.Lock()
 	p := m.pending
 	if p == nil || p.token != token {
@@ -656,8 +699,9 @@ func (m *Manager) revert(token string) {
 	p.timer.Stop()
 	m.pending = nil
 	saved := m.saved
+	m.finished(token, state, why)
 	m.mu.Unlock()
-	m.revertTo(saved, "새 네트워크 설정이 확인되지 않아 원래 설정으로 되돌렸습니다")
+	m.revertTo(saved, why)
 }
 
 func (m *Manager) revertTo(n config.NetworkConfig, why string) {

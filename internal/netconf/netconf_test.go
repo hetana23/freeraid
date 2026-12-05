@@ -132,6 +132,9 @@ func TestApplyRevertsWithoutConfirmation(t *testing.T) {
 	if err := e.m.Confirm(p.Token); !errors.Is(err, ErrBadToken) {
 		t.Errorf("confirm after revert: %v", err)
 	}
+	if o, ok := e.m.OutcomeOf(p.Token); !ok || o.State != "reverted" || o.Why == "" {
+		t.Errorf("outcome after the window: %+v %v", o, ok)
+	}
 }
 
 func TestApplyConfirmSaves(t *testing.T) {
@@ -146,6 +149,13 @@ func TestApplyConfirmSaves(t *testing.T) {
 	if st := e.m.Status(); st.Pending == nil || st.Links[0].Config.Mode != "static" {
 		t.Errorf("status %+v", st)
 	}
+	// after a reload the settings page confirms with what Status gives
+	if c := e.m.Status().Change; c == nil || c.Token != p.Token || c.MAC != mac || len(c.URLs) == 0 {
+		t.Errorf("status change %+v", c)
+	}
+	if _, ok := e.m.OutcomeOf(p.Token); ok {
+		t.Error("no outcome while it waits")
+	}
 	if err := e.m.Confirm("wrong"); !errors.Is(err, ErrBadToken) {
 		t.Error("wrong token")
 	}
@@ -156,8 +166,12 @@ func TestApplyConfirmSaves(t *testing.T) {
 	if n := saved.System.Network.Interfaces; len(n) != 1 || n[0].Address != "192.168.0.50/24" {
 		t.Errorf("saved %+v", saved.System.Network)
 	}
-	if st := e.m.Status(); st.Pending != nil || st.Links[0].Config.Address != "192.168.0.50/24" {
+	if st := e.m.Status(); st.Pending != nil || st.Change != nil || st.Links[0].Config.Address != "192.168.0.50/24" {
 		t.Errorf("status after confirm %+v", st)
+	}
+	// a tab still polling with the token learns it was confirmed, not reverted
+	if o, ok := e.m.OutcomeOf(p.Token); !ok || o.State != "confirmed" {
+		t.Errorf("outcome after confirm: %+v %v", o, ok)
 	}
 	// Back to DHCP: the entry goes away entirely.
 	p, _ = e.m.Apply(context.Background(), config.InterfaceConfig{MAC: mac, Mode: "dhcp"})

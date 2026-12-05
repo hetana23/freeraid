@@ -37,10 +37,19 @@ func (s *Server) routeNetconf() {
 		}
 	}))
 	s.mux.HandleFunc("GET /api/v1/system/network/pending", s.withNetconf(func(w http.ResponseWriter, r *http.Request) {
-		d, err := s.netconf.PendingDeadline(r.URL.Query().Get("token"))
-		if !netError(w, err) {
-			writeJSON(w, http.StatusOK, map[string]any{"deadline": d, "secondsLeft": int(time.Until(d).Seconds())})
+		token := r.URL.Query().Get("token")
+		d, err := s.netconf.PendingDeadline(token)
+		if err == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"state": "waiting", "deadline": d, "secondsLeft": int(time.Until(d).Seconds())})
+			return
 		}
+		// no longer waiting: say what became of it (confirmed in another
+		// tab, cancelled, or reverted) instead of a bare "not found"
+		if o, ok := s.netconf.OutcomeOf(token); ok {
+			writeJSON(w, http.StatusOK, o)
+			return
+		}
+		netError(w, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/system/network/confirm", s.withNetconf(func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Token string }
