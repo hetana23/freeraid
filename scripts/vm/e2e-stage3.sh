@@ -49,7 +49,12 @@ apijson /api/v1/notifications/test '{"name":"nowhere","type":"discord","enabled"
 api /api/v1/network | python3 -c "import sys,json; [print('  nic', n['name'], n['up'], n['speedMbps'], n.get('addrs'), round(n['rxBytesPerSec'])) for n in json.load(sys.stdin)]"
 
 echo "===== 2. build v2 and put it on an update disk"
-make image-dev >"$TMP/build-v2.log" 2>&1 && make usb-img >/dev/null 2>&1 && make release-dev >/dev/null 2>&1 || { echo "FAIL: build v2"; exit 1; }
+# A clean tree pins the serial to the commit time (reproducible builds), so v2
+# from the same commit would equal v1 and no update would be offered: stamp v2
+# with the current time so it is always newer.
+V2_EPOCH=$(date +%s)
+make image-dev SOURCE_DATE_EPOCH=$V2_EPOCH >"$TMP/build-v2.log" 2>&1 && make usb-img SOURCE_DATE_EPOCH=$V2_EPOCH >/dev/null 2>&1 && make release-dev SOURCE_DATE_EPOCH=$V2_EPOCH >/dev/null 2>&1 || { echo "FAIL: build v2"; exit 1; }
+[ "$(cat dist/slot/SERIAL)" = "$V2_EPOCH" ] || { echo "  FAIL: v2 serial $(cat dist/slot/SERIAL), expected $V2_EPOCH"; exit 1; }
 V2=$(cat dist/slot/VERSION)-$(cat dist/slot/SERIAL)
 ok "v2 = $V2"
 SZ=$(( $(du -sm dist/release | cut -f1) + 64 ))
@@ -64,6 +69,7 @@ con 'udevadm settle; mkdir -p /mnt/update && mount -o ro /dev/disk/by-label/FRUP
 echo "===== 3. check, stage, reboot into v2, confirm"
 apipost /api/v1/system/update/check >/dev/null
 st
+api /api/v1/system/update | python3 -c "import sys,json; a=json.load(sys.stdin).get('available'); print('  update offered:', a['version'][:24] if a else 'NONE (v2 is not newer)')"
 apipost /api/v1/system/update/stage >/dev/null; vm_wait_job
 st
 con 'ls /boot/loader/entries/; ls /boot/images/'

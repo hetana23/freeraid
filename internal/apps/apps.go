@@ -539,8 +539,9 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 				}
 			}
 			for _, mt := range c.Mounts {
-				if mt.Type == "bind" {
-					a.Folders = append(a.Folders, Folder{App: mt.Destination, NAS: nasFolder(p, n, mt.Source)})
+				// several containers of one app often share a folder: list it once
+				if f := (Folder{App: mt.Destination, NAS: nasFolder(p, n, mt.Source)}); mt.Type == "bind" && !slices.Contains(a.Folders, f) {
+					a.Folders = append(a.Folders, f)
 				}
 			}
 		}

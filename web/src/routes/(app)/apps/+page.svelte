@@ -183,7 +183,7 @@
 							{:else}<span class="muted">—</span>{/if}
 						</td>
 						<td class="c-dir">
-							{#each (a.folders ?? []).slice(0, 3) as f (f.app)}
+							{#each (a.folders ?? []).slice(0, 3) as f (f.app + "\u0000" + f.nas)}
 								<div class="dir" title={`${f.app} → ${f.nas || '앱 폴더'}`}><span class="muted">{f.app}</span> → {f.nas || '앱 폴더'}</div>
 							{:else}<span class="muted">—</span>{/each}
 							{#if (a.folders?.length ?? 0) > 3}<small class="muted">외 {a.folders!.length - 3}개</small>{/if}

@@ -106,7 +106,9 @@ func analyze(text string) Report {
 	r.HTTPS = f.Ext.HTTPS
 	seen := map[int]string{}
 	host := false
-	for _, name := range r.Services {
+	// File order, so "the first port in the file" (the web page) is really
+	// the first one written, not the first service by name.
+	for _, name := range inFileOrder(text, r.Services) {
 		s := f.Services[name]
 		if s.Image == "" && s.Build == nil {
 			r.Errors = append(r.Errors, fmt.Sprintf("%s: image 가 없습니다", name))
@@ -276,4 +278,17 @@ func firstImage(path string) string {
 		}
 	}
 	return ""
+}
+
+
+// inFileOrder puts the sorted service names in file order; names the file
+// does not place keep their sorted order at the end.
+func inFileOrder(text string, sorted []string) []string {
+	var out []string
+	for _, n := range append(serviceOrder(text), sorted...) {
+		if slices.Contains(sorted, n) && !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
