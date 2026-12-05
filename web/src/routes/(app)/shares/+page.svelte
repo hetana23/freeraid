@@ -1,6 +1,7 @@
 <script lang="ts">
 	// SMB shares and share users — docs/ko/design-shares.md.
-	import { api, type Share, type ShareAccess, type ShareInput, type ShareStorage, type ShareUser } from '#lib/api.ts';
+	import { api, type Share, type ShareAccess, type ShareFolderInfo, type ShareInput, type ShareStorage, type ShareUser } from '#lib/api.ts';
+	import ShareFolderField from '#lib/components/ShareFolderField.svelte';
 	import { useArray, useShares, useSystem } from '#lib/live.svelte.ts';
 	import Card from '#lib/ui/Card.svelte';
 	import DataTable from '#lib/ui/DataTable.svelte';
@@ -51,16 +52,18 @@
 	// Share form (create or edit).
 	type Perm = 'none' | 'read' | 'write';
 	let editing = $state<string | null>(null); // share name being edited; null = new
-	let form = $state({ name: '', comment: '', access: 'private' as ShareAccess, storage: 'array' as ShareStorage });
+	let form = $state({ name: '', comment: '', access: 'private' as ShareAccess, storage: 'array' as ShareStorage, folder: '' });
+	let editingFolder = $state(''); // the folder of the share being edited (stays)
 	let perms = $state<Record<string, Perm>>({});
 	function resetForm() {
 		editing = null;
-		form = { name: '', comment: '', access: 'private', storage: 'array' };
+		form = { name: '', comment: '', access: 'private', storage: 'array', folder: '' };
 		perms = {};
 	}
 	function edit(s: Share) {
 		editing = s.name;
-		form = { name: s.name, comment: s.comment, access: s.access ?? 'private', storage: s.storage ?? 'array' };
+		form = { name: s.name, comment: s.comment, access: s.access ?? 'private', storage: s.storage ?? 'array', folder: '' };
+		editingFolder = s.path ?? '';
 		perms = {};
 		for (const u of s.users ?? []) perms[u] = 'write';
 		for (const u of s.readUsers ?? []) perms[u] = 'read';
@@ -71,7 +74,8 @@
 			name: form.name.trim(),
 			comment: form.comment.trim(),
 			access: form.access,
-			storage: form.storage,
+			storage: form.folder ? 'array' : form.storage,
+			folder: editing ? undefined : form.folder,
 			users: all.filter(([, p]) => p === 'write').map(([u]) => u),
 			readUsers: form.access === 'private' ? all.filter(([, p]) => p === 'read').map(([u]) => u) : []
 		};
@@ -79,7 +83,7 @@
 	async function saveShare() {
 		const s = input();
 		const ok = editing
-			? await run(() => api.updateShare(editing!, s), `공유 ${editing}을(를) 저장했습니다`)
+			? await run(() => api.updateShare(editing!, s), s.name !== editing ? `공유 이름을 ${editing} → ${s.name}(으)로 바꿨습니다. 폴더와 파일은 그대로입니다 — \\\\${host}\\${s.name}` : `공유 ${editing}을(를) 저장했습니다`)
 			: await run(() => api.createShare(s), `공유 ${s.name}을(를) 만들었습니다 — \\\\${host}\\${s.name}`);
 		if (ok) resetForm();
 	}
@@ -118,6 +122,21 @@
 	}
 
 	let formValid = $derived(form.name.trim().length > 0);
+
+	// Before a share is made: what it would do to the folder (owner change,
+	// overlap with another share). Asked again when the folder changes.
+	let preview = $state<ShareFolderInfo | null>(null);
+	let previewTimer: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => {
+		const folder = form.folder || form.name.trim();
+		const storage = form.folder ? 'array' : form.storage;
+		clearTimeout(previewTimer);
+		preview = null;
+		if (editing || !real || !folder) return;
+		previewTimer = setTimeout(async () => {
+			preview = await api.shareFolder(folder, storage).catch(() => null);
+		}, 300);
+	});
 </script>
 
 <h1 class="page-title">공유</h1>
@@ -137,6 +156,7 @@
 					<strong>{s.name}</strong>
 					{#if s.comment}<span class="muted">{` · ${s.comment}`}</span>{/if}
 					{#if s.path}<div class="mono muted">\\{host}\{s.name}</div>{/if}
+					{#if s.folder && s.folder !== s.name}<div class="mono muted">폴더: {s.path}</div>{/if}
 				</td>
 				<td>{s.access ? accessLabel[s.access] : 'SMB'}{#if s.storage === 'cache'}<span class="muted">{' · SSD 풀'}</span>{/if}</td>
 				<td class="caption">
@@ -162,14 +182,30 @@
 		<Card title={editing ? `공유 편집: ${editing}` : '새 공유'}>
 			<form class="form" onsubmit={(e) => { e.preventDefault(); saveShare(); }}>
 				<label>
-					<span class="caption muted">이름 (폴더 {form.storage === 'cache' ? '/mnt/cache' : '/mnt/user'}/이름)</span>
-					<input bind:value={form.name} disabled={!!editing || !writable} placeholder="photos" maxlength="64" />
+					<span class="caption muted">이름 (Windows 에서 \\{host}\이름 으로 보임{editing ? ' — 바꿔도 폴더와 파일은 그대로' : ''})</span>
+					<input bind:value={form.name} disabled={!writable} placeholder="photos" maxlength="64" />
 				</label>
+				<div class="label">
+					<span class="caption muted">위치 (공유할 폴더){editing ? ' — 만든 뒤에는 바꿀 수 없음' : ''}</span>
+					{#if editing}
+						<output class="mono path">{editingFolder}</output>
+					{:else if form.storage === 'cache'}
+						<output class="mono path">/mnt/cache/{form.name.trim() || '이름'}</output>
+					{:else}
+						<ShareFolderField bind:value={form.folder} name={form.name} disabled={!writable} />
+					{/if}
+				</div>
+				{#if preview?.exists && preview.entries > 0}
+					<p class="caption warn">이미 있는 폴더입니다. 안의 파일·폴더 {preview.entries.toLocaleString('ko-KR')}{preview.more ? '개 이상' : '개'}의 소유자를 nobody:users 로 바꿔 Windows 에서 쓸 수 있게 합니다 (파일 내용은 그대로).</p>
+				{/if}
+				{#if preview && preview.overlaps.length}
+					<p class="caption warn">공유 {preview.overlaps.join(', ')}와(과) 폴더가 겹칩니다. 같은 파일이 두 공유에 보이고, 접근 권한이 다르면 헷갈릴 수 있습니다.</p>
+				{/if}
 				<label>
 					<span class="caption muted">설명 (선택)</span>
 					<input bind:value={form.comment} disabled={!writable} maxlength="200" />
 				</label>
-				{#if hasCache || form.storage === 'cache'}
+				{#if !form.folder && (hasCache || form.storage === 'cache')}
 					<label>
 						<span class="caption muted">저장 위치{editing ? ' (만든 뒤에는 바꿀 수 없음)' : ''}</span>
 						<select bind:value={form.storage} disabled={!!editing || !writable}>
@@ -315,9 +351,17 @@
 		gap: var(--sp-3);
 	}
 
-	.form label {
+	.form label,
+	.form .label {
 		display: grid;
 		gap: var(--sp-1);
+	}
+
+	.path {
+		padding: var(--sp-1) var(--sp-3);
+		border: 1px solid var(--border);
+		border-radius: var(--r-control);
+		overflow-wrap: anywhere;
 	}
 
 	fieldset {

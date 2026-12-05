@@ -20,6 +20,15 @@ func (s *Server) routeShares() {
 	s.mux.HandleFunc("POST /api/v1/shares", s.withShares(s.createShare))
 	s.mux.HandleFunc("PUT /api/v1/shares/{name}", s.withShares(s.updateShare))
 	s.mux.HandleFunc("DELETE /api/v1/shares/{name}", s.withShares(s.deleteShare))
+	// What sharing a folder would do (files whose owner changes, overlaps).
+	s.mux.HandleFunc("GET /api/v1/share-folder", s.withShares(func(w http.ResponseWriter, r *http.Request) {
+		info, err := s.shares.Folder(r.URL.Query().Get("folder"), r.URL.Query().Get("storage"))
+		if err != nil {
+			shareError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+	}))
 	s.mux.HandleFunc("GET /api/v1/share-users", s.withShares(s.listShareUsers))
 	s.mux.HandleFunc("POST /api/v1/share-users", s.withShares(s.createShareUser))
 	s.mux.HandleFunc("PUT /api/v1/share-users/{name}/password", s.withShares(s.setSharePassword))
@@ -74,6 +83,7 @@ type shareBody struct {
 	Users     []string `json:"users"`
 	ReadUsers []string `json:"readUsers"`
 	Storage   string   `json:"storage"` // array (default) | cache
+	Folder    string   `json:"folder"`  // inside the pool, e.g. data/movie; "" = the name
 }
 
 func (b shareBody) share() config.Share {
@@ -81,7 +91,7 @@ func (b shareBody) share() config.Share {
 	if st == "array" {
 		st = ""
 	}
-	return config.Share{Name: b.Name, Comment: b.Comment, Access: b.Access, Users: b.Users, ReadUsers: b.ReadUsers, Storage: st}
+	return config.Share{Name: b.Name, Comment: b.Comment, Access: b.Access, Users: b.Users, ReadUsers: b.ReadUsers, Storage: st, Folder: b.Folder}
 }
 
 func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {

@@ -28,6 +28,8 @@ type Share struct {
 	Users     []string `json:"users"`
 	ReadUsers []string `json:"readUsers"`
 	Path      string   `json:"path"`
+	// Folder is the path inside the pool (data/movie); usually the name.
+	Folder string `json:"folder"`
 	// Exists: the pool folder is there (false while the array is stopped).
 	Exists bool `json:"exists"`
 	// Storage: array (parity-protected pool) or cache (SSD pool).
@@ -140,7 +142,7 @@ func (m *Manager) List() []Share {
 	for _, s := range m.shares {
 		fi, err := os.Stat(m.dir(s))
 		out = append(out, Share{Name: s.Name, Comment: s.Comment, Access: s.Access,
-			Users: nonNil(s.Users), ReadUsers: nonNil(s.ReadUsers), Path: sharePath(s, m.Pool), Storage: storageOf(s),
+			Users: nonNil(s.Users), ReadUsers: nonNil(s.ReadUsers), Path: sharePath(s, m.Pool), Folder: s.Dir(), Storage: storageOf(s),
 			Exists: err == nil && fi.IsDir(), SMB: true})
 	}
 	return out
@@ -252,6 +254,14 @@ func (m *Manager) ensureDir(s config.Share) error {
 	if fi, err := os.Stat(d); err == nil && fi.IsDir() {
 		return nil
 	}
+	// A share of a sub-folder (data/movie) whose parent is gone is left
+	// as it is (shown as missing): it must not stop the other shares.
+	if strings.Contains(s.Dir(), "/") {
+		if _, err := os.Stat(filepath.Dir(d)); err != nil {
+			slog.Warn("share folder's parent is missing", "share", s.Name, "folder", s.Dir())
+			return nil
+		}
+	}
 	if err := os.Mkdir(d, 0o775); err != nil && !os.IsExist(err) {
 		return fmt.Errorf("create share folder %s: %w", d, err)
 	}
@@ -312,11 +322,22 @@ func shareIndex(shares []config.Share, name string) int {
 	return slices.IndexFunc(shares, func(s config.Share) bool { return strings.EqualFold(s.Name, name) })
 }
 
-// CreateShare adds a share. An existing pool folder of that name (e.g. one
-// made by copy-in) is shared as it is.
+// CreateShare adds a share. An existing folder (e.g. one made by copy-in,
+// or a sub-folder such as data/movie) is shared as it is.
 func (m *Manager) CreateShare(ctx context.Context, s config.Share) error {
 	if err := config.ValidShareName(s.Name); err != nil {
 		return &RefusedError{Reason: err.Error()}
+	}
+	if s.Folder == s.Name {
+		s.Folder = "" // the default: keep the config short
+	}
+	if s.Folder != "" {
+		if err := config.ValidShareFolder(s.Folder, s.Storage); err != nil {
+			return &RefusedError{Reason: err.Error()}
+		}
+		if _, err := os.Stat(filepath.Dir(m.dir(s))); err != nil {
+			return &RefusedError{Reason: fmt.Sprintf("폴더 %s 의 상위 폴더가 없습니다", s.Folder)}
+		}
 	}
 	_, statErr := os.Stat(m.dir(s))
 	existed := statErr == nil
@@ -335,18 +356,90 @@ func (m *Manager) CreateShare(ctx context.Context, s config.Share) error {
 	return err
 }
 
-// UpdateShare replaces a share's settings. The name and the storage stay:
-// moving a share between the array and the cache would leave its files behind.
+// UpdateShare replaces a share's settings. The folder and the storage stay
+// (moving them would leave the files behind); the name may change: only
+// what Windows shows changes, the folder is kept. An empty name keeps it.
 func (m *Manager) UpdateShare(ctx context.Context, name string, s config.Share) error {
+	if s.Name != "" {
+		if err := config.ValidShareName(s.Name); err != nil {
+			return &RefusedError{Reason: err.Error()}
+		}
+	}
 	return m.change(ctx, func(shares []config.Share, users []config.ShareUser) ([]config.Share, []config.ShareUser, error) {
 		i := shareIndex(shares, name)
 		if i < 0 {
 			return nil, nil, ErrNotFound
 		}
-		s.Name, s.Storage = shares[i].Name, shares[i].Storage
+		old := shares[i]
+		if s.Name == "" {
+			s.Name = old.Name
+		}
+		if j := shareIndex(shares, s.Name); j >= 0 && j != i {
+			return nil, nil, &RefusedError{Reason: fmt.Sprintf("공유 %s가 이미 있습니다", s.Name)}
+		}
+		s.Storage, s.Folder = old.Storage, old.Dir()
+		if s.Folder == s.Name {
+			s.Folder = ""
+		}
 		shares[i] = s
 		return shares, users, nil
 	})
+}
+
+// FolderInfo is what sharing a folder would do, shown before it is shared.
+type FolderInfo struct {
+	Path    string `json:"path"`
+	Exists  bool   `json:"exists"`
+	Entries int    `json:"entries"` // files and folders whose owner would be set (capped)
+	More    bool   `json:"more"`    // more than Entries
+	// Overlaps names the shares that contain this folder or lie inside it.
+	Overlaps []string `json:"overlaps"`
+}
+
+// maxCount bounds the walk behind the preview (it must answer quickly).
+const maxCount = 100000
+
+// Folder describes a folder before it becomes a share.
+func (m *Manager) Folder(folder, storage string) (FolderInfo, error) {
+	if storage == "array" {
+		storage = ""
+	}
+	if err := config.ValidShareFolder(folder, storage); err != nil {
+		return FolderInfo{}, &RefusedError{Reason: err.Error()}
+	}
+	s := config.Share{Name: "x", Folder: folder, Storage: storage}
+	info := FolderInfo{Path: sharePath(s, m.Pool), Overlaps: []string{}}
+	m.mu.Lock()
+	for _, o := range m.shares {
+		if storageOf(o) == storageOf(s) && overlaps(o.Dir(), folder) {
+			info.Overlaps = append(info.Overlaps, o.Name)
+		}
+	}
+	m.mu.Unlock()
+	d := m.dir(s)
+	if fi, err := os.Stat(d); err != nil || !fi.IsDir() {
+		return info, nil
+	}
+	info.Exists = true
+	_ = filepath.WalkDir(d, func(p string, e fs.DirEntry, err error) error {
+		if err != nil || p == d {
+			return nil
+		}
+		if info.Entries >= maxCount {
+			info.More = true
+			return fs.SkipAll
+		}
+		info.Entries++
+		return nil
+	})
+	return info, nil
+}
+
+// overlaps: one folder is the other or lies inside it (case-insensitive,
+// like the share names, since Windows users see both).
+func overlaps(a, b string) bool {
+	a, b = strings.ToLower(a), strings.ToLower(b)
+	return a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
 }
 
 // DeleteShare stops sharing the folder. The folder and its files stay.

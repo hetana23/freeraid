@@ -284,3 +284,65 @@ func TestCacheShare(t *testing.T) {
 		}
 	}
 }
+
+func TestSubFolderShare(t *testing.T) {
+	m, _ := newManager(t)
+	ctx := context.Background()
+	var fixed []string
+	m.FixTree = func(d string) { fixed = append(fixed, d) }
+	movie := filepath.Join(m.Root, "mnt/user/data/movie")
+	os.MkdirAll(movie, 0o755)
+	os.WriteFile(filepath.Join(movie, "a.mkv"), []byte("x"), 0o644)
+	if err := m.CreateShare(ctx, config.Share{Name: "data", Access: config.AccessPublic}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := m.Folder("data/movie", "array")
+	if err != nil || !info.Exists || info.Entries != 1 || len(info.Overlaps) != 1 || info.Overlaps[0] != "data" {
+		t.Fatalf("preview = %+v, %v", info, err)
+	}
+	if err := m.CreateShare(ctx, config.Share{Name: "movie", Folder: "data/movie", Access: config.AccessPublic}); err != nil {
+		t.Fatal(err)
+	}
+	conf, _ := os.ReadFile(m.SmbConf)
+	if !strings.Contains(string(conf), "[movie]\n\tpath = /mnt/user/data/movie") {
+		t.Errorf("smb.conf:\n%s", conf)
+	}
+	if len(fixed) == 0 || fixed[len(fixed)-1] != movie {
+		t.Errorf("fixed = %v, want the existing sub-folder", fixed)
+	}
+	for _, f := range []string{"system", "@docker/x", "../etc", "/mnt/user/data", "data/.hidden", "data//x", "data/"} {
+		if err := m.CreateShare(ctx, config.Share{Name: "bad", Folder: f, Access: config.AccessPublic}); err == nil {
+			t.Errorf("folder %q must be refused", f)
+		}
+	}
+	if err := m.CreateShare(ctx, config.Share{Name: "deep", Folder: "nothere/x", Access: config.AccessPublic}); err == nil {
+		t.Error("a folder without its parent must be refused")
+	}
+	// Renaming keeps the folder: nothing moves.
+	if err := m.UpdateShare(ctx, "data", config.Share{Name: "everything", Access: config.AccessPublic}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.UpdateShare(ctx, "movie", config.Share{Name: "everything", Access: config.AccessPublic}); err == nil {
+		t.Error("a rename onto another share's name must be refused")
+	}
+	saved, _ := config.Load(m.ConfigPath, false)
+	for _, s := range saved.Shares {
+		if s.Name == "everything" && (s.Folder != "data" || s.Path() != "/mnt/user/data") {
+			t.Errorf("renamed share = %+v", s)
+		}
+	}
+	// A sub-folder share whose parent vanished does not stop the others
+	// (without the top share, which would make its folder again).
+	if err := m.DeleteShare(ctx, "everything"); err != nil {
+		t.Fatal(err)
+	}
+	os.RemoveAll(filepath.Join(m.Root, "mnt/user/data"))
+	if err := m.Apply(ctx); err != nil {
+		t.Fatalf("apply with a missing parent: %v", err)
+	}
+	for _, s := range m.List() {
+		if s.Name == "movie" && (s.Exists || s.Folder != "data/movie") {
+			t.Errorf("list: %+v", s)
+		}
+	}
+}

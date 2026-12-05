@@ -15,7 +15,7 @@ PC·Mac·휴대폰에서 NAS 의 폴더를 네트워크 드라이브로 연다. 
 | 접근 방식 기본값 | **사용자 계정 + 비밀번호** ("비공개") | Windows 10/11 은 게스트(비밀번호 없는) 접속을 기본으로 막는다 (insecure guest logon 차단, 24H2 부터 SMB 서명 필수). 게스트 공유를 기본으로 하면 "안 열려요" 가 첫 경험이 된다 |
 | 공개 공유 | 선택 가능 (읽기 전용 / 읽기·쓰기). UI 에 "Windows 에서는 기본 설정으로 열리지 않을 수 있음" 경고 | 미디어 플레이어·TV 처럼 계정 입력이 어려운 기기용 |
 | 파일 소유자 | 모든 공유에서 `force user = nobody`, `force group = users`, 파일 0664 / 폴더 0775 | 사용자마다 소유자가 달라 서로 못 고치는 문제를 없앤다 (Unraid 와 같은 방식). 권한은 Samba 의 공유별 사용자 목록으로만 제어 |
-| 공유 위치 | `/mnt/user/<공유 이름>` (풀의 최상위 폴더) | 공유 = 풀의 폴더. 가져오기(copy-in)로 만든 폴더도 그대로 공유할 수 있다 |
+| 공유 위치 | **이름과 위치를 나눈다** (2026-12-05). 위치를 비우면 `/mnt/user/<공유 이름>`, 고르면 `/mnt/user` 안의 아무 폴더 (`data/movie` 같은 하위 폴더 포함) | 이름은 Windows 에 보이는 것, 위치는 실제 폴더. 하위 폴더만 따로 공유하거나, 파일을 옮기지 않고 이름만 바꿀 수 있다. 가져오기(copy-in)·시놀로지에서 온 폴더도 그대로 공유 |
 | 접속 허용 범위 | 사설망만 (`hosts allow` = 127/8, 10/8, 172.16/12, 192.168/16, fe80::/10, fc00::/7) | 공유기 포트포워딩 실수로 인터넷에 노출돼도 접속 거부. 방화벽(nftables)은 별도 단계 |
 | 프로토콜 버전 | SMB2 이상 (`server min protocol = SMB2_10`) | SMB1 은 보안상 금지 |
 | 검색 | Windows: wsdd2 (WS-Discovery), macOS: avahi (Bonjour) | 탐색기 "네트워크" 와 Finder 사이드바에 이름이 뜬다. NetBIOS(nmbd)는 끔 |
@@ -46,11 +46,18 @@ shares:
     read_users: [tv]     # 읽기만 가능한 사용자
   - name: media
     access: public-read
+  - name: movie
+    folder: data/movie   # 위치: /mnt/user/data/movie (없으면 /mnt/user/<name>)
+    access: private
+    users: [alice]
 ```
 
 ## 5. 동작
 
 - 공유 만들기: 이름 검사(글자·숫자·`_-.` , 1–64자, `system`·`homes`·`global` 등 예약어 금지) → `/mnt/user/<이름>` 만들기(nobody:users 0775, 이미 있으면 그대로) → 설정 저장 → `smb.conf` 다시 생성 → `smbcontrol smbd reload-config`
+- 위치(`folder`): `/mnt/user` 안의 상대 경로. 숨김 폴더(`.`), `system`, 시놀로지 내부 폴더(`@…`)는 거부하고, 폴더 선택 창은 `#recycle` 도 숨긴다. SSD 풀 공유는 `appdata`·`system`·`domains`·`isos` 금지. 하위 폴더는 상위 폴더가 있어야 만들 수 있고, 나중에 상위 폴더가 없어지면 그 공유만 "없음"으로 보이고 다른 공유는 계속 된다. 저장 위치(어레이/SSD 풀)는 이름과 같은 폴더일 때만 고른다
+- 만들기 전 미리 보기 (`GET /api/v1/share-folder?folder=&storage=`): 이미 있는 폴더면 소유자를 바꿀 파일·폴더 수(10만 개까지 셈)와, 폴더가 겹치는 공유(같은 폴더, 안쪽, 바깥쪽)를 보여 준다. 겹침은 막지 않고 경고만 한다
+- 이름 바꾸기: 편집에서 이름을 바꾸면 Windows 에 보이는 이름만 바뀌고 폴더는 그대로 (`folder` 에 원래 폴더가 기록된다). 위치와 저장 위치는 만든 뒤에 바꿀 수 없다 (파일이 남겨지므로)
 - 공유 지우기: **설정에서만 뺀다. 폴더와 파일은 그대로** (UI 문구로 분명히). 파일 삭제는 사용자가 직접
 - 사용자 만들기: 리눅스 계정 → `smbpasswd -a -s` (비밀번호는 stdin 으로만 전달, 명령줄·로그에 남기지 않음). 비밀번호 최소 8자
 - 사용자 지우기: 공유 목록에서도 빼고 `smbpasswd -x`

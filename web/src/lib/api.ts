@@ -139,6 +139,16 @@ export interface Share {
 	path?: string;
 	exists?: boolean;
 	storage?: ShareStorage;
+	folder?: string; // inside the pool, e.g. data/movie (usually the name)
+}
+
+// What sharing a folder would do, shown before it is shared.
+export interface ShareFolderInfo {
+	path: string;
+	exists: boolean;
+	entries: number; // files and folders whose owner becomes nobody:users
+	more: boolean; // more than entries
+	overlaps: string[]; // shares that contain this folder or lie inside it
 }
 
 export type ShareStorage = 'array' | 'cache';
@@ -150,6 +160,7 @@ export interface ShareInput {
 	users: string[];
 	readUsers: string[];
 	storage?: ShareStorage;
+	folder?: string; // "" = the folder named like the share
 }
 
 export interface ShareUser {
@@ -646,6 +657,8 @@ export const api = {
 	shareUsers: () => get<ShareUser[]>('/share-users'),
 	createShare: (s: ShareInput) => post('/shares', s),
 	updateShare: (name: string, s: ShareInput) => post(`/shares/${encodeURIComponent(name)}`, s, 'PUT'),
+	shareFolder: (folder: string, storage: ShareStorage) =>
+		get<ShareFolderInfo>(`/share-folder?folder=${encodeURIComponent(folder)}&storage=${storage}`),
 	deleteShare: (name: string) => post(`/shares/${encodeURIComponent(name)}`, undefined, 'DELETE'),
 	createShareUser: (name: string, password: string) => post('/share-users', { name, password }),
 	setSharePassword: (name: string, password: string) =>

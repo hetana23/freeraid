@@ -3,13 +3,15 @@ package config
 import (
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
-// Share is one SMB share: the pool folder /mnt/user/<Name> —
+// Share is one SMB share: a pool folder, by default /mnt/user/<Name> —
 // docs/ko/design-shares.md.
 type Share struct {
 	Name    string `yaml:"name"`
@@ -22,14 +24,62 @@ type Share struct {
 	// Storage: array (default, /mnt/user/<name>, parity-protected) or cache
 	// (/mnt/cache/<name> directly, for data that changes often).
 	Storage string `yaml:"storage,omitempty"`
+	// Folder is the folder served, relative to the pool (or the SSD pool),
+	// e.g. "data/movie". Empty: the folder named like the share. The name
+	// is what Windows shows; renaming a share keeps its folder.
+	Folder string `yaml:"folder,omitempty"`
+}
+
+// Dir is the share's folder relative to the pool (or the SSD pool).
+func (s Share) Dir() string {
+	if s.Folder != "" {
+		return s.Folder
+	}
+	return s.Name
 }
 
 // Path is the folder a share serves.
 func (s Share) Path() string {
 	if s.Storage == "cache" {
-		return CacheMount + "/" + s.Name
+		return CacheMount + "/" + s.Dir()
 	}
-	return "/mnt/user/" + s.Name
+	return "/mnt/user/" + s.Dir()
+}
+
+// Top-level folders a share may not serve: freeRaid's own (apps, VMs)
+// and Synology's internal ones (@appstore, @docker ...).
+var (
+	reservedArrayFolders = []string{"system"}
+	reservedCacheFolders = []string{"appdata", "system", "domains", "isos"}
+)
+
+// ValidShareFolder reports whether f can be a share's folder: a clean
+// relative path inside the pool, without hidden or reserved folders.
+func ValidShareFolder(f, storage string) error {
+	bad := func(why string) error { return fmt.Errorf("folder %q: %s", f, why) }
+	if f == "" || len(f) > 1024 || !utf8.ValidString(f) {
+		return bad("1-1024 characters")
+	}
+	if strings.HasPrefix(f, "/") || path.Clean(f) != f {
+		return bad("a folder inside the shares, like data/movie")
+	}
+	parts := strings.Split(f, "/")
+	for _, p := range parts {
+		if p == "." || p == ".." || len(p) > 255 || strings.ContainsFunc(p, unicode.IsControl) {
+			return bad("a folder inside the shares, like data/movie")
+		}
+		if strings.HasPrefix(p, ".") {
+			return bad("hidden folders cannot be shared")
+		}
+	}
+	reserved := reservedArrayFolders
+	if storage == "cache" {
+		reserved = reservedCacheFolders
+	}
+	if slices.Contains(reserved, strings.ToLower(parts[0])) || strings.HasPrefix(parts[0], "@") {
+		return bad("a system folder cannot be shared")
+	}
+	return nil
 }
 
 // ShareUser is an SMB account. Its password hash lives in the Samba
@@ -98,6 +148,11 @@ func validateShares(shares []Share, users []ShareUser) error {
 			errs = append(errs, fmt.Errorf("shares: %s is listed twice (names are case-insensitive)", s.Name))
 		}
 		seen[strings.ToLower(s.Name)] = true
+		if s.Folder != "" {
+			if err := ValidShareFolder(s.Folder, s.Storage); err != nil {
+				errs = append(errs, fmt.Errorf("shares: %s: %w", s.Name, err))
+			}
+		}
 		if s.Storage != "" && s.Storage != "array" && s.Storage != "cache" {
 			errs = append(errs, fmt.Errorf("shares: %s: storage %q is not array or cache", s.Name, s.Storage))
 		}

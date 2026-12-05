@@ -16,9 +16,9 @@ const LANOnly = "127. 10. 172.16.0.0/12 192.168. fe80::/10 fc00::/7"
 // sharePath is where a share lives: the pool, or the cache pool directly.
 func sharePath(s config.Share, pool string) string {
 	if s.Storage == "cache" {
-		return path.Join(config.CacheMount, s.Name)
+		return path.Join(config.CacheMount, s.Dir())
 	}
-	return path.Join(pool, s.Name)
+	return path.Join(pool, s.Dir())
 }
 
 // RenderConf renders smb.conf. Every value comes from a validated config.
