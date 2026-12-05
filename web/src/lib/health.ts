@@ -10,7 +10,13 @@ export interface Health {
 	status: Status;
 	label: string; // short word for the badge
 	issues: string[]; // human-readable problems, worst first
+	links: string[]; // where to look at each issue (same order)
 }
+
+// Where each kind of problem is looked at and fixed.
+const STORAGE = '/storage';
+const CONFIG = '/system#backup';
+const LOGS = '/system#logs';
 
 export function health(
 	array: ArrayStatus | null,
@@ -18,15 +24,23 @@ export function health(
 	configSource?: SystemInfo['configSource'],
 	configWarnings: string[] = []
 ): Health {
-	if (!array || !disks) return { status: 'unknown', label: '알 수 없음', issues: [] };
+	if (!array || !disks) return { status: 'unknown', label: '알 수 없음', issues: [], links: [] };
 
-	const danger: string[] = [];
-	const warn: string[] = [];
+	// [text, where] pairs; split into issues/links at the end
+	type Issue = [string, string];
+	const dangerL: Issue[] = [];
+	const warnL: Issue[] = [];
+	let at = STORAGE; // where the next pushed issues are looked at
+	const danger = { push: (...t: string[]) => dangerL.push(...t.map((x): Issue => [x, at])) };
+	const warn = { push: (...t: string[]) => warnL.push(...t.map((x): Issue => [x, at])) };
 
 	// Settings come from the boot USB; anything else means changes may not stick.
+	at = CONFIG;
 	if (configSource === 'builtin') danger.push('부팅 USB 설정을 읽지 못해 기본 설정으로 동작 중');
 	if (configSource === 'backup') warn.push('설정 파일이 손상되어 백업(.bak)으로 동작 중');
+	at = LOGS;
 	warn.push(...configWarnings);
+	at = STORAGE;
 	const configured = array.dataDisks > 0;
 
 	if (configured && array.state === 'stopped') {
@@ -57,10 +71,11 @@ export function health(
 			warn.push(`${d.name} 공간 부족`);
 	}
 
-	if (danger.length) return { status: 'danger', label: '오류', issues: [...danger, ...warn] };
-	if (warn.length) return { status: 'warn', label: '경고', issues: warn };
+	const split = (l: Issue[]) => ({ issues: l.map((i) => i[0]), links: l.map((i) => i[1]) });
+	if (dangerL.length) return { status: 'danger', label: '오류', ...split([...dangerL, ...warnL]) };
+	if (warnL.length) return { status: 'warn', label: '경고', ...split(warnL) };
 	// No array yet (e.g. the read-only "host" backend): nothing is wrong, but
 	// nothing is protected either, so don't claim "Healthy".
-	if (!configured) return { status: 'unknown', label: '어레이 없음', issues: ['어레이가 구성되지 않았습니다'] };
-	return { status: 'ok', label: '정상', issues: [] };
+	if (!configured) return { status: 'unknown', label: '어레이 없음', issues: ['어레이가 구성되지 않았습니다'], links: [STORAGE] };
+	return { status: 'ok', label: '정상', issues: [], links: [] };
 }

@@ -12,6 +12,7 @@
 	import Search from '@lucide/svelte/icons/search';
 	import Bell from '@lucide/svelte/icons/bell';
 	import Power from '@lucide/svelte/icons/power';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import RotateCw from '@lucide/svelte/icons/rotate-cw';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import Menu from '@lucide/svelte/icons/menu';
@@ -83,9 +84,10 @@
 	let h = $derived(health(array.data, disks.data, system.data?.configSource, system.data?.configWarnings ?? []));
 	let menuOpen = $state(false); // narrow screens: everything in one menu
 	let powerOpen = $state(false);
+	let issuesOpen = $state(false); // the badge's list of warnings
 	let power = $state<'reboot' | 'shutdown' | null>(null);
 	function closeMenus() {
-		menuOpen = powerOpen = false;
+		menuOpen = powerOpen = issuesOpen = false;
 	}
 	function askPower(what: 'reboot' | 'shutdown') {
 		closeMenus();
@@ -158,7 +160,30 @@
 			<div class="server">
 				<span class="server__name">{system.data?.hostname ?? '…'}</span>
 				<span class="muted server__state">· 가동 중</span>
-				<span title={h.issues.join('\n')}><StatusBadge status={h.status} label={h.label} /></span>
+				{#if h.issues.length}
+					<!-- the badge opens the list; each warning goes to the page that shows it -->
+					<div class="issues" data-menu>
+						<button
+							type="button"
+							class="issues__btn"
+							aria-label={`${h.label} ${h.issues.length}개 보기`}
+							aria-expanded={issuesOpen}
+							aria-controls="issues-menu"
+							onclick={() => (issuesOpen = !issuesOpen)}
+						>
+							<StatusBadge status={h.status} label={h.issues.length > 1 ? `${h.label} ${h.issues.length}` : h.label} />
+						</button>
+						{#if issuesOpen}
+							<ul class="menu menu--issues" id="issues-menu">
+								{#each h.issues as text, i (i)}
+									<li><a href={h.links[i]} onclick={closeMenus}><span class="issues__text">{text}</span><ChevronRight /></a></li>
+								{/each}
+							</ul>
+						{/if}
+					</div>
+				{:else}
+					<StatusBadge status={h.status} label={h.label} />
+				{/if}
 			</div>
 
 			<div class="header__actions icon-md">
@@ -388,6 +413,46 @@
 		white-space: nowrap;
 		cursor: pointer;
 		transition: background-color var(--duration) ease-out;
+	}
+
+	.issues {
+		position: relative;
+	}
+
+	.issues__btn {
+		display: flex;
+		padding: 0;
+		border: 0;
+		border-radius: var(--r-control);
+		background: none;
+		cursor: pointer;
+	}
+
+	.menu--issues {
+		left: 0;
+		right: auto;
+		z-index: 20;
+		width: min(24rem, calc(100vw - 2 * var(--sp-4)));
+	}
+
+	.menu--issues a {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--sp-2);
+		padding: var(--sp-2) var(--sp-3);
+		border-radius: var(--r-control);
+		color: inherit;
+		text-decoration: none;
+	}
+
+	.menu--issues a:hover {
+		background-color: var(--surface-2);
+	}
+
+	.issues__text {
+		min-width: 0;
+		overflow-wrap: anywhere; /* long warnings wrap, never cut */
 	}
 
 	.menu button:hover:not(:disabled) {

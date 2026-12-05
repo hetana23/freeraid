@@ -74,4 +74,12 @@ describe('health', () => {
 	it('does not call an unconfigured system healthy', () => {
 		expect(health(array({ dataDisks: 0 }), []).label).toBe('어레이 없음');
 	});
+
+	it('links each issue to the page that shows it', () => {
+		const h = health(array({ protected: false }), [], 'backup', ['share x: folder missing']);
+		expect(h.issues.length).toBe(h.links.length);
+		expect(h.links[h.issues.indexOf('설정 파일이 손상되어 백업(.bak)으로 동작 중')]).toBe('/system#backup');
+		expect(h.links[h.issues.indexOf('share x: folder missing')]).toBe('/system#logs');
+		expect(h.links[h.issues.indexOf('패리티 보호 없음')]).toBe('/storage');
+	});
 });
