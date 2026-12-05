@@ -32,8 +32,7 @@ echo "===== 0. image"
 pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: no array config"; exit 1; }
 # The test talks HTTPS, as an installed NAS does; create leaves the VM on HTTP only.
-if ! grep -q tls_listen "$TMP/array.yaml"; then
-	sed -i 's/^server:/server:\n  tls_listen: ":443"/' "$TMP/array.yaml"
+if scripts/vm/tls-on.py "$TMP/array.yaml" | grep -q on; then
 	push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
 	[ "$SKIP_BUILD" = 1 ] && con 'systemctl restart freeraidd; sleep 15; echo ok' >/dev/null
 fi
