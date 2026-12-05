@@ -220,6 +220,7 @@ export interface NetworkStatus {
 	links: NetLink[];
 	dns: string[];
 	pending?: string; // RFC 3339: a change waits for its confirmation until then
+	change?: NetworkPending; // that change, so a reloaded page can still confirm it
 	warnings?: string[]; // e.g. two ports in one subnet
 }
 
@@ -227,7 +228,13 @@ export interface NetworkPending {
 	token: string;
 	deadline: string;
 	urls: string[];
+	mac?: string; // the port that changes
 }
+
+// What GET /system/network/pending says: still waiting, or how it ended.
+export type NetworkPendingState =
+	| { state: 'waiting'; deadline: string; secondsLeft: number }
+	| { state: 'confirmed' | 'cancelled' | 'reverted'; why?: string };
 
 // Firewall and web UI ports (docs/ko/design-settings.md §6).
 export interface SecuritySettings {
@@ -734,7 +741,7 @@ export const api = {
 	cancelSecurity: (token: string) => post('/system/security/cancel', { token }),
 	networkStatus: () => get<NetworkStatus>('/system/network'),
 	setNetwork: (c: InterfaceConfig) => post<NetworkPending>('/system/network', c, 'PUT'),
-	networkPending: (token: string) => get<{ deadline: string; secondsLeft: number }>(`/system/network/pending?token=${encodeURIComponent(token)}`),
+	networkPending: (token: string) => get<NetworkPendingState>(`/system/network/pending?token=${encodeURIComponent(token)}`),
 	confirmNetwork: (token: string) => post('/system/network/confirm', { token }),
 	cancelNetwork: (token: string) => post('/system/network/cancel', { token }),
 	startApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/start`),

@@ -8,7 +8,15 @@
 	import Button from '#lib/ui/Button.svelte';
 	import StatusBadge from '#lib/ui/StatusBadge.svelte';
 
-	let { link, links = [], index = 0, dns, writable, onchange }: { link: NetLink; links?: NetLink[]; index?: number; dns: string[]; writable: boolean; onchange: () => void } = $props();
+	let {
+		link,
+		links = [],
+		index = 0,
+		dns,
+		writable,
+		waiting = null,
+		onchange
+	}: { link: NetLink; links?: NetLink[]; index?: number; dns: string[]; writable: boolean; waiting?: NetworkPending | null; onchange: () => void } = $props();
 
 	const v4 = (l: NetLink) => l.addrs.find((a) => !a.includes(':')) ?? '';
 	const prefixMask = (p: number) => {
@@ -79,15 +87,26 @@
 
 	let timer: ReturnType<typeof setInterval> | undefined;
 	$effect(() => () => clearInterval(timer));
+	// After a reload (or the section remounting the cards) a change that
+	// still waits comes from the server: keep showing it and its buttons.
+	$effect(() => {
+		const w = untrack(() => waiting);
+		if (w) untrack(() => watch(w));
+	});
+	function watch(p: NetworkPending) {
+		pending = p;
+		secondsLeft = Math.round((new Date(p.deadline).getTime() - Date.now()) / 1000);
+		clearInterval(timer);
+		timer = setInterval(poll, 2000);
+		poll();
+	}
 
 	async function apply() {
 		error = done = '';
 		try {
-			pending = await api.setNetwork(after);
+			const p = await api.setNetwork(after);
 			confirming = false;
-			secondsLeft = Math.round((new Date(pending.deadline).getTime() - Date.now()) / 1000);
-			clearInterval(timer);
-			timer = setInterval(poll, 2000);
+			watch(p);
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -98,11 +117,19 @@
 		if (!pending) return;
 		secondsLeft = Math.max(0, Math.round((new Date(pending.deadline).getTime() - Date.now()) / 1000));
 		try {
-			await api.networkPending(pending.token);
-			here = true;
+			const s = await api.networkPending(pending.token);
+			if (s.state === 'waiting') {
+				here = true;
+				secondsLeft = Math.max(0, s.secondsLeft);
+			} else if (s.state === 'confirmed') {
+				finish('저장했습니다. 다시 시작해도 이 설정을 씁니다.'); // e.g. in the tab at the new address
+			} else {
+				finish(s.why || '원래 설정으로 되돌렸습니다.');
+			}
 		} catch {
+			// the NAS does not answer at this page's address (it moved)
 			here = false;
-			if (secondsLeft === 0) finish('확인되지 않아 원래 설정으로 되돌아갔습니다.');
+			if (secondsLeft === 0) finish('확인되지 않았다면 원래 설정으로 돌아갔습니다. 이 화면에서는 결과를 알 수 없으니 새로고침해 보세요.');
 		}
 	}
 	function finish(msg: string) {

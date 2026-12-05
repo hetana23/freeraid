@@ -18,13 +18,13 @@
 {#if unavailable}
 	<div class="grid"><NetworkInfoCard /></div>
 {:else if st}
-	{#if st.pending}
+	{#if st.pending && !st.links.some((l) => l.mac.toLowerCase() === st?.change?.mac?.toLowerCase())}
 		<p class="caption warn">확인을 기다리는 네트워크 변경이 있습니다 ({new Date(st.pending).toLocaleTimeString('ko-KR')} 까지). 확인하지 않으면 원래대로 돌아갑니다.</p>
 	{/if}
 	{#each st.warnings ?? [] as w}<p class="caption warn">{w}</p>{/each}
 	{#key gen}
 		<div class="grid">
-			{#each st.links as l, i (l.mac)}<NetworkCard link={l} links={st.links} index={i} dns={st.dns} {writable} onchange={() => setTimeout(load, 4000)} />{/each}
+			{#each st.links as l, i (l.mac)}<NetworkCard link={l} links={st.links} index={i} dns={st.dns} {writable} waiting={st.change?.mac?.toLowerCase() === l.mac.toLowerCase() ? st.change : null} onchange={() => setTimeout(load, 4000)} />{/each}
 		</div>
 	{/key}
 	<p class="caption muted note">IP 를 잘못 바꿔 이 화면에 들어올 수 없게 되면, 서버에 모니터와 키보드를 연결하세요. 화면에 지금 주소와 "네트워크를 처음 상태로 되돌리기" 메뉴가 나옵니다.</p>

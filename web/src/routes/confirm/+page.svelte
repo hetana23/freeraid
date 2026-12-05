@@ -14,10 +14,20 @@
 	let left = $state<number | null>(null);
 	let phase = $state<'waiting' | 'confirmed' | 'cancelled' | 'gone'>('waiting');
 	let error = $state('');
+	let why = $state(''); // why it went back, when the server says
 
 	async function poll() {
 		try {
-			left = (await calls.pending(token)).secondsLeft;
+			const s: { secondsLeft?: number; state?: string; why?: string } = await calls.pending(token);
+			// a network change that no longer waits says how it ended
+			if (s.state && s.state !== 'waiting') {
+				if (phase === 'waiting') {
+					phase = s.state === 'confirmed' ? 'confirmed' : s.state === 'cancelled' ? 'cancelled' : 'gone';
+					why = s.why ?? '';
+				}
+				return;
+			}
+			left = s.secondsLeft ?? 0;
 		} catch {
 			if (phase === 'waiting') phase = 'gone';
 		}
@@ -76,7 +86,7 @@
 		{:else if phase === 'cancelled'}
 			<p>원래 설정으로 되돌립니다. 몇 초 뒤 예전 {calls.what}로 접속하세요.</p>
 		{:else if phase === 'gone'}
-			<p>확인할 변경이 없습니다. 시간이 지나 원래 설정으로 돌아갔거나, 이미 확인했습니다.</p>
+			<p>{why || '확인할 변경이 없습니다. 시간이 지나 원래 설정으로 돌아갔거나, 이미 확인했습니다.'}</p>
 			<div class="actions"><a class="btn" href={calls.back}>설정으로</a></div>
 		{:else}
 			<p class="muted">불러오는 중…</p>
