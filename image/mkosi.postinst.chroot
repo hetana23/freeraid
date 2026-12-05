@@ -53,7 +53,7 @@ rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/apt/eipp.log.xz
 # "light and fast"). ctr is a containerd debug client; the v1 shims are
 # legacy (dockerd uses containerd-shim-runc-v2).
 rm -f /usr/bin/ctr /usr/bin/containerd-shim /usr/bin/containerd-shim-runc-v1
-# Compose v2 runs standalone (there is no docker CLI in the image).
+# Compose v2 also runs standalone (`docker-compose`), next to `docker compose`.
 ln -sf /usr/libexec/docker/cli-plugins/docker-compose /usr/bin/docker-compose
 
 # UPS: keep the USB drivers NUT's device table names (about 2 MB of 9).

@@ -14,7 +14,7 @@
 | 항목 | 결정 | 이유 |
 |---|---|---|
 | 내부 모델 | **모든 앱 = Compose 프로젝트 하나.** 단일 컨테이너 화면도 서비스 1개짜리 compose 파일을 만든다 | 관리 방식이 하나로 통일된다. 시작·정지·업데이트·로그가 모두 `docker compose -p <앱>` 하나로 처리되고, 단일 컨테이너 앱을 나중에 compose 로 열어 고칠 수 있다 |
-| 엔진 | Debian 13 패키지 `docker.io` 26.1.5 + `docker-compose` 2.26.1 (Compose v2). **docker CLI 는 넣지 않는다** — Compose 는 단독 실행(`/usr/bin/docker-compose`), 나머지는 Engine API. `ctr`·v1 shim 은 이미지에서 뺀다 | 보안 업데이트가 OS 이미지 업데이트(§design-os-image 6)와 같은 흐름. 외부 저장소 키 관리 불필요 |
+| 엔진 | Debian 13 패키지 `docker.io` 26.1.5 + `docker-compose` 2.26.1 (Compose v2). + `docker-cli` (SSH 에서 `sudo docker ps` 같은 명령을 쓰는 사용자가 많다, 2026-12-05 추가). freeraidd 자신은 CLI 를 쓰지 않는다 — Compose 는 단독 실행(`/usr/bin/docker-compose`), 나머지는 Engine API. `ctr`·v1 shim 은 이미지에서 뺀다 | 보안 업데이트가 OS 이미지 업데이트(§design-os-image 6)와 같은 흐름. 외부 저장소 키 관리 불필요 |
 | 엔진 기동 | dockerd·containerd 는 **앱이 있을 때만** freeraidd 가 켠다. 어레이 시작 뒤 → 앱 시작, 앱 정지 → 어레이 정지 (기존 AfterStart/BeforeStop 훅) | RAM·CPU 절약. 데이터 경로가 어레이에 있어 순서가 중요 |
 | 상태 조회 | `/var/run/docker.sock` 에 **Docker Engine API 를 HTTP 로 직접** (Go 표준 라이브러리) | Docker SDK 의존성(수십 MB 모듈) 없이 목록·상태·CPU/메모리·로그. Compose 동작(up/down/pull)만 CLI 사용 |
 | compose 파일 위치 | `/boot/config/apps/<앱>/compose.yaml` (+ `.env`) | 작은 텍스트라 USB 에 둬도 쓰기가 드물다. 설정 백업에 앱 정의가 같이 들어가고, 어레이를 바꿔도 앱 목록이 남는다 |
