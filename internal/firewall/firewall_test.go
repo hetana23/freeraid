@@ -58,3 +58,26 @@ func TestApply(t *testing.T) {
 		t.Errorf("disable: %v %q", err, got)
 	}
 }
+
+// A container that uses this machine's address for another app's published
+// port reaches docker-proxy through the input chain: Docker's bridges get
+// those ports, the LAN keeps reaching them through DNAT only.
+func TestRenderForwardedPortsForContainers(t *testing.T) {
+	s, err := Render(nil, Ports{TCP: []int{443}, ForwardedTCP: []int{8888, 8020}, ForwardedUDP: []int{51820}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lan := s[strings.Index(s, "chain lan"):]
+	for _, want := range []string{
+		`iifname { "docker0", "br-*" } tcp dport { 8020, 8888 } accept`,
+		`iifname { "docker0", "br-*" } udp dport { 51820 } accept`,
+		"\t\ttcp dport { 443 } accept",
+	} {
+		if !strings.Contains(lan, want) {
+			t.Errorf("missing %q in:\n%s", want, lan)
+		}
+	}
+	if strings.Contains(lan, "\t\ttcp dport { 443, 8020") || strings.Contains(lan, "\t\ttcp dport { 8020") {
+		t.Errorf("forwarded ports must not be open to the whole LAN:\n%s", lan)
+	}
+}

@@ -91,8 +91,9 @@ func (e *env) saved(t *testing.T) config.ServerConfig {
 func TestRulesFollowServices(t *testing.T) {
 	e := newEnv(t)
 	e.m.Reconcile()
-	if fmt.Sprint(e.ports) != "{[80 443 445] [5353]}" {
-		t.Errorf("closed SSH and container ports must not be listed: %v", e.ports)
+	// container ports are open to Docker's bridges only, not to the LAN
+	if fmt.Sprint(e.ports) != "{[80 443 445] [5353] [8096] []}" {
+		t.Errorf("closed SSH must not be listed, container ports only as forwarded: %v", e.ports)
 	}
 	e.m.Reconcile()
 	if e.loads != 1 {

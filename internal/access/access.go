@@ -36,7 +36,9 @@ type Service struct {
 	UDP    []int  `json:"udp"`
 	Open   bool   `json:"open"`
 	// Forwarded ports belong to containers: Docker passes them on and the
-	// firewall's forward chain limits them to the LAN, not the port list.
+	// firewall's forward chain limits them to the LAN. The port list opens
+	// them only to Docker's bridges (a container using this machine's
+	// address).
 	Forwarded bool `json:"forwarded"`
 }
 
@@ -429,13 +431,18 @@ func (m *Manager) want(s Settings, p *pending) rules {
 		svcs = append(svcs, Service{TCP: []int{p.Port}, Open: true})
 	}
 	for _, x := range svcs {
-		if x.Open && !x.Forwarded {
+		switch {
+		case x.Open && x.Forwarded:
+			r.ports.ForwardedTCP = append(r.ports.ForwardedTCP, x.TCP...)
+			r.ports.ForwardedUDP = append(r.ports.ForwardedUDP, x.UDP...)
+		case x.Open:
 			r.ports.TCP = append(r.ports.TCP, x.TCP...)
 			r.ports.UDP = append(r.ports.UDP, x.UDP...)
 		}
 	}
-	slices.Sort(r.ports.TCP)
-	slices.Sort(r.ports.UDP)
+	for _, p := range []*[]int{&r.ports.TCP, &r.ports.UDP, &r.ports.ForwardedTCP, &r.ports.ForwardedUDP} {
+		slices.Sort(*p)
+	}
 	return r
 }
 

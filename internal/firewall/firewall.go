@@ -23,7 +23,15 @@ var DefaultLAN = []string{
 // Ports are open to the allowed networks: those of the services that run.
 type Ports struct {
 	TCP, UDP []int
+	// Forwarded are the ports Docker publishes for containers. The LAN
+	// reaches them through the forward chain (DNAT); a container that uses
+	// this machine's address instead reaches docker-proxy, which listens
+	// here, so the input chain opens them to Docker's bridges.
+	ForwardedTCP, ForwardedUDP []int
 }
+
+// dockerBridges matches the interfaces of Docker's networks.
+const dockerBridges = `iifname { "docker0", "br-*" } `
 
 // Table is the nftables table freeRaid owns.
 const Table = "freeraid"
@@ -56,7 +64,7 @@ func Render(allow []string, ports Ports) (string, error) {
 		}
 	}
 	// accept is the rule for a port list ("" when empty: nft rejects {}).
-	accept := func(proto string, p []int) string {
+	accept := func(prefix, proto string, p []int) string {
 		p = slices.Compact(slices.Sorted(slices.Values(p)))
 		if len(p) == 0 {
 			return ""
@@ -65,7 +73,7 @@ func Render(allow []string, ports Ports) (string, error) {
 		for i, x := range p {
 			s[i] = fmt.Sprint(x)
 		}
-		return fmt.Sprintf("\t\t%s dport { %s } accept\n", proto, strings.Join(s, ", "))
+		return fmt.Sprintf("\t\t%s%s dport { %s } accept\n", prefix, proto, strings.Join(s, ", "))
 	}
 	var b strings.Builder
 	// "add + delete + define" replaces the table in one transaction, so the
@@ -121,9 +129,10 @@ func Render(allow []string, ports Ports) (string, error) {
 	chain lan {
 		icmp type echo-request accept
 		icmpv6 type echo-request accept
-%s%s	}
+%s%s%s%s	}
 }
-`, accept("tcp", ports.TCP), accept("udp", ports.UDP))
+`, accept("", "tcp", ports.TCP), accept("", "udp", ports.UDP),
+		accept(dockerBridges, "tcp", ports.ForwardedTCP), accept(dockerBridges, "udp", ports.ForwardedUDP))
 	return b.String(), nil
 }
 
