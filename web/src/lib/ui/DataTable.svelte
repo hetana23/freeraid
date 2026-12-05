@@ -43,6 +43,8 @@
 	/* Tables may scroll horizontally inside themselves; the page never does (§2). */
 	.wrap {
 		overflow-x: auto;
+		/* overflow-x alone makes the browser add a vertical bar too */
+		overflow-y: hidden;
 		border: 1px solid var(--border);
 		border-radius: var(--r-control);
 	}
@@ -51,7 +53,10 @@
 		width: 100%;
 		border-collapse: collapse;
 		font-size: var(--fs-body);
-		white-space: nowrap;
+		/* Text wraps (at spaces, Korean too) so every column stays in view;
+		   headers, numbers, badges and buttons keep one line. */
+		word-break: keep-all;
+		overflow-wrap: anywhere;
 	}
 
 	th {
@@ -64,6 +69,7 @@
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 		text-align: left;
+		white-space: nowrap;
 	}
 
 	th.num {
@@ -80,8 +86,31 @@
 
 	tbody :global(td) {
 		height: var(--row-h);
-		padding: 0 var(--sp-3);
+		padding: var(--sp-1) var(--sp-3);
 		border-top: 1px solid var(--border);
+	}
+
+	tbody :global(td.num),
+	tbody :global(td.actions),
+	tbody :global(td .badge),
+	tbody :global(td button) {
+		white-space: nowrap;
+	}
+
+	/* Button cells stay real table cells (a flex td drops out of the row and its
+	   wrapped buttons get cut off); buttons sit on one line, right-aligned. */
+	tbody :global(td.actions) {
+		display: table-cell;
+		text-align: right;
+	}
+
+	tbody :global(td.actions > * + *) {
+		margin-left: var(--sp-2);
+	}
+
+	/* Names have no spaces: never split them mid-word. */
+	tbody :global(td strong) {
+		white-space: nowrap;
 	}
 
 	tbody :global(td.num) {

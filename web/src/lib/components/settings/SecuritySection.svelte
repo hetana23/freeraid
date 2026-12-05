@@ -227,7 +227,7 @@
 
 	textarea,
 	.mono {
-		font-family: ui-monospace, monospace;
+		font-family: Consolas, 'Cascadia Mono', Menlo, ui-monospace, monospace; /* Korean Windows fonts draw \ as ₩ */
 		font-size: var(--fs-caption);
 	}
 

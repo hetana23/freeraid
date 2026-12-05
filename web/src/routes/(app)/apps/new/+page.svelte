@@ -686,7 +686,7 @@
 	textarea {
 		height: auto;
 		padding: var(--sp-2) var(--sp-3);
-		font-family: ui-monospace, monospace;
+		font-family: Consolas, 'Cascadia Mono', Menlo, ui-monospace, monospace; /* Korean Windows fonts draw \ as ₩ */
 		font-size: var(--fs-caption);
 		line-height: 1.5;
 		resize: vertical;

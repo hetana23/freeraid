@@ -95,7 +95,7 @@
 		border-radius: var(--r-control);
 		background: var(--surface-2);
 		color: var(--text);
-		font-family: ui-monospace, monospace;
+		font-family: Consolas, 'Cascadia Mono', Menlo, ui-monospace, monospace; /* Korean Windows fonts draw \ as ₩ */
 		font-size: var(--fs-caption);
 		resize: vertical;
 	}
@@ -109,7 +109,7 @@
 
 	.mono,
 	code {
-		font-family: ui-monospace, monospace;
+		font-family: Consolas, 'Cascadia Mono', Menlo, ui-monospace, monospace; /* Korean Windows fonts draw \ as ₩ */
 	}
 
 	.caption {

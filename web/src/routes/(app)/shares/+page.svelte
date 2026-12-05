@@ -155,7 +155,7 @@
 				</td>
 			{/snippet}
 		</DataTable>
-		{#if real && (shares.data ?? []).length === 0}<p class="muted empty">아직 공유가 없습니다. 오른쪽에서 만드세요.</p>{/if}
+		{#if real && (shares.data ?? []).length === 0}<p class="muted empty">아직 공유가 없습니다. 아래 "새 공유"에서 만드세요.</p>{/if}
 	</Card>
 
 	{#if real}
@@ -250,11 +250,24 @@
 		margin-bottom: var(--sp-4);
 	}
 
+	/* Share list on its own row; below it the form and the user table share the
+	   width, the table taking more so its buttons fit without a scrollbar.
+	   On narrow screens each card gets its own row. */
 	.grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+		display: flex;
+		flex-wrap: wrap;
 		gap: var(--sp-4);
-		align-items: start;
+		align-items: flex-start;
+	}
+	.grid > :global(*) {
+		flex: 1 1 26rem;
+		min-width: 0;
+	}
+	.grid > :global(:first-child) {
+		flex-basis: 100%;
+	}
+	.grid > :global(:last-child:not(:first-child)) {
+		flex: 1.6 1 34rem;
 	}
 
 	.msg {
@@ -282,7 +295,7 @@
 	}
 
 	.mono {
-		font-family: ui-monospace, monospace;
+		font-family: Consolas, 'Cascadia Mono', Menlo, ui-monospace, monospace; /* Korean Windows fonts draw \ as ₩ */
 		font-size: var(--fs-caption);
 	}
 

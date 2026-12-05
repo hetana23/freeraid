@@ -49,7 +49,7 @@
 		padding: var(--sp-3);
 		border: 1px dashed var(--accent);
 		border-radius: var(--r-control);
-		font-family: ui-monospace, monospace;
+		font-family: Consolas, 'Cascadia Mono', Menlo, ui-monospace, monospace; /* Korean Windows fonts draw \ as ₩ */
 		font-size: 1.15rem;
 		letter-spacing: 0.06em;
 		text-align: center;

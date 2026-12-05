@@ -138,7 +138,7 @@
 	}
 
 	.mono {
-		font-family: ui-monospace, monospace;
+		font-family: Consolas, 'Cascadia Mono', Menlo, ui-monospace, monospace; /* Korean Windows fonts draw \ as ₩ */
 		word-break: break-all;
 	}
 
@@ -171,7 +171,7 @@
 	}
 
 	textarea {
-		font-family: ui-monospace, monospace;
+		font-family: Consolas, 'Cascadia Mono', Menlo, ui-monospace, monospace; /* Korean Windows fonts draw \ as ₩ */
 		font-size: var(--fs-caption);
 		width: 100%;
 		resize: vertical;
