@@ -129,8 +129,11 @@ func waitFor(t *testing.T, cond func() bool) {
 func TestInterruptedCopyIsReported(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "jobs.json")
 	hang := make(chan struct{})
-	defer close(hang)
 	m := NewManager(path, nil)
+	// the job still writes jobs.json when it ends: let it finish before the
+	// temp dir is removed
+	defer m.Wait()
+	defer close(hang)
 	if _, err := m.Start("copy-in", "manual", func(context.Context, func(storage.Progress), func(string)) error { <-hang; return nil }); err != nil {
 		t.Fatal(err)
 	}
