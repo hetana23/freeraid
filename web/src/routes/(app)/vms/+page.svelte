@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Virtual machines — docs/ko/design-vms.md.
-	import { api, type VM, type VMDevice, type VMInput } from '#lib/api.ts';
+	import { api, type ISO, type VM, type VMDevice, type VMInput } from '#lib/api.ts';
 	import { useArray, useSystem, useVMs } from '#lib/live.svelte.ts';
 	import { bytes } from '#lib/format.ts';
 	import Card from '#lib/ui/Card.svelte';
@@ -9,6 +9,7 @@
 	import StatusBadge from '#lib/ui/StatusBadge.svelte';
 	import UsageBar from '#lib/ui/UsageBar.svelte';
 	import VMConsole from '#lib/components/VMConsole.svelte';
+	import ISOPicker from '#lib/components/ISOPicker.svelte';
 
 	const vms = useVMs();
 	const system = useSystem();
@@ -37,7 +38,8 @@
 	}
 	const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-	let isos = $state<string[]>([]);
+	let isos = $state<ISO[]>([]);
+	let picking = $state(false);
 	// Ports VMs may attach to (설정 › 네트워크).
 	let lans = $state<{ id: string; label: string }[]>([]);
 	$effect(() => {
@@ -117,6 +119,14 @@
 			loadISOs();
 		};
 		xhr.send(f);
+	}
+
+	function picked(name: string) {
+		picking = false;
+		error = '';
+		notice = `${name} 을(를) 목록에 추가했습니다 (복사하지 않음)`;
+		form.iso ||= name;
+		loadISOs();
 	}
 
 	let console_ = $state('');
@@ -199,7 +209,7 @@
 					<span class="caption muted">설치 ISO</span>
 					<select bind:value={form.iso} disabled={!writable}>
 						<option value="">없음</option>
-						{#each isos as i (i)}<option value={i}>{i}</option>{/each}
+						{#each isos as i (i.name)}<option value={i.name}>{i.name}{i.missing ? ' (파일 없음)' : ''}</option>{/each}
 					</select>
 				</label>
 				<label>
@@ -243,23 +253,36 @@
 				{#if isos.length}
 					<ul class="isos">
 						{#each isos as i (i)}
-							<li><span>{i}</span><Button disabled={!writable} onclick={() => confirm(`${i} 을(를) 지울까요?`) && api.deleteISO(i).then(loadISOs, (e) => (error = message(e)))}>지우기</Button></li>
+							<li>
+								<span class="iso">
+									<span>{i.name}</span>
+									{#if i.link}<span class="caption muted mono" title={i.link}>{i.missing ? '⚠ 파일이 없습니다: ' : ''}{i.link}</span>
+									{:else}<span class="caption muted">{bytes(i.size)}</span>{/if}
+								</span>
+								{#if i.link}
+									<Button disabled={!writable} onclick={() => confirm(`${i.name} 을(를) 목록에서 뺄까요? 원래 파일(${i.link})은 그대로 남습니다.`) && api.deleteISO(i.name).then(loadISOs, (e) => (error = message(e)))}>목록에서 빼기</Button>
+								{:else}
+									<Button disabled={!writable} onclick={() => confirm(`${i.name} 을(를) 지울까요?`) && api.deleteISO(i.name).then(loadISOs, (e) => (error = message(e)))}>지우기</Button>
+								{/if}
+							</li>
 						{/each}
 					</ul>
 				{:else}
-					<p class="muted">운영체제를 설치할 ISO 파일을 올리세요.</p>
+					<p class="muted">운영체제를 설치할 ISO 파일을 올리거나, NAS 에 이미 있는 파일을 고르세요.</p>
 				{/if}
 				<p class="caption muted">Windows 를 빠르게 쓰려면 VM 을 만들기 전에 virtio-win ISO 도 올리세요. 설치 중 "드라이버 로드"에서 고르면 됩니다.</p>
 				{#if upload}
 					<div><span class="caption">{upload.name} 올리는 중 {upload.pct}%</span><UsageBar value={upload.pct} /></div>
 					<div class="actions"><Button onclick={() => upload?.xhr.abort()}>멈추기</Button></div>
 				{:else}
-					<div class="actions"><label class="file" class:off={!writable}><input type="file" accept=".iso" disabled={!writable} onchange={uploadISO} />ISO 올리기…</label></div>
+					<div class="actions"><label class="file" class:off={!writable}><input type="file" accept=".iso" disabled={!writable} onchange={uploadISO} />ISO 올리기…</label><Button disabled={!writable} title={!writable ? disabledTitle : undefined} onclick={() => (picking = true)}>NAS 에 있는 파일 사용…</Button></div>
 				{/if}
 			</div>
 		</Card>
 	{/if}
 </div>
+
+{#if picking}<ISOPicker onpicked={picked} onclose={() => (picking = false)} />{/if}
 
 <style>
 	.page-title {
@@ -379,6 +402,16 @@
 		padding: 0;
 		display: grid;
 		gap: var(--sp-2);
+	}
+
+	.iso {
+		display: grid;
+		min-width: 0;
+	}
+
+	.mono {
+		font-family: Consolas, 'Cascadia Mono', Menlo, ui-monospace, monospace;
+		overflow-wrap: anywhere;
 	}
 
 	.isos li {

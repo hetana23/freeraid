@@ -26,6 +26,7 @@
 | VM 정의 저장 | `/boot/config/vms/<이름>.yaml` | RAM OS. 설정 백업에 VM 정의가 포함. 작고 드물게 바뀜 |
 | VM 영구 상태 | UEFI 변수(NVRAM)·TPM 상태는 **캐시 풀의 `system/libvirt/<VM>/`** | VM 이 켜질 때마다 바뀌는 파일이라 USB(쓰기 최소화)에도, 어레이(패리티)에도 두지 않는다. VM 백업에 같이 들어간다 |
 | 기본 공유 | 캐시를 만들 때 **`domains`**(VM 디스크), **`isos`**(설치 ISO·virtio 드라이버), **`system`** 을 캐시 전용 공유로 (design-cache-pool.md §4) | Unraid 와 같은 이름·구조 — 넘어오는 사람에게 익숙. SMB 로 ISO 를 넣을 수 있다 |
+| NAS 에 있는 ISO | 공유 폴더(`/mnt/user`, HDD)나 SSD 풀(`/mnt/cache`)의 `.iso` 를 골라 `isos` 에 **심볼릭 링크** 로 추가 (2026-12-07). 복사하지 않고, 목록에서 빼면 링크만 지운다. CD 는 읽기 전용 | 몇 GB 를 브라우저로 다시 올리지 않아도 된다. 원본이 옮겨지면 목록에 "파일 없음" |
 | VM 디스크 위치 | ① **디스크·NVMe 통째 패스스루** (최고 성능) ② **`domains` 의 raw 이미지** (기본, 캐시 풀에 직접 — FUSE 우회) ③ qcow2 (스냅샷이 필요할 때만, 느림). VM 마다 위치 바꾸기 가능. **어레이(mergerfs 풀) 금지** | FUSE 위의 VM 디스크는 매우 느리다. Unraid 는 어레이에 둘 수 있되 느릴 뿐이지만, freeRaid 는 SnapRAID 패리티를 망쳐 **다른 디스크의 복구까지** 실패시키므로 아예 막는다 |
 | 시작/정지 | 어레이 시작 → (Docker) → VM. 정지는 ACPI 종료 → 기다림(기본 90초) → 강제 종료. VM 별 자동 시작 | 기존 AfterStart/BeforeStop 훅 |
 

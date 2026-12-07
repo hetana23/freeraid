@@ -177,22 +177,6 @@ func (m *Manager) List(ctx context.Context) []Status {
 	return out
 }
 
-// ISOs lists the installation images.
-func (m *Manager) ISOs() ([]string, error) {
-	p, err := m.Locate()
-	if err != nil {
-		return nil, refuse("%s", err)
-	}
-	out := []string{}
-	entries, _ := os.ReadDir(p.ISOs)
-	for _, e := range entries {
-		if !e.IsDir() && isoRE.MatchString(e.Name()) {
-			out = append(out, e.Name())
-		}
-	}
-	return out, nil
-}
-
 // ISOPath is where an uploaded image goes.
 func (m *Manager) ISOPath(name string) (string, error) {
 	if !isoRE.MatchString(name) || strings.HasPrefix(name, ".") {

@@ -362,6 +362,13 @@ export interface AppReport {
 	ports: number[];
 }
 
+// An installation image in the isos folder; link: a file elsewhere on the NAS
+// (removing it from the list leaves that file).
+export type ISO = { name: string; size: number; link?: string; missing?: boolean };
+// Where an image already on the NAS can be picked from: shares (HDD) or SSD pool.
+export type ISORoot = 'user' | 'cache';
+export type ISOFolder = { folders: string[]; files: { name: string; size: number }[] };
+
 export interface VMInput {
 	name: string;
 	os: 'linux' | 'windows';
@@ -684,7 +691,9 @@ export const api = {
 	startVM: (name: string) => post(`/vms/${encodeURIComponent(name)}/start`),
 	stopVM: (name: string, force: boolean) => post(`/vms/${encodeURIComponent(name)}/stop${force ? '?force=1' : ''}`),
 	vmDevices: () => get<{ pci: VMDevice[]; usb: VMDevice[]; iommu: boolean }>('/vm-devices'),
-	isos: () => get<string[]>('/isos'),
+	isos: () => get<ISO[]>('/isos'),
+	isoFiles: (root: ISORoot, path: string) => get<ISOFolder>(`/iso-files?root=${root}&path=${encodeURIComponent(path)}`),
+	linkISO: (root: ISORoot, path: string) => post<{ name: string }>('/iso-links', { root, path }),
 	deleteISO: (name: string) => post(`/isos/${encodeURIComponent(name)}`, undefined, 'DELETE'),
 	network: () => get<NetInterface[]>('/network'),
 	notifications: () => get<Notification[]>('/notifications'),

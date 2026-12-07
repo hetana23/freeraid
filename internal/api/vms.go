@@ -89,6 +89,24 @@ func (s *Server) routeVMs() {
 		l, err := s.vms.ISOs()
 		return l, err
 	}))
+	// Images already on the NAS (HDD shares or SSD pool): browse, then link.
+	s.mux.HandleFunc("GET /api/v1/iso-files", with(func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return vms.BrowseISOs(r.URL.Query().Get("root"), r.URL.Query().Get("path"))
+	}))
+	s.mux.HandleFunc("POST /api/v1/iso-links", with(func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var body struct {
+			Root string `json:"root"`
+			Path string `json:"path"`
+		}
+		if !decode(w, r, &body) {
+			return nil, errHijacked
+		}
+		name, err := s.vms.LinkISO(body.Root, body.Path)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"name": name}, nil
+	}))
 	s.mux.HandleFunc("PUT /api/v1/isos/{name}", with(s.uploadISO))
 	s.mux.HandleFunc("DELETE /api/v1/isos/{name}", with(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		p, err := s.vms.ISOPath(r.PathValue("name"))
