@@ -132,12 +132,16 @@ func (m *Manager) args(v VM, p Paths) []string {
 	} else {
 		a = append(a, "-device", "virtio-vga", "-device", "virtio-rng-pci")
 	}
+	// q35's SATA controller has six ports (ide.0-5) of one device each:
+	// QEMU does not pick a free one by itself.
+	port := 0
+	sata := func() string { port++; return fmt.Sprintf("ide.%d", port-1) }
 	nic := "e1000e"
 	if v.Virtio {
 		nic = "virtio-net-pci"
 		a = append(a, "-device", "virtio-blk-pci,drive=disk0,iothread=io0,bootindex=1")
 	} else {
-		a = append(a, "-device", "ide-hd,drive=disk0,bootindex=1")
+		a = append(a, "-device", "ide-hd,drive=disk0,bus="+sata()+",bootindex=1")
 	}
 	net := "tap,id=net0,script=no,downscript=no,ifname=" + tap(v.Name)
 	if v.Virtio {
@@ -147,7 +151,7 @@ func (m *Manager) args(v VM, p Paths) []string {
 	a = append(a, deviceArgs(v)...)
 	cd := func(i int, path string) {
 		a = append(a, "-drive", fmt.Sprintf("if=none,id=cd%d,media=cdrom,readonly=on,format=raw,file=%s", i, path),
-			"-device", fmt.Sprintf("ide-cd,drive=cd%d,bootindex=%d", i, i+2))
+			"-device", fmt.Sprintf("ide-cd,drive=cd%d,bus=%s,bootindex=%d", i, sata(), i+2))
 	}
 	if v.ISO != "" { // after the disk: an installed system starts, an empty disk is skipped
 		cd(0, filepath.Join(p.ISOs, v.ISO))

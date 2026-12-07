@@ -142,15 +142,16 @@ func TestArgs(t *testing.T) {
 	}
 	win := VM{Name: "w", OS: "windows", CPUs: 2, MemoryMB: 4096, ISO: "win.iso"}
 	s := strings.Join(e.m.args(win, e.p), " ")
-	for _, w := range []string{"hv_stimer", "secboot", "tpm-crb", "ide-hd", "e1000e", "win.iso"} {
+	for _, w := range []string{"hv_stimer", "secboot", "tpm-crb", "ide-hd,drive=disk0,bus=ide.0", "e1000e", "win.iso", "drive=cd0,bus=ide.1"} {
 		if !strings.Contains(s, w) {
 			t.Errorf("windows: no %q", w)
 		}
 	}
 	os.WriteFile(filepath.Join(e.p.ISOs, "virtio-win-0.1.iso"), nil, 0o644)
 	win.Virtio = true
-	if s := strings.Join(e.m.args(win, e.p), " "); !strings.Contains(s, "virtio-win-0.1.iso") || !strings.Contains(s, "virtio-blk") {
-		t.Error("windows with drivers")
+	if s := strings.Join(e.m.args(win, e.p), " "); !strings.Contains(s, "virtio-win-0.1.iso") || !strings.Contains(s, "virtio-blk") ||
+		!strings.Contains(s, "drive=cd0,bus=ide.0") || !strings.Contains(s, "drive=cd1,bus=ide.1") {
+		t.Error("windows with drivers: each CD on its own port")
 	}
 }
 
