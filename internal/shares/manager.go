@@ -194,6 +194,9 @@ func (m *Manager) Apply(ctx context.Context) error {
 }
 
 func (m *Manager) apply(ctx context.Context) error {
+	if err := m.ensureAccount(ctx, GuestAccount); err != nil {
+		return err
+	}
 	for _, u := range m.users {
 		if err := m.ensureAccount(ctx, u.Name); err != nil {
 			return err

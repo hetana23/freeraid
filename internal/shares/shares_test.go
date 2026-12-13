@@ -23,6 +23,8 @@ func TestRenderConf(t *testing.T) {
 		"server min protocol = SMB2_10",
 		"passdb backend = smbpasswd:/boot/config/samba/smbpasswd",
 		"hosts allow = " + LANOnly,
+		// Not nobody: the shares force nobody, who must keep an owner's rights.
+		"guest account = freeraid-guest",
 		"[photos]\n\tpath = /mnt/user/photos\n\tcomment = 가족 사진",
 		"valid users = alice tv\n\twrite list = alice",
 		"[media]\n\tpath = /mnt/user/media\n\tbrowseable = yes\n\tforce user = nobody\n\tforce group = users\n\tcreate mask = 0664\n\tdirectory mask = 0775\n\tguest ok = yes\n\tread only = yes\n\twrite list = alice",
@@ -98,6 +100,9 @@ func TestCreateUserAndShare(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := strings.Join(f.calls, "\n")
+	if !strings.Contains(all, "--no-user-group freeraid-guest") {
+		t.Errorf("no guest account:\n%s", all)
+	}
 	if !strings.Contains(all, "useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --gid users --no-user-group alice") ||
 		!strings.Contains(all, "smbpasswd -a -s alice") {
 		t.Errorf("commands:\n%s", all)

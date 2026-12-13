@@ -103,7 +103,7 @@ var (
 	// Accounts that exist on every Debian system or matter to freeRaid.
 	reservedUsers = []string{"root", "nobody", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail",
 		"news", "uucp", "proxy", "www-data", "backup", "list", "irc", "_apt", "messagebus", "systemd-network",
-		"systemd-resolve", "systemd-timesync", "sshd", "avahi", "admin", "administrator", "guest", "users", "freeraid"}
+		"systemd-resolve", "systemd-timesync", "sshd", "avahi", "admin", "administrator", "guest", "users", "freeraid", "freeraid-guest"}
 )
 
 // ValidShareName reports whether n can name a share (and its pool folder).
