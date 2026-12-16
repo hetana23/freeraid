@@ -82,6 +82,33 @@ func (s *Server) routeVMs() {
 		return nil, s.vms.Stop(r.Context(), r.PathValue("name"), r.URL.Query().Get("force") == "1")
 	}))
 	s.mux.HandleFunc("GET /api/v1/vms/{name}/console", with(s.vmConsole))
+	s.mux.HandleFunc("GET /api/v1/vms/{name}/snapshots", with(func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.vms.Snapshots(r.PathValue("name"))
+	}))
+	s.mux.HandleFunc("POST /api/v1/vms/{name}/snapshots", with(func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var body struct {
+			Label string `json:"label"`
+		}
+		if !decode(w, r, &body) {
+			return nil, errHijacked
+		}
+		return s.vms.TakeSnapshot(r.Context(), r.PathValue("name"), body.Label)
+	}))
+	s.mux.HandleFunc("POST /api/v1/vms/{name}/snapshots/{id}/restore", with(func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return nil, s.vms.RestoreSnapshot(r.Context(), r.PathValue("name"), r.PathValue("id"))
+	}))
+	s.mux.HandleFunc("DELETE /api/v1/vms/{name}/snapshots/{id}", with(func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return nil, s.vms.DeleteSnapshot(r.PathValue("name"), r.PathValue("id"))
+	}))
+	s.mux.HandleFunc("POST /api/v1/vms/{name}/clone", with(func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var body struct {
+			Name string `json:"name"`
+		}
+		if !decode(w, r, &body) {
+			return nil, errHijacked
+		}
+		return nil, s.vms.Clone(r.Context(), r.PathValue("name"), body.Name)
+	}))
 	s.mux.HandleFunc("GET /api/v1/vm-devices", with(func(http.ResponseWriter, *http.Request) (any, error) {
 		return s.vms.Devices(), nil
 	}))

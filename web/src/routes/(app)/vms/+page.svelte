@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Virtual machines — docs/ko/design-vms.md.
-	import { api, type ISO, type VM, type VMDevice, type VMInput } from '#lib/api.ts';
+	import { api, type ISO, type VM, type VMDevice, type VMInput, type VMSnapshot } from '#lib/api.ts';
 	import { useArray, useSystem, useVMs } from '#lib/live.svelte.ts';
 	import { bytes } from '#lib/format.ts';
 	import Card from '#lib/ui/Card.svelte';
@@ -132,6 +132,29 @@
 	let console_ = $state('');
 	let deleting = $state('');
 	let withDisk = $state(false);
+
+	// Snapshots and copies of a stopped VM.
+	let snaps = $state<{ name: string; list: VMSnapshot[] | null; label: string } | null>(null);
+	async function openSnaps(name: string) {
+		snaps = { name, list: null, label: '' };
+		try {
+			const list = await api.vmSnapshots(name);
+			if (snaps?.name === name) snaps.list = list;
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+			snaps = null;
+		}
+	}
+	async function snapAct(fn: () => Promise<unknown>, done: string) {
+		const name = snaps!.name;
+		if (await run('snap', fn, done)) await openSnaps(name);
+	}
+	const when = (t: string) => new Date(t).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
+	async function clone(name: string) {
+		const to = prompt(`${name} 을(를) 복사할 새 VM 이름 (영문 소문자·숫자·-)`, `${name}-2`);
+		if (!to) return;
+		await run('clone', () => api.cloneVM(name, to.trim()), `${name} 을(를) ${to.trim()} (으)로 복사했습니다. 장치 연결과 자동 시작은 빼고 복사합니다`);
+	}
 </script>
 
 <h1 class="page-title">가상 머신</h1>
@@ -161,6 +184,8 @@
 							{#if v.state === 'stopped'}
 								<Button variant="primary" disabled={!writable || !!busy} title={!writable ? disabledTitle : undefined} onclick={() => run(v.name, () => api.startVM(v.name), `${v.name} 을(를) 시작했습니다`)}>{busy === v.name ? '시작하는 중…' : '시작'}</Button>
 								<Button disabled={!writable || !!busy} onclick={() => edit(v)}>편집</Button>
+								<Button disabled={!writable || !!busy} title="지금 상태를 저장해 두고 나중에 되돌립니다" onclick={() => openSnaps(v.name)}>스냅샷</Button>
+								<Button disabled={!writable || !!busy} title="같은 디스크와 설정으로 새 VM 을 만듭니다" onclick={() => clone(v.name)}>{busy === 'clone' ? '복사 중…' : '복사'}</Button>
 								<Button variant="danger" disabled={!writable || !!busy} onclick={() => ((deleting = v.name), (withDisk = false))}>지우기…</Button>
 							{:else}
 								<Button onclick={() => (console_ = v.name)}>화면</Button>
@@ -172,6 +197,29 @@
 				{/snippet}
 			</DataTable>
 			{#if real && (vms.data ?? []).length === 0}<p class="muted">아직 가상 머신이 없습니다.</p>{/if}
+			{#if snaps}
+				<div class="panel" role="dialog" aria-label="스냅샷">
+					<p><strong>{snaps.name}</strong> 스냅샷 — 꺼진 VM 의 디스크와 UEFI·TPM 상태를 저장합니다. SSD 풀(XFS)에서는 바로 만들어지고, 바뀐 부분만 자리를 차지합니다.</p>
+					{#if !snaps.list}<p class="muted caption">불러오는 중…</p>
+					{:else if !snaps.list.length}<p class="muted caption">아직 스냅샷이 없습니다.</p>
+					{:else}
+						{#each snaps.list as s (s.id)}
+							<div class="snap">
+								<span>{when(s.time)}{#if s.label} · {s.label}{/if} <span class="muted caption">({s.diskGB}GB)</span></span>
+								<span class="actions">
+									<Button disabled={!writable || !!busy} onclick={() => confirm(`${snaps!.name} 을(를) ${when(s.time)} 상태로 되돌릴까요?\n\n그 뒤에 VM 안에서 바뀐 내용은 모두 사라집니다. 필요하면 먼저 지금 상태를 스냅샷으로 남기세요.`) && snapAct(() => api.restoreVMSnapshot(snaps!.name, s.id), `${when(s.time)} 상태로 되돌렸습니다`)}>되돌리기</Button>
+									<Button variant="danger" disabled={!writable || !!busy} onclick={() => confirm('이 스냅샷을 지울까요? 되돌릴 수 없습니다.') && snapAct(() => api.deleteVMSnapshot(snaps!.name, s.id), '스냅샷을 지웠습니다')}>지우기</Button>
+								</span>
+							</div>
+						{/each}
+					{/if}
+					<div class="actions">
+						<input bind:value={snaps.label} placeholder="메모 (선택, 예: 업데이트 전)" maxlength="100" aria-label="스냅샷 메모" />
+						<Button variant="primary" disabled={!writable || !!busy} onclick={() => snapAct(() => api.takeVMSnapshot(snaps!.name, snaps!.label), '스냅샷을 만들었습니다')}>{busy === 'snap' ? '만드는 중…' : '지금 상태 저장'}</Button>
+						<Button onclick={() => (snaps = null)}>닫기</Button>
+					</div>
+				</div>
+			{/if}
 			{#if deleting}
 				<div class="panel" role="dialog" aria-label="VM 지우기">
 					<p>가상 머신 <strong>{deleting}</strong> 을(를) 지울까요?</p>
@@ -285,6 +333,15 @@
 {#if picking}<ISOPicker onpicked={picked} onclose={() => (picking = false)} />{/if}
 
 <style>
+	.snap {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--sp-2);
+		padding: var(--sp-1) 0;
+		border-top: 1px solid var(--border);
+	}
+
 	.page-title {
 		font-size: var(--fs-page-title);
 		font-weight: var(--fw-semibold);

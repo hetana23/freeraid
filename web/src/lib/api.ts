@@ -680,6 +680,14 @@ export interface UserScript {
 	lastBy?: string;
 }
 
+// A saved state of a stopped VM (disk, UEFI variables, TPM).
+export interface VMSnapshot {
+	id: string;
+	time: string;
+	label: string;
+	diskGB: number;
+}
+
 export const api = {
 	updateStatus: () => get<UpdateStatus>('/system/update'),
 	scripts: () => get<UserScript[]>('/scripts'),
@@ -748,6 +756,11 @@ export const api = {
 	updateVM: (v: VMInput) => post(`/vms/${encodeURIComponent(v.name)}`, v, 'PUT'),
 	deleteVM: (name: string, disk: boolean) => post(`/vms/${encodeURIComponent(name)}${disk ? '?disk=1' : ''}`, undefined, 'DELETE'),
 	startVM: (name: string) => post(`/vms/${encodeURIComponent(name)}/start`),
+	vmSnapshots: (name: string) => get<VMSnapshot[]>(`/vms/${encodeURIComponent(name)}/snapshots`),
+	takeVMSnapshot: (name: string, label: string) => post<VMSnapshot>(`/vms/${encodeURIComponent(name)}/snapshots`, { label }),
+	restoreVMSnapshot: (name: string, id: string) => post(`/vms/${encodeURIComponent(name)}/snapshots/${id}/restore`),
+	deleteVMSnapshot: (name: string, id: string) => post(`/vms/${encodeURIComponent(name)}/snapshots/${id}`, undefined, 'DELETE'),
+	cloneVM: (name: string, to: string) => post(`/vms/${encodeURIComponent(name)}/clone`, { name: to }),
 	stopVM: (name: string, force: boolean) => post(`/vms/${encodeURIComponent(name)}/stop${force ? '?force=1' : ''}`),
 	vmDevices: () => get<{ pci: VMDevice[]; usb: VMDevice[]; iommu: boolean }>('/vm-devices'),
 	openAppPorts: (container: string, ports: string[]) => post('/app-ports', { container, ports }),
