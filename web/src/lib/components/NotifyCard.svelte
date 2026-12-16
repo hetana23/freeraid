@@ -26,7 +26,7 @@
 		load();
 	});
 
-	const typeLabel: Record<NotifyType, string> = { email: '메일', telegram: '텔레그램', discord: '디스코드' };
+	const typeLabel: Record<NotifyType, string> = { email: '메일', telegram: '텔레그램', discord: '디스코드', pushover: 'Pushover', gotify: 'Gotify', webhook: '웹훅' };
 	const levelLabel = { info: '모든 알림 (완료 소식 포함)', warning: '경고 이상 (권장)', error: '오류만' };
 
 	// New channel form.
@@ -38,6 +38,9 @@
 		if (type === 'email') c.email = { host: '', port: 587, security: 'starttls', username: '', password: '', from: '', to: [] };
 		if (type === 'telegram') c.telegram = { token: '', chatId: '' };
 		if (type === 'discord') c.discord = { webhook: '' };
+		if (type === 'webhook') c.webhook = { url: '' };
+		if (type === 'gotify') c.gotify = { server: '', token: '' };
+		if (type === 'pushover') c.pushover = { user: '', token: '' };
 		return c;
 	}
 	function startAdd(t: NotifyType) {
@@ -127,6 +130,15 @@
 						<input bind:value={draft.telegram.chatId} placeholder="채팅 ID (봇에게 말을 건 뒤 확인)" aria-label="채팅 ID" />
 					{:else if draft.discord}
 						<input bind:value={draft.discord.webhook} placeholder="웹훅 주소 (채널 설정 → 연동 → 웹후크)" aria-label="웹훅 주소" />
+					{:else if draft.webhook}
+						<input bind:value={draft.webhook.url} placeholder="주소 (Home Assistant·n8n 등) — JSON 으로 보냅니다" aria-label="웹훅 주소" spellcheck="false" />
+						<p class="caption muted">보내는 내용: {'{"host", "title", "message", "level", "time", "id"}'}</p>
+					{:else if draft.gotify}
+						<input bind:value={draft.gotify.server} placeholder="Gotify 서버 주소 (https://gotify.example.com)" aria-label="Gotify 서버" spellcheck="false" />
+						<input bind:value={draft.gotify.token} placeholder="앱 토큰 (Gotify → Apps → 만들기)" aria-label="앱 토큰" autocomplete="off" />
+					{:else if draft.pushover}
+						<input bind:value={draft.pushover.user} placeholder="사용자 키 (Pushover 첫 화면의 Your User Key)" aria-label="사용자 키" autocomplete="off" />
+						<input bind:value={draft.pushover.token} placeholder="앱 토큰 (Create an Application 으로 만든 것)" aria-label="앱 토큰" autocomplete="off" />
 					{:else if draft.email}
 						<div class="grid2">
 							<input bind:value={draft.email.host} placeholder="SMTP 서버 (smtp.gmail.com)" aria-label="SMTP 서버" />

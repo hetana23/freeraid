@@ -155,7 +155,18 @@ func (m *Manager) CheckUpdates(ctx context.Context) error {
 	}
 	m.mu.Lock()
 	m.updates, m.checkedAt = found, time.Now()
+	var fresh []string // not told yet, and not updating by themselves
+	for n := range found {
+		if !m.told[n] && !m.ownAutoUpdate(n, m.cfg.AutoUpdate) {
+			fresh = append(fresh, n)
+		}
+	}
+	m.told = found
 	m.mu.Unlock()
+	if len(fresh) > 0 && m.Notify != nil {
+		slices.Sort(fresh)
+		m.Notify("앱 업데이트 있음", fmt.Sprintf("새 버전이 있는 앱: %s. Docker › 내 앱에서 \"업데이트 적용\" 을 누르세요.", strings.Join(fresh, ", ")))
+	}
 	return firstErr
 }
 

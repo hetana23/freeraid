@@ -46,9 +46,13 @@
 | `PUT /api/v1/notifications/settings` | 저장 |
 | `POST /api/v1/notifications/test` | 채널 하나로 테스트 (저장 전 채널도 가능) |
 
+## 5.1 추가 (2026-12-16)
+
+- 알림 종류: **웹훅**(아무 주소로 JSON `{"host","title","message","level","time","id"}` POST — Home Assistant, n8n), **Gotify**(서버 주소 + 앱 토큰, `X-Gotify-Key`, 수준에 따라 priority 2/5/8), **Pushover**(사용자 키 + 앱 토큰, 오류는 priority 1). 토큰·웹훅 주소는 다른 비밀처럼 화면에 `********` 로 보인다
+- **업데이트 있음**: freeRaid 새 버전은 매일 04:40 에 확인해 버전마다 한 번 경고로 알린다. 앱 새 버전은 앱 업데이트 확인 때 새로 생긴 것만 한 번 알린다(정보 수준, 자동 업데이트하는 앱은 빼고)
+- SSD 수명 경고는 캐시 풀 작업 때 이미 들어갔다 (`wearProblems`)
+
 ## 6. 나중에
 
-- SSD 수명·하루 쓰기량 경고 (캐시 풀과 함께), 업데이트 있음 알림
 - 진행 중인 오류의 하루 한 번 재알림 (선택)
-- 웹훅(일반 JSON), Pushover, Gotify
 - ntfy 는 넣었다가 뺐다 (2026-12-02, 사용자 결정)

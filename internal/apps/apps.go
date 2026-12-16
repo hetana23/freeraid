@@ -154,6 +154,9 @@ type Manager struct {
 	// DiskAppData is where app folders are without an SSD pool (data disk
 	// 1), to find the ones left there after a pool was added. nil: none.
 	DiskAppData func() string
+	// Notify sends an alert (new app versions); nil: none.
+	Notify func(title, message string)
+	told   map[string]bool // apps already told to have an update
 	BackupKeep  int // backups kept per app (Backup with keep 0)
 	now         func() time.Time
 

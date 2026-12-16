@@ -147,3 +147,50 @@ func TestObserveChanges(t *testing.T) {
 		t.Errorf("resolved: %+v", ev)
 	}
 }
+
+func TestMoreChannels(t *testing.T) {
+	var mu sync.Mutex
+	var got []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		got = append(got, r.URL.Path+" key="+r.Header.Get("X-Gotify-Key")+" "+string(b))
+		mu.Unlock()
+	}))
+	t.Cleanup(srv.Close)
+	m := newManager(t)
+	m.sender.http = srv.Client()
+	pushoverAPI = srv.URL + "/1/messages.json"
+	for _, c := range []Channel{
+		{Name: "hook", Type: "webhook", Enabled: true, Webhook: &Webhook{URL: srv.URL + "/hook?token=s3cret"}},
+		{Name: "gotify", Type: "gotify", Enabled: true, Gotify: &Gotify{Server: srv.URL + "/", Token: "AppTok"}},
+		{Name: "po", Type: "pushover", Enabled: true, Pushover: &Pushover{User: "uKey", Token: "aTok"}},
+	} {
+		if err := c.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Test(c); err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		if mc := c.Masked(); strings.Contains(fmtJSON(mc), "s3cret") || strings.Contains(fmtJSON(mc), "AppTok") || strings.Contains(fmtJSON(mc), "aTok") {
+			t.Errorf("secret shown: %s", fmtJSON(mc))
+		}
+	}
+	all := strings.Join(got, "\n")
+	for _, want := range []string{`/hook key= {"host":"mynas"`, `"level":"info"`, "/message key=AppTok", `"priority":2`, "/1/messages.json", "token=aTok", "user=uKey"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %q in:\n%s", want, all)
+		}
+	}
+	for _, bad := range []Channel{
+		{Name: "a", Type: "webhook", Webhook: &Webhook{URL: "ftp://x"}},
+		{Name: "b", Type: "gotify", Gotify: &Gotify{Server: "https://g"}},
+		{Name: "c", Type: "pushover", Pushover: &Pushover{User: "u"}},
+	} {
+		if bad.Validate() == nil {
+			t.Errorf("accepted %s", bad.Name)
+		}
+	}
+}
+
+func fmtJSON(v any) string { b, _ := json.Marshal(v); return string(b) }

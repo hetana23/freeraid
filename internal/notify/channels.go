@@ -20,12 +20,36 @@ import (
 // Channel is one destination. Exactly one of the type sections is used.
 type Channel struct {
 	Name     string    `yaml:"name" json:"name"`
-	Type     string    `yaml:"type" json:"type"` // email | telegram | discord
+	Type     string    `yaml:"type" json:"type"` // email | telegram | discord | webhook | gotify | pushover
 	Enabled  bool      `yaml:"enabled" json:"enabled"`
 	Email    *Email    `yaml:"email,omitempty" json:"email,omitempty"`
 	Telegram *Telegram `yaml:"telegram,omitempty" json:"telegram,omitempty"`
 	Discord  *Discord  `yaml:"discord,omitempty" json:"discord,omitempty"`
+	Webhook  *Webhook  `yaml:"webhook,omitempty" json:"webhook,omitempty"`
+	Gotify   *Gotify   `yaml:"gotify,omitempty" json:"gotify,omitempty"`
+	Pushover *Pushover `yaml:"pushover,omitempty" json:"pushover,omitempty"`
 }
+
+// Webhook posts the event as JSON to any URL (Home Assistant, n8n, ...):
+// {"host","title","message","level","time","id"}.
+type Webhook struct {
+	URL string `yaml:"url" json:"url"` // secret (may carry a token)
+}
+
+// Gotify sends to a self-hosted Gotify server with an app token.
+type Gotify struct {
+	Server string `yaml:"server" json:"server"` // https://gotify.example.com
+	Token  string `yaml:"token" json:"token"`   // secret
+}
+
+// Pushover sends to the Pushover app.
+type Pushover struct {
+	User  string `yaml:"user" json:"user"`   // user key
+	Token string `yaml:"token" json:"token"` // application token, secret
+}
+
+// pushoverAPI is Pushover's message endpoint (tests replace it).
+var pushoverAPI = "https://api.pushover.net/1/messages.json"
 
 // Email is SMTP with STARTTLS (587), implicit TLS (465) or none (25, LAN relays).
 type Email struct {
@@ -79,6 +103,18 @@ func (c Channel) Validate() error {
 		if c.Discord == nil || !strings.HasPrefix(c.Discord.Webhook, "https://") {
 			return errors.New("디스코드: https 로 시작하는 웹훅 주소가 필요합니다")
 		}
+	case "webhook":
+		if c.Webhook == nil || !httpURL(c.Webhook.URL) {
+			return errors.New("웹훅: http:// 또는 https:// 로 시작하는 주소가 필요합니다")
+		}
+	case "gotify":
+		if c.Gotify == nil || !httpURL(c.Gotify.Server) || c.Gotify.Token == "" {
+			return errors.New("Gotify: 서버 주소(http/https)와 앱 토큰이 필요합니다")
+		}
+	case "pushover":
+		if c.Pushover == nil || c.Pushover.User == "" || c.Pushover.Token == "" {
+			return errors.New("Pushover: 사용자 키와 앱 토큰이 필요합니다")
+		}
 	default:
 		return fmt.Errorf("알 수 없는 알림 종류 %q", c.Type)
 	}
@@ -105,7 +141,27 @@ func (c Channel) Masked() Channel {
 		d.Webhook = Mask
 		m.Discord = &d
 	}
+	if c.Webhook != nil {
+		w := *c.Webhook
+		w.URL = Mask
+		m.Webhook = &w
+	}
+	if c.Gotify != nil {
+		g := *c.Gotify
+		g.Token = Mask
+		m.Gotify = &g
+	}
+	if c.Pushover != nil {
+		p := *c.Pushover
+		p.Token = Mask
+		m.Pushover = &p
+	}
 	return m
+}
+
+func httpURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 // keepSecrets copies stored secrets into c where the API sent Mask back.
@@ -118,6 +174,15 @@ func (c *Channel) keepSecrets(old Channel) {
 	}
 	if c.Discord != nil && c.Discord.Webhook == Mask && old.Discord != nil {
 		c.Discord.Webhook = old.Discord.Webhook
+	}
+	if c.Webhook != nil && c.Webhook.URL == Mask && old.Webhook != nil {
+		c.Webhook.URL = old.Webhook.URL
+	}
+	if c.Gotify != nil && c.Gotify.Token == Mask && old.Gotify != nil {
+		c.Gotify.Token = old.Gotify.Token
+	}
+	if c.Pushover != nil && c.Pushover.Token == Mask && old.Pushover != nil {
+		c.Pushover.Token = old.Pushover.Token
 	}
 }
 
@@ -142,6 +207,18 @@ func (s *sender) send(ctx context.Context, c Channel, host string, e Event) erro
 	case "discord":
 		body, _ := json.Marshal(map[string]any{"content": "**" + title + "**\n" + e.Message})
 		return s.post(ctx, c.Discord.Webhook, "application/json", body, nil)
+	case "webhook":
+		body, _ := json.Marshal(map[string]any{"host": host, "title": e.Title, "message": e.Message, "level": e.Level, "time": e.Time, "id": e.ID})
+		return s.post(ctx, c.Webhook.URL, "application/json", body, nil)
+	case "gotify":
+		body, _ := json.Marshal(map[string]any{"title": title, "message": e.Message, "priority": map[Level]int{LevelInfo: 2, LevelWarning: 5, LevelError: 8}[e.Level]})
+		return s.post(ctx, strings.TrimRight(c.Gotify.Server, "/")+"/message", "application/json", body, map[string]string{"X-Gotify-Key": c.Gotify.Token})
+	case "pushover":
+		form := url.Values{"token": {c.Pushover.Token}, "user": {c.Pushover.User}, "title": {title}, "message": {e.Message}}
+		if e.Level == LevelError {
+			form.Set("priority", "1")
+		}
+		return s.post(ctx, pushoverAPI, "application/x-www-form-urlencoded", []byte(form.Encode()), nil)
 	case "email":
 		m := c.Email
 		port := m.Port

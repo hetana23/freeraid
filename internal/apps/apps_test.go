@@ -379,10 +379,17 @@ func TestUsageAndUpdateCheck(t *testing.T) {
 	if l, _ = e.m.List(ctx); l[0].UpdateAvailable {
 		t.Error("same digest: no update")
 	}
+	var told []string
+	e.m.Notify = func(title, msg string) { told = append(told, msg) }
 	e.eng.remote["traefik/whoami"] = "sha256:bbb"
 	e.m.CheckUpdates(ctx)
 	if l, _ = e.m.List(ctx); !l[0].UpdateAvailable {
 		t.Error("new digest: update available")
+	}
+	// Told once, not at every check.
+	e.m.CheckUpdates(ctx)
+	if len(told) != 1 || !strings.Contains(told[0], l[0].Name) {
+		t.Errorf("told: %q", told)
 	}
 }
 

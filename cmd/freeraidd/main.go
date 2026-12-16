@@ -257,6 +257,7 @@ func run() error {
 		}
 		appsMgr.SetConfig(cfg.Apps, *cfgPath)
 		appsMgr.DiskAppData = b.DiskAppData
+		appsMgr.Notify = func(title, msg string) { notifier.Notify(notify.LevelInfo, title, msg) }
 		appsMgr.BackupRoot = func() (string, error) {
 			if !isMountPoint(b.PoolMount()) {
 				return "", errors.New("어레이가 시작되지 않았습니다")
@@ -271,7 +272,8 @@ func run() error {
 		}
 		appsMgr.SetReserved(reservedPorts(listenPort(cfg.Server.Listen), listenPort(cfg.Server.TLSListen)))
 		// Sync/scrub and app maintenance, rebuilt whenever a setting changes.
-		reschedule = func() { setSchedules(ctx, sched, jobManager, b, appsMgr, sharesMgr, scriptsMgr) }
+		osCheck := osUpdateCheck(ctx, updater, notifier)
+		reschedule = func() { setSchedules(ctx, sched, jobManager, b, appsMgr, sharesMgr, scriptsMgr, osCheck) }
 		scriptsMgr.OnChange = reschedule
 		b.OnSettings = reschedule
 		appsMgr.OnSettings = reschedule
@@ -672,7 +674,33 @@ func copySettings(cfgDir string) func() {
 // manual one and is recorded as "refused" when the guard stops it — it
 // never forces), the weekly appdata backup (a job) and the daily image
 // update check (digests only).
-func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manager, b *snapraid.Backend, am *apps.Manager, sh *shares.Manager, sm *scripts.Manager) {
+// osUpdateCheck looks for a new freeRaid version once a day and tells once
+// per version (nil without updates: development machines).
+func osUpdateCheck(ctx context.Context, u *update.Manager, n *notify.Manager) *schedule.Entry {
+	if u == nil {
+		return nil
+	}
+	var told int64
+	return &schedule.Entry{Name: "os-update-check", Spec: "40 4 * * *", Run: func() {
+		if u.Status().Disabled != "" {
+			return
+		}
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		rel, err := u.Check(ctx)
+		if err != nil || rel == nil || rel.Serial == told {
+			return
+		}
+		told = rel.Serial
+		what := "새 버전"
+		if rel.Security {
+			what = "보안 업데이트"
+		}
+		n.Notify(notify.LevelWarning, "freeRaid "+what+" "+rel.Version, "설정 › 업데이트에서 받아 두고 다시 시작하면 적용됩니다.")
+	}}
+}
+
+func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manager, b *snapraid.Backend, am *apps.Manager, sh *shares.Manager, sm *scripts.Manager, osCheck *schedule.Entry) {
 	run := func(kind string, op func(context.Context, func(storage.Progress)) error) func() {
 		return func() {
 			_, err := jm.Start(kind, "schedule", func(ctx context.Context, report func(storage.Progress), log func(string)) error {
@@ -732,6 +760,9 @@ func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manag
 			}
 			am.UpdateAll(ctx) // the apps that update by themselves
 		}},
+	}
+	if osCheck != nil {
+		entries = append(entries, *osCheck)
 	}
 	for name, spec := range sm.Scheduled() {
 		entries = append(entries, schedule.Entry{Name: "script-" + name, Spec: spec, Run: func() {
