@@ -142,6 +142,10 @@ func (m *Manager) MeasureUsage(ctx context.Context) error {
 	}
 	m.mu.Lock()
 	m.usage, m.usageAt = got, m.now()
+	m.on = map[string][]string{}
+	for _, s := range m.shares {
+		m.on[s.Name] = m.disksOn(s)
+	}
 	m.mu.Unlock()
 	return nil
 }

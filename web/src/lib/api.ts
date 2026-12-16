@@ -140,6 +140,8 @@ export interface Share {
 	nfs: boolean;
 	nfsMode?: NFSMode;
 	nfsHosts?: string[]; // empty: the local networks
+	disks?: string[]; // placement rule: new files go to these data disks (empty: automatic)
+	disksOn?: string[]; // data disks that hold the share's folder now
 	useCache: boolean;
 	// Real shares (snapraid backend); absent in the mock inventory.
 	access?: ShareAccess;
@@ -174,6 +176,7 @@ export interface ShareInput {
 	recycleDays?: number; // 0: 30
 	nfsMode?: NFSMode;
 	nfsHosts?: string[];
+	disks?: string[];
 	timeMachine?: boolean; // Macs back up here
 	timeMachineGB?: number; // 0: no limit
 }

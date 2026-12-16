@@ -226,6 +226,7 @@ func run() error {
 			shareCfg.Shares, shareCfg.ShareUsers = nil, nil
 		}
 		sharesMgr = shares.New(shareCfg, *cfgPath, layout.Writable, b.PoolMount())
+		sharesMgr.DataDisks = b.DataDisks
 		engine := apps.NewSocketEngine("/run/docker.sock")
 		appsMgr = apps.New(filepath.Join(filepath.Dir(*cfgPath), "apps"), layout.Writable, func() (apps.Paths, error) {
 			dr, ad, err := b.AppPaths()

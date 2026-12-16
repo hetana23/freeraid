@@ -3,7 +3,7 @@
 	import { bytes } from '#lib/format.ts';
 	import { api, type NFSMode, type Share, type ShareAccess, type ShareFolderInfo, type ShareInput, type ShareStorage, type ShareUser } from '#lib/api.ts';
 	import ShareFolderField from '#lib/components/ShareFolderField.svelte';
-	import { useArray, useShares, useSystem } from '#lib/live.svelte.ts';
+	import { useArray, useDisks, useShares, useSystem } from '#lib/live.svelte.ts';
 	import Card from '#lib/ui/Card.svelte';
 	import DataTable from '#lib/ui/DataTable.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -13,6 +13,8 @@
 	const system = useSystem();
 	const array = useArray();
 	let hasCache = $derived(!!array.data?.cache);
+	const disks = useDisks();
+	let dataDisks = $derived((disks.data ?? []).filter((d) => d.role === 'data'));
 	let real = $derived(system.data?.backend === 'snapraid');
 	let writable = $derived(!!system.data?.writable);
 	const disabledTitle = '변경하려면 로그인하세요';
@@ -53,17 +55,17 @@
 	// Share form (create or edit).
 	type Perm = 'none' | 'read' | 'write';
 	let editing = $state<string | null>(null); // share name being edited; null = new
-	let form = $state({ name: '', comment: '', access: 'private' as ShareAccess, storage: 'array' as ShareStorage, folder: '', recycle: true, recycleDays: 30, timeMachine: false, timeMachineGB: 0, nfsMode: '' as NFSMode, nfsHosts: '' });
+	let form = $state({ name: '', comment: '', access: 'private' as ShareAccess, storage: 'array' as ShareStorage, folder: '', recycle: true, recycleDays: 30, timeMachine: false, timeMachineGB: 0, nfsMode: '' as NFSMode, nfsHosts: '', disks: [] as string[] });
 	let editingFolder = $state(''); // the folder of the share being edited (stays)
 	let perms = $state<Record<string, Perm>>({});
 	function resetForm() {
 		editing = null;
-		form = { name: '', comment: '', access: 'private', storage: 'array', folder: '', recycle: true, recycleDays: 30, timeMachine: false, timeMachineGB: 0, nfsMode: '' as NFSMode, nfsHosts: '' };
+		form = { name: '', comment: '', access: 'private', storage: 'array', folder: '', recycle: true, recycleDays: 30, timeMachine: false, timeMachineGB: 0, nfsMode: '' as NFSMode, nfsHosts: '', disks: [] as string[] };
 		perms = {};
 	}
 	function edit(s: Share) {
 		editing = s.name;
-		form = { name: s.name, comment: s.comment, access: s.access ?? 'private', storage: s.storage ?? 'array', folder: '', recycle: !!s.recycle, recycleDays: s.recycleDays || 30, timeMachine: !!s.timeMachine, timeMachineGB: s.timeMachineGB ?? 0, nfsMode: s.nfsMode ?? '', nfsHosts: (s.nfsHosts ?? []).join(' ') };
+		form = { name: s.name, comment: s.comment, access: s.access ?? 'private', storage: s.storage ?? 'array', folder: '', recycle: !!s.recycle, recycleDays: s.recycleDays || 30, timeMachine: !!s.timeMachine, timeMachineGB: s.timeMachineGB ?? 0, nfsMode: s.nfsMode ?? '', nfsHosts: (s.nfsHosts ?? []).join(' '), disks: [...(s.disks ?? [])] };
 		editingFolder = s.path ?? '';
 		perms = {};
 		for (const u of s.users ?? []) perms[u] = 'write';
@@ -82,6 +84,7 @@
 			timeMachine: form.timeMachine,
 			timeMachineGB: form.timeMachine ? form.timeMachineGB : 0,
 			nfsMode: form.nfsMode,
+			disks: form.storage === 'cache' ? [] : form.disks,
 			nfsHosts: form.nfsMode ? form.nfsHosts.split(/[\s,]+/).filter(Boolean) : [],
 			users: all.filter(([, p]) => p === 'write').map(([u]) => u),
 			readUsers: form.access === 'private' ? all.filter(([, p]) => p === 'read').map(([u]) => u) : []
@@ -172,7 +175,7 @@
 					{#if s.folder && s.folder !== s.name}<div class="mono muted">폴더: {s.path}</div>{/if}
 					{#if s.usageAt}<div class="caption muted" title={`${new Date(s.usageAt).toLocaleString('ko-KR')} 에 잼 (하루 한 번)`}>사용 {bytes(s.usedBytes)}</div>{/if}
 				</td>
-				<td>{s.access ? accessLabel[s.access] : 'SMB'}{#if s.storage === 'cache'}<span class="muted">{' · SSD 풀'}</span>{/if}{#if s.recycle}<div class="caption muted">휴지통 {s.recycleDays}일</div>{/if}{#if s.nfsMode}<div class="caption muted">NFS {s.nfsMode === 'rw' ? '읽기·쓰기' : '읽기 전용'}</div>{/if}{#if s.timeMachine}<div class="caption muted">Time Machine{s.timeMachineGB ? ` ${s.timeMachineGB}GB` : ''}</div>{/if}</td>
+				<td>{s.access ? accessLabel[s.access] : 'SMB'}{#if s.storage === 'cache'}<span class="muted">{' · SSD 풀'}</span>{/if}{#if s.recycle}<div class="caption muted">휴지통 {s.recycleDays}일</div>{/if}{#if s.disksOn?.length && dataDisks.length > 1}<div class="caption muted" title={s.disks?.length ? `규칙: ${s.disks.join(', ')}` : '자동 배치'}>{s.disksOn.join(', ')}{s.disks?.length ? ' (지정)' : ''}</div>{/if}{#if s.nfsMode}<div class="caption muted">NFS {s.nfsMode === 'rw' ? '읽기·쓰기' : '읽기 전용'}</div>{/if}{#if s.timeMachine}<div class="caption muted">Time Machine{s.timeMachineGB ? ` ${s.timeMachineGB}GB` : ''}</div>{/if}</td>
 				<td class="caption">
 					{#if (s.users ?? []).length}<div>읽기·쓰기: {(s.users ?? []).join(', ')}</div>{/if}
 					{#if (s.readUsers ?? []).length}<div>읽기: {(s.readUsers ?? []).join(', ')}</div>{/if}
@@ -242,6 +245,15 @@
 							{#each [...new Set([0, 250, 500, 1000, 2000, 4000, form.timeMachineGB])].sort((a, b) => a - b) as g (g)}<option value={g}>{g ? (g >= 1000 ? `${g / 1000}TB` : `${g}GB`) : '제한 없음'}</option>{/each}
 						</select></span>
 				</label>
+				{#if form.storage !== 'cache' && dataDisks.length > 1}
+					<fieldset class="disks">
+						<legend class="caption muted">새 파일을 둘 디스크 (고르지 않으면 자동)</legend>
+						{#each dataDisks as d (d.name)}
+							<label class="check"><input type="checkbox" value={d.name} bind:group={form.disks} disabled={!writable} /> {d.name} <span class="muted caption">{bytes(Math.max(0, d.sizeBytes - d.usedBytes))} 남음</span></label>
+						{/each}
+						{#if form.disks.length}<p class="caption muted">이미 다른 디스크에 있는 파일은 옮기지 않습니다. 그 디스크의 이 공유 폴더가 비어 있지 않으면 그 폴더 안의 하위 폴더에는 계속 쓸 수 있습니다.</p>{/if}
+					</fieldset>
+				{/if}
 				<label>
 					<span class="caption muted">NFS (리눅스, 미디어 플레이어용)</span>
 					<select bind:value={form.nfsMode} disabled={!writable}>
@@ -324,6 +336,15 @@
 </div>
 
 <style>
+	.disks {
+		border: 0;
+		padding: 0;
+		margin: 0;
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--sp-1) var(--sp-3);
+	}
+
 	label.check {
 		display: flex;
 		align-items: center;

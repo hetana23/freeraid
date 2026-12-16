@@ -133,3 +133,34 @@ func TestNFS(t *testing.T) {
 		t.Errorf("stop: %v\n%s", f.calls, ex)
 	}
 }
+
+func TestPlacement(t *testing.T) {
+	m, _ := newManager(t)
+	ctx := context.Background()
+	disks := filepath.Join(m.Root, "mnt")
+	for _, d := range []string{"disk1", "disk2", "disk3"} {
+		os.MkdirAll(filepath.Join(disks, d), 0o755)
+	}
+	m.DataDisks = func() ([]string, map[string]string) {
+		return []string{"disk1", "disk2", "disk3"}, map[string]string{
+			"disk1": filepath.Join(disks, "disk1"), "disk2": filepath.Join(disks, "disk2"), "disk3": filepath.Join(disks, "disk3")}
+	}
+	// disk1 has the folder with a file, disk3 an empty one.
+	os.MkdirAll(filepath.Join(disks, "disk1/movies"), 0o755)
+	os.WriteFile(filepath.Join(disks, "disk1/movies/a.mkv"), []byte("x"), 0o644)
+	os.MkdirAll(filepath.Join(disks, "disk3/movies"), 0o755)
+	if err := m.CreateShare(ctx, config.Share{Name: "movies", Access: config.AccessPublic, Disks: []string{"disk2"}}); err != nil {
+		t.Fatal(err)
+	}
+	for d, want := range map[string]bool{"disk1": true, "disk2": true, "disk3": false} {
+		if _, err := os.Stat(filepath.Join(disks, d, "movies")); (err == nil) != want {
+			t.Errorf("%s: folder %v, want %v", d, err == nil, want)
+		}
+	}
+	if l := m.List(); strings.Join(l[0].DisksOn, ",") != "disk1,disk2" || strings.Join(l[0].Disks, ",") != "disk2" {
+		t.Errorf("list %+v", l[0])
+	}
+	if err := m.CreateShare(ctx, config.Share{Name: "x", Access: config.AccessPublic, Disks: []string{"parity1"}}); err == nil {
+		t.Error("bad disk accepted")
+	}
+}

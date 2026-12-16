@@ -410,6 +410,20 @@ func (b *Backend) DiskAppData() string {
 // PoolMount is where the mergerfs pool is mounted (/mnt/user).
 func (b *Backend) PoolMount() string { return b.layout.Pool.Mount }
 
+// DataDisks are the pool's data disks (name → mount point) and whether each
+// is mounted now; for shares that place new files on chosen disks.
+func (b *Backend) DataDisks() (names []string, dirs map[string]string) {
+	mounts, _ := b.mounts()
+	dirs = map[string]string{}
+	for _, d := range b.layout.Data {
+		names = append(names, d.Name)
+		if _, up := mounts[d.Dir]; up {
+			dirs[d.Name] = b.root + d.Dir
+		}
+	}
+	return names, dirs
+}
+
 func (b *Backend) systemctl(ctx context.Context, args ...string) error {
 	r, err := b.run(ctx, "systemctl", args...)
 	if err != nil {

@@ -43,12 +43,15 @@ type Share struct {
 	Recycle     bool `json:"recycle"`
 	RecycleDays int  `json:"recycleDays"`
 	// TimeMachine: Macs can back up here, up to TimeMachineGB (0: no limit).
-	TimeMachine   bool     `json:"timeMachine"`
-	TimeMachineGB int      `json:"timeMachineGB"`
-	NFSMode       string   `json:"nfsMode"` // "", ro, rw
-	NFSHosts      []string `json:"nfsHosts"`
-	NFS           bool     `json:"nfs"`
-	UseCache      bool     `json:"useCache"`
+	TimeMachine   bool   `json:"timeMachine"`
+	TimeMachineGB int    `json:"timeMachineGB"`
+	NFSMode       string `json:"nfsMode"` // "", ro, rw
+	// Disks: the placement rule; On: the disks that have the folder now.
+	Disks    []string `json:"disks"`
+	DisksOn  []string `json:"disksOn"`
+	NFSHosts []string `json:"nfsHosts"`
+	NFS      bool     `json:"nfs"`
+	UseCache bool     `json:"useCache"`
 }
 
 // User is a share user as the API shows it (never the password).
@@ -75,7 +78,10 @@ type Manager struct {
 	SmbConf     string // /etc/samba/smb.conf
 	AdiskFile   string // /etc/avahi/services/timemachine.service
 	ExportsFile string // /etc/exports.d/freeraid.exports ("" no NFS)
-	Passdb      string // /boot/config/samba/smbpasswd
+	// DataDisks lists the array's data disks and the mounted ones' folders
+	// (placement rules, placement.go); nil: none.
+	DataDisks func() (names []string, dirs map[string]string)
+	Passdb    string // /boot/config/samba/smbpasswd
 
 	// Replaceable for tests.
 	Run      sysexec.Runner
@@ -90,8 +96,9 @@ type Manager struct {
 	// OwnAccount: the Linux account was made by freeRaid for a share user
 	// (no home, group users), so its name may be reused.
 	OwnAccount func(name string) bool
-	Root       string            // prefix for Pool paths (tests)
-	usage      map[string]uint64 // MeasureUsage
+	Root       string              // prefix for Pool paths (tests)
+	usage      map[string]uint64   // MeasureUsage
+	on         map[string][]string // disks with each share's folder (apply, MeasureUsage: never wakes disks to list)
 	usageAt    time.Time
 	Now        func() time.Time
 
@@ -159,7 +166,8 @@ func (m *Manager) List() []Share {
 		out = append(out, Share{Name: s.Name, Comment: s.Comment, Access: s.Access,
 			Users: nonNil(s.Users), ReadUsers: nonNil(s.ReadUsers), Path: sharePath(s, m.Pool), Folder: s.Dir(), Storage: storageOf(s),
 			Exists: err == nil && fi.IsDir(), SMB: true, Recycle: s.Recycle, RecycleDays: s.KeepDays(),
-			TimeMachine: s.TimeMachine, TimeMachineGB: s.TimeMachineGB, NFS: s.NFS != "", NFSMode: s.NFS, NFSHosts: s.NFSHosts})
+			TimeMachine: s.TimeMachine, TimeMachineGB: s.TimeMachineGB, NFS: s.NFS != "", NFSMode: s.NFS, NFSHosts: s.NFSHosts,
+			Disks: s.Disks, DisksOn: m.on[s.Name]})
 		if n, ok := m.usage[s.Name]; ok {
 			out[len(out)-1].UsedBytes, out[len(out)-1].UsageAt = n, m.usageAt.Format(time.RFC3339)
 		}
@@ -243,12 +251,17 @@ func (m *Manager) apply(ctx context.Context) error {
 		return m.stop(ctx)
 	}
 	for _, s := range served {
+		m.place(s) // before the pool makes the folder on a disk of its choice
 		if err := m.ensureDir(s); err != nil {
 			return err
 		}
 	}
 	if err := m.systemctl(ctx, "reload-or-restart", "smbd.service"); err != nil {
 		return err
+	}
+	m.on = map[string][]string{}
+	for _, s := range served {
+		m.on[s.Name] = m.disksOn(s)
 	}
 	m.applyNFS(ctx, served, true)
 	// Discovery is a convenience: a failure must not fail the change.

@@ -42,6 +42,9 @@ type Share struct {
 	// mount (addresses or networks; empty: the local networks).
 	NFS      string   `yaml:"nfs,omitempty"`
 	NFSHosts []string `yaml:"nfs_hosts,omitempty"`
+	// Disks get the share's folder so new files go there (the pool's
+	// path-preserving policy); empty: the pool decides. Array shares only.
+	Disks []string `yaml:"disks,omitempty"`
 }
 
 // RecycleFolder is the recycle bin inside a share (Synology's name, so a
@@ -74,6 +77,8 @@ func (s Share) Path() string {
 	}
 	return "/mnt/user/" + s.Dir()
 }
+
+var diskNameRE = regexp.MustCompile(`^disk[1-9][0-9]?$`)
 
 // Top-level folders a share may not serve: freeRaid's own (apps, VMs)
 // and Synology's internal ones (@appstore, @docker ...).
@@ -181,6 +186,14 @@ func validateShares(shares []Share, users []ShareUser) error {
 			if err := ValidShareFolder(s.Folder, s.Storage); err != nil {
 				errs = append(errs, fmt.Errorf("shares: %s: %w", s.Name, err))
 			}
+		}
+		for _, d := range s.Disks {
+			if !diskNameRE.MatchString(d) {
+				errs = append(errs, fmt.Errorf("shares: %s: disks: %q is not a data disk", s.Name, d))
+			}
+		}
+		if len(s.Disks) > 0 && s.Storage == "cache" {
+			errs = append(errs, fmt.Errorf("shares: %s: disks are for array shares", s.Name))
 		}
 		if s.NFS != "" && s.NFS != "ro" && s.NFS != "rw" {
 			errs = append(errs, fmt.Errorf("shares: %s: nfs must be ro or rw", s.Name))
