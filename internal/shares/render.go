@@ -41,6 +41,10 @@ func RenderConf(shares []config.Share, pool, passdb string) string {
 	passdb backend = smbpasswd:%s
 	map to guest = Bad User
 	guest account = %s
+	# the default idmap backend for SIDs without a passdb user (silences
+	# "idmap range not specified for domain '*'" on every connection)
+	idmap config * : backend = tdb
+	idmap config * : range = 3000-7999
 	hosts allow = %s
 	load printers = no
 	printing = bsd
