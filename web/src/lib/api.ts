@@ -175,6 +175,7 @@ export interface App {
 	webUrl: string;
 	state: 'running' | 'paused' | 'stopped' | 'partial' | 'starting' | 'error';
 	health?: 'healthy' | 'unhealthy' | 'starting'; // containers with a health check
+	autoUpdate?: boolean; // updates by itself when a new version is found
 	webPath?: string; // follows the port in the web page's address
 	cpuPercent: number;
 	memBytes: number;
@@ -743,6 +744,9 @@ export const api = {
 	backupApps: () => post<Job>('/apps/backup'),
 	restartApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/restart`),
 	setAppAutostart: (name: string, on: boolean) => post(`/apps/${encodeURIComponent(name)}/autostart`, { on }, 'PUT'),
+	setAppAutoUpdate: (name: string, on: boolean) => post(`/apps/${encodeURIComponent(name)}/autoupdate`, { on }, 'PUT'),
+	appBackups: (name: string) => get<string[]>(`/apps/${encodeURIComponent(name)}/backups`),
+	restoreApp: (name: string, at: string) => post(`/apps/${encodeURIComponent(name)}/restore`, { at }),
 	appStore: () => get<StoreApp[]>('/app-store'),
 	searchImages: (q: string) => get<FoundImage[]>(`/app-store/search?q=${encodeURIComponent(q)}`),
 	imageNeeds: (ref: string) => get<{ ports: string[]; folders: string[] }>(`/app-store/image?ref=${encodeURIComponent(ref)}`),

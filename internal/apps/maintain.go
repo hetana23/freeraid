@@ -220,6 +220,7 @@ func (m *Manager) UpdateAll(ctx context.Context) {
 		names = append(names, n)
 	}
 	m.mu.Unlock()
+	names = slices.DeleteFunc(names, func(n string) bool { return !m.autoUpdate(n) })
 	for _, n := range names {
 		if m.stoppedByUser(n) {
 			continue // updating starts it

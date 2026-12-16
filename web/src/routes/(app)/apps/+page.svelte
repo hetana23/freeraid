@@ -21,6 +21,8 @@
 	import RotateCw from '@lucide/svelte/icons/rotate-cw';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Trash from '@lucide/svelte/icons/trash-2';
+	import History from '@lucide/svelte/icons/history';
+	import Download from '@lucide/svelte/icons/download';
 
 	const apps = useApps();
 	const system = useSystem();
@@ -53,7 +55,7 @@
 	const isOn = (a: App) => a.state === 'running' || a.state === 'partial';
 	const stateLabel: Record<App['state'], string> = { running: '실행 중', paused: '일시 정지', stopped: '정지', partial: '일부만 실행 중', starting: '작업 중', error: '오류' };
 	const opLabel: Record<string, string> = {
-		install: '설치 중', update: '업데이트 중', start: '시작 중', stop: '정지 중', pause: '일시 정지 중', unpause: '계속하는 중', restart: '다시 시작 중', remove: '지우는 중', backup: '백업 중'
+		restore: '되돌리는 중', install: '설치 중', update: '업데이트 중', start: '시작 중', stop: '정지 중', pause: '일시 정지 중', unpause: '계속하는 중', restart: '다시 시작 중', remove: '지우는 중', backup: '백업 중'
 	};
 	const web = (a: App) => `${a.webTls ? 'https' : 'http'}://${a.address || location.hostname}:${a.webPort}${a.webPath ?? ''}`;
 	const healthLabel = { healthy: '정상', unhealthy: '이상 있음', starting: '확인 중' };
@@ -83,6 +85,24 @@
 		const text = await api.appLogs(name, 300).then((r) => r.log || '아직 로그가 없습니다.', (e) => (e instanceof Error ? e.message : String(e)));
 		if (logs?.name === name) logs = { name, text };
 	}
+	// Restoring an app's folder from a backup.
+	let restoring = $state<{ name: string; list: string[] | null; at: string; sure: boolean } | null>(null);
+	async function openRestore(name: string) {
+		restoring = { name, list: null, at: '', sure: false };
+		try {
+			const list = await api.appBackups(name);
+			if (restoring?.name === name) restoring = { ...restoring, list, at: list[0] ?? '' };
+		} catch (e) {
+			restoring = null;
+			error = e instanceof Error ? e.message : String(e);
+		}
+	}
+	async function restore() {
+		const r = restoring!;
+		restoring = null;
+		await run(() => api.restoreApp(r.name, r.at), `${r.name} 앱 폴더를 되돌리는 중입니다`);
+	}
+	const when = (at: string) => new Date(at).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 	let deleting = $state('');
 	let removeData = $state(false);
 	function remove() {
@@ -169,6 +189,8 @@
 										{/if}
 										<hr />
 										<button type="button" role="menuitem" disabled={!can || !!a.op} onclick={() => goto(`/apps/new?edit=${a.name}`)}><Pencil /> 편집</button>
+										<button type="button" role="menuitem" disabled={!can} title="새 버전을 찾으면 바로 적용합니다 (Docker 설정의 새 버전 확인 일정)" onclick={() => run(() => api.setAppAutoUpdate(a.name, !a.autoUpdate), a.autoUpdate ? `${a.name}: 자동 업데이트 끔` : `${a.name}: 자동 업데이트 켬`)}><Download /> 자동 업데이트 {a.autoUpdate ? '끄기' : '켜기'}</button>
+										<button type="button" role="menuitem" disabled={!can || !!a.op} onclick={() => openRestore(a.name)}><History /> 백업에서 되돌리기…</button>
 										<button type="button" role="menuitem" class="danger" disabled={!can || !!a.op} onclick={() => ((deleting = a.name), (removeData = false))}><Trash /> 지우기</button>
 									</div>
 								{/if}
@@ -231,6 +253,23 @@
 		{#snippet actions()}
 			<Button onclick={() => showLogs(logs!.name)}>새로 고침</Button>
 			<Button onclick={() => (logs = null)}>닫기</Button>
+		{/snippet}
+	</Dialog>
+{/if}
+{#if restoring}
+	<Dialog title={`${restoring.name} 앱 폴더 되돌리기`} onclose={() => (restoring = null)}>
+		{#if !restoring.list}<p class="muted">백업을 찾는 중…</p>
+		{:else if !restoring.list.length}<p>이 앱의 백업이 없습니다. Docker 설정의 자동 백업이나 "지금 백업" 으로 만들 수 있습니다.</p>
+		{:else}
+			<p>앱을 멈추고 앱 폴더(설정과 데이터)를 고른 백업 때로 되돌립니다. 지금 폴더는 지우지 않고 <code>{restoring.name}{'.before-restore'}</code> 로 옮겨 두며, 다음에 되돌릴 때 바뀝니다.</p>
+			<label class="f"><span>백업</span>
+				<select bind:value={restoring.at}>{#each restoring.list as at (at)}<option value={at}>{when(at)}</option>{/each}</select>
+			</label>
+			<label class="check"><input type="checkbox" bind:checked={restoring.sure} /> 그 뒤에 바뀐 앱 설정과 데이터는 이 앱에서 빠집니다</label>
+		{/if}
+		{#snippet actions()}
+			<Button onclick={() => (restoring = null)}>취소</Button>
+			<Button variant="primary" disabled={!restoring?.sure || !restoring?.at} onclick={restore}>되돌리기</Button>
 		{/snippet}
 	</Dialog>
 {/if}

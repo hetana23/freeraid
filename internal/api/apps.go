@@ -75,6 +75,32 @@ func (s *Server) routeApps() {
 		}
 		appError(w, s.apps.SetAutostart(r.PathValue("name"), body.On), http.StatusNoContent)
 	}))
+	s.mux.HandleFunc("PUT /api/v1/apps/{name}/autoupdate", s.withApps(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			On bool `json:"on"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		appError(w, s.apps.SetAutoUpdate(r.PathValue("name"), body.On), http.StatusNoContent)
+	}))
+	s.mux.HandleFunc("GET /api/v1/apps/{name}/backups", s.withApps(func(w http.ResponseWriter, r *http.Request) {
+		list, err := s.apps.Backups(r.PathValue("name"))
+		if err != nil {
+			appError(w, err, 0)
+			return
+		}
+		writeJSON(w, http.StatusOK, list)
+	}))
+	s.mux.HandleFunc("POST /api/v1/apps/{name}/restore", s.withApps(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			At string `json:"at"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		appError(w, s.apps.Restore(r.Context(), r.PathValue("name"), body.At), http.StatusAccepted)
+	}))
 	s.mux.HandleFunc("GET /api/v1/apps/{name}/terminal", s.withApps(s.appTerminal))
 	answer := func(f func(r *http.Request) (any, error)) http.HandlerFunc {
 		return s.withApps(func(w http.ResponseWriter, r *http.Request) {

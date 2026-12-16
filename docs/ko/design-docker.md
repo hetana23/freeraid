@@ -57,6 +57,9 @@ Unraid 의 구성을 따르되, 처음 쓰는 사람은 기본값만으로 설�
 - **LAN 에 직접 연결** (2026-12-16, Unraid 의 br0): Docker 설정에서 켜면 NAS 포트 위에 macvlan 네트워크 `lan` 을 만든다 (`config.yaml` 의 `apps.lan`: parent, subnet, gateway, range). 앱 설치 화면의 네트워크에서 "공유기에서 자기 주소 받기" 를 고르고 범위 안의 주소를 적는다 (빈 주소 단추). 앱은 그 주소의 모든 포트로 바로 접속되고 NAS 방화벽을 거치지 않는다. macvlan 이라 NAS 자신과 NAS 의 다른 앱에서는 그 주소로 접속할 수 없다 (Unraid 도 같음). 쓰는 앱이 켜져 있으면 범위를 바꾸지 않고 그렇게 알린다. 범위는 공유기 DHCP 범위 밖이어야 한다
 - **앱끼리 이름으로 찾기** (2026-12-16, Unraid 의 사용자 네트워크): Docker 를 켤 때 공용 bridge 네트워크 `freeraid` 를 만든다. 설치 화면에서 "다른 앱이 이름으로 이 앱을 찾을 수 있게" 를 켠 앱끼리는 컨테이너 이름으로 접속한다 (역방향 프록시, 데이터베이스). 앱 전용 네트워크도 그대로 쓴다
 - **앱별 고급 설정** (2026-12-16, Unraid 와 같게): 설치 화면의 "고급 보기" 에서 CPU 고정(`cpuset`, CPU 마다 체크), 메모리 제한(`mem_limit`), 웹 화면 주소(`x-freeraid.webui`, Unraid 템플릿 형식 `http://[IP]:[PORT:8080]/경로`), 먼저 켤 앱(`x-freeraid.after`), 시작 후 대기(`x-freeraid.delay`, 초)를 정한다. NAS 를 켤 때 거치는 앱과 먼저 켤 앱을 먼저 켜고, 앱마다 대기한다. 앱 목록은 일시 정지/계속(`compose pause`/`unpause`)과 상태 검사(healthcheck) 결과(정상, 이상 있음, 확인 중)를 보여 준다
+- **백업에서 되돌리기** (2026-12-16, Unraid 의 CA Backup/Restore): 앱 메뉴 "백업에서 되돌리기…" 에서 백업 시각을 고르고 체크하면, 앱을 멈추고 지금 앱 폴더를 `<앱>.before-restore` 로 옮긴 뒤(이전 것은 바뀜) 백업을 복사하고, 켜져 있었으면 다시 켠다. 복사가 실패하면 폴더를 원래대로 둔다
+- **앱별 자동 업데이트** (2026-12-16, Unraid 의 CA Auto Update): 앱 메뉴에서 앱마다 켜고 끈다 (USB 의 `update-auto` / `update-manual` 표시). 정하지 않은 앱은 Docker 설정의 "자동으로 업데이트" 를 따른다
+- **Unraid 템플릿 가져오기** (2026-12-16): 설치 화면의 "Unraid 템플릿…" 으로 .xml 을 열거나 compose 칸에 붙여 넣고 "UI 설정" 을 누르면 이미지, 포트, 폴더, 변수, 장치, 네트워크(bridge/host/br0/container:), CPUset, WebUI, 추가 매개변수 중 --memory/--shm-size/--hostname/--cap-add/--security-opt/--device 를 옮긴다. `/mnt/user/appdata/<앱>` 은 앱 폴더(`./config`)로 바꾸고, 옮기지 못한 매개변수는 알린다 (`web/src/lib/unraid.ts`)
 - **Docker 설정** (`/apps/settings`): Docker 끄기, 업데이트 확인·자동 적용, 백업, 저장 공간 정리, GitHub 로그인. 바꾸면 바로 저장
 - **자동 시작:** 앱 폴더의 `manual` 파일이 있으면 어레이와 같이 시작하지 않는다. `stopped` 는 지금 정지 상태라는 표시 (방화벽, freeraidd 만 다시 시작했을 때)
 - **`x-freeraid`:** `ports` (host 네트워크 앱의 포트), `https: true` (앱의 웹 화면이 HTTPS)
@@ -109,8 +112,8 @@ Unraid 의 구성을 따르되, 처음 쓰는 사람은 기본값만으로 설�
 | CPU 고정·메모리 제한·추가 매개변수 | CPU 고정, 메모리 제한 (나머지는 compose 편집) | 구현 (2026-12-16) |
 | 일시 정지, 상태 검사(healthcheck) 표시 | 같음 | 구현 (2026-12-16) |
 | WebUI 주소 직접 지정 (경로 포함) | 웹 화면 주소 | 구현 (2026-12-16) |
-| 백업 복원, 앱별 자동 업데이트 | 백업만, 전체 자동 업데이트 | 예정 |
-| 템플릿(XML) 가져오기 | 없음 | 예정 |
+| 백업 복원, 앱별 자동 업데이트 | 같음 | 구현 (2026-12-16) |
+| 템플릿(XML) 가져오기 | 같음 | 구현 (2026-12-16) |
 
 ## 7. 확인할 것 (구현 때)
 

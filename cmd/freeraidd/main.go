@@ -709,9 +709,7 @@ func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manag
 			if err := am.CheckUpdates(ctx); err != nil {
 				slog.Warn("app update check", "err", err)
 			}
-			if am.Settings().AutoUpdate {
-				am.UpdateAll(ctx)
-			}
+			am.UpdateAll(ctx) // the apps that update by themselves
 		}},
 	}
 	if err := sched.Set(entries); err != nil {

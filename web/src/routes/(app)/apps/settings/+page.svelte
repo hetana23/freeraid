@@ -128,7 +128,7 @@
 			<Card title="업데이트">
 				<div class="rows">
 					<div><span>새 버전 확인</span><ScheduleInput label="새 버전 확인 일정" bind:value={st.updateCheck} disabled={!can} /></div>
-					<div><div class="pair"><span>자동으로 업데이트<small>확인할 때 새 버전이 있으면 바로 적용합니다. 시작되지 않으면 이전 버전으로 되돌립니다.</small></span><Switch label="자동으로 업데이트" checked={st.autoUpdate} disabled={!can} onclick={() => (st!.autoUpdate = !st!.autoUpdate)} /></div></div>
+					<div><div class="pair"><span>자동으로 업데이트<small>확인할 때 새 버전이 있으면 바로 적용합니다. 시작되지 않으면 이전 버전으로 되돌립니다. 앱 목록의 메뉴에서 앱마다 따로 정할 수 있습니다.</small></span><Switch label="자동으로 업데이트" checked={st.autoUpdate} disabled={!can} onclick={() => (st!.autoUpdate = !st!.autoUpdate)} /></div></div>
 				</div>
 			</Card>
 			<Card title="LAN 에 직접 연결">

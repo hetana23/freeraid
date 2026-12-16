@@ -94,12 +94,14 @@ type App struct {
 	MemBytes        uint64  `json:"memBytes"`
 	UpdateAvailable bool    `json:"updateAvailable"`
 
-	Autostart bool     `json:"autostart"`
-	Host      bool     `json:"host,omitempty"`      // uses the NAS's own network
-	WebTLS    bool     `json:"webTls,omitempty"`    // the web page speaks HTTPS
-	StartedAt string   `json:"startedAt,omitempty"` // RFC 3339
-	Links     []Link   `json:"links"`               // published ports
-	Folders   []Folder `json:"folders"`
+	Autostart bool `json:"autostart"`
+	// AutoUpdate: updates by itself when a new version is found.
+	AutoUpdate bool     `json:"autoUpdate"`
+	Host       bool     `json:"host,omitempty"`      // uses the NAS's own network
+	WebTLS     bool     `json:"webTls,omitempty"`    // the web page speaks HTTPS
+	StartedAt  string   `json:"startedAt,omitempty"` // RFC 3339
+	Links      []Link   `json:"links"`               // published ports
+	Folders    []Folder `json:"folders"`
 	// Containers are its containers' names; Via the apps whose container's
 	// network it uses (a VPN), which publish its ports.
 	Containers []string `json:"containers"`
@@ -690,6 +692,7 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 		default:
 			a.State = "stopped"
 		}
+		a.AutoUpdate = m.ownAutoUpdate(n, m.cfg.AutoUpdate) // mu is held
 		if a.Image == "" {
 			a.Image = firstImage(filepath.Join(m.appDir(n), "compose.yaml"))
 		}

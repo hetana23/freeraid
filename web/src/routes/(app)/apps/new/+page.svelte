@@ -7,6 +7,7 @@
 	import { api, type AppReport, type AppSettings, type StoreApp } from '#lib/api.ts';
 	import { useApps, useSystem } from '#lib/live.svelte.ts';
 	import { appName, emptyApp, fromForms, imageName, joined, notWeb, through, toComposeAll } from '#lib/compose.ts';
+	import { fromUnraidTemplate } from '#lib/unraid.ts';
 	import { about, addons, auto, freePort, fromStore, groupOf, plain, title, withHints, type Addon, type FormApp } from '#lib/store.ts';
 	import Button from '#lib/ui/Button.svelte';
 	import Switch from '#lib/ui/Switch.svelte';
@@ -294,8 +295,34 @@
 		error = '';
 		mode = 'compose';
 	}
+	// An Unraid template (XML): opened as a file, or pasted in the compose box.
+	let imported = $state<string[]>([]);
+	function fromTemplate(xml: string): boolean {
+		try {
+			const t = fromUnraidTemplate(xml);
+			put([{ ...t.app, name: name.trim() || t.app.name }], false);
+			if (!edit) name = appName(t.app.name, (apps.data ?? []).map((a) => a.name));
+			advanced = advanced || !!(t.app.cpuset || t.app.memLimit || t.app.webui);
+			imported = t.notes;
+			text = '';
+			mode = 'form';
+			return true;
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+			return false;
+		}
+	}
+	async function openTemplate(e: Event & { currentTarget: HTMLInputElement }) {
+		const file = e.currentTarget.files?.[0];
+		e.currentTarget.value = '';
+		if (file) fromTemplate(await file.text());
+	}
 	async function toForm() {
 		error = '';
+		if (/^\s*(<\?xml[^>]*>\s*)?<Container[\s>]/.test(text)) {
+			fromTemplate(text);
+			return;
+		}
 		if (text.trim() && text !== made) {
 			busy = true;
 			try {
@@ -346,6 +373,7 @@
 				{#if mode === 'form'}
 					<label class="adv">고급 보기 <Switch checked={advanced} label="고급 보기" onclick={() => (advanced = !advanced)} /></label>
 				{/if}
+				{#if !edit}<label class="tpl" title="Unraid 의 Docker 템플릿(.xml)으로 설정을 채웁니다 (flash/config/plugins/dockerMan/templates-user)">Unraid 템플릿…<input type="file" accept=".xml,text/xml" onchange={openTemplate} /></label>{/if}
 				<div class="seg">
 					<button type="button" class:on={mode === 'form'} aria-pressed={mode === 'form'} disabled={busy} onclick={() => mode === 'compose' && toForm()}>UI 설정</button>
 					<button type="button" class:on={mode === 'compose'} aria-pressed={mode === 'compose'} disabled={busy} onclick={() => mode === 'form' && toText()}>Compose</button>
@@ -619,7 +647,7 @@
 				<label class="f">
 					<span class="lab">compose 파일</span>
 					<textarea rows="16" bind:value={text} disabled={!can || busy} spellcheck="false" placeholder={'services:\n  web:\n    image: traefik/whoami\n    ports:\n      - "8081:80"\n    restart: unless-stopped'}></textarea>
-					<small>./ 로 시작하는 폴더는 이 앱의 폴더에, 공유 폴더는 /mnt/user/이름 에 있습니다.</small>
+					<small>./ 로 시작하는 폴더는 이 앱의 폴더에, 공유 폴더는 /mnt/user/이름 에 있습니다. Unraid 템플릿(XML)을 붙여 넣고 "UI 설정" 을 누르면 옮겨집니다.</small>
 				</label>
 				<label class="f">
 					<span class="lab">.env (선택)</span>
@@ -627,6 +655,7 @@
 				</label>
 			{/if}
 
+			{#if imported.length}<div class="warnbox"><strong>Unraid 템플릿에서 가져오지 못한 것</strong><ul>{#each imported as n (n)}<li>{n}</li>{/each}</ul></div>{/if}
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
 			{#if report}
 				<div class="warnbox" role="alert">
@@ -644,6 +673,21 @@
 {/if}
 
 <style>
+	.tpl {
+		cursor: pointer;
+		color: var(--text-muted);
+		font-size: var(--fs-caption);
+		font-weight: var(--fw-semibold);
+	}
+
+	.tpl:hover {
+		color: var(--text);
+	}
+
+	.tpl input {
+		display: none;
+	}
+
 	.cpus {
 		display: flex;
 		flex-wrap: wrap;
