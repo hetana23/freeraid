@@ -664,8 +664,29 @@ export interface UpdateStatus {
 	spaceWarning?: string; // the next update may not fit
 }
 
+// The user's scripts (Unraid's User Scripts).
+export interface UserScript {
+	name: string;
+	description: string;
+	schedule: string; // cron, "off", "array-start", "array-stop"
+	script?: string; // the text (one script only)
+	running: boolean;
+	lastStart?: string;
+	lastEnd?: string;
+	lastExit?: number; // -1: stopped or failed to start
+	lastBy?: string;
+}
+
 export const api = {
 	updateStatus: () => get<UpdateStatus>('/system/update'),
+	scripts: () => get<UserScript[]>('/scripts'),
+	script: (name: string) => get<UserScript>(`/scripts/${encodeURIComponent(name)}`),
+	saveScript: (old: string, s: { name: string; description: string; schedule: string; script: string }) =>
+		old ? post(`/scripts/${encodeURIComponent(old)}`, s, 'PUT') : post('/scripts', s),
+	deleteScript: (name: string) => post(`/scripts/${encodeURIComponent(name)}`, undefined, 'DELETE'),
+	runScript: (name: string) => post(`/scripts/${encodeURIComponent(name)}/run`),
+	stopScript: (name: string) => post(`/scripts/${encodeURIComponent(name)}/stop`),
+	scriptLog: (name: string) => get<{ log: string }>(`/scripts/${encodeURIComponent(name)}/log`),
 	checkUpdate: () => post<UpdateStatus>('/system/update/check'),
 	stageUpdate: () => post('/system/update/stage'),
 	unstageUpdate: () => post<UpdateStatus>('/system/update/unstage'),

@@ -85,15 +85,15 @@ func shareError(w http.ResponseWriter, err error) {
 }
 
 type shareBody struct {
-	Name      string   `json:"name"`
-	Comment   string   `json:"comment"`
-	Access    string   `json:"access"`
-	Users     []string `json:"users"`
-	ReadUsers []string `json:"readUsers"`
-	Storage   string   `json:"storage"` // array (default) | cache
-	Folder    string   `json:"folder"`  // inside the pool, e.g. data/movie; "" = the name
-	Recycle     bool `json:"recycle"`
-	RecycleDays int  `json:"recycleDays"`
+	Name        string   `json:"name"`
+	Comment     string   `json:"comment"`
+	Access      string   `json:"access"`
+	Users       []string `json:"users"`
+	ReadUsers   []string `json:"readUsers"`
+	Storage     string   `json:"storage"` // array (default) | cache
+	Folder      string   `json:"folder"`  // inside the pool, e.g. data/movie; "" = the name
+	Recycle     bool     `json:"recycle"`
+	RecycleDays int      `json:"recycleDays"`
 }
 
 func (b shareBody) share() config.Share {

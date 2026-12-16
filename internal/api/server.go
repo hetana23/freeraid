@@ -33,6 +33,7 @@ import (
 	"github.com/freeraid/freeraid/internal/notify"
 	"github.com/freeraid/freeraid/internal/plan"
 	"github.com/freeraid/freeraid/internal/power"
+	"github.com/freeraid/freeraid/internal/scripts"
 	"github.com/freeraid/freeraid/internal/shares"
 	"github.com/freeraid/freeraid/internal/shr"
 	"github.com/freeraid/freeraid/internal/sshsvc"
@@ -72,6 +73,8 @@ type Deps struct {
 	Apps *apps.Manager
 	// VMs runs virtual machines; nil serves the mock inventory.
 	VMs *vms.Manager
+	// Scripts runs the user's scripts; nil without a boot USB.
+	Scripts *scripts.Manager
 	// Backup saves and restores the settings; nil on development machines.
 	Backup *backup.Manager
 	// Access is the firewall and the web UI ports; nil on development machines.
@@ -131,6 +134,7 @@ type Server struct {
 	remote  bool
 	shares  *shares.Manager
 	apps    *apps.Manager
+	scripts *scripts.Manager
 	netconf *netconf.Manager
 	access  *access.Manager
 	backup  *backup.Manager
@@ -164,7 +168,7 @@ func New(d Deps) *Server {
 	s := &Server{
 		store: d.Storage, inv: d.Inventory, sys: d.Sys,
 		started: time.Now(), cfgSrc: d.ConfigSource, webDir: d.WebDir, mux: http.NewServeMux(),
-		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps, netconf: d.Netconf, access: d.Access, backup: d.Backup, vms: d.VMs,
+		jobs: d.Jobs, plans: d.Plans, scrub: d.ScrubDefaults, remote: d.RemoteChanges, shares: d.Shares, apps: d.Apps, netconf: d.Netconf, access: d.Access, backup: d.Backup, vms: d.VMs, scripts: d.Scripts,
 		auth: d.Auth, limiter: auth.NewLimiter(), ssh: d.SSH, onAdminPassword: d.OnAdminPassword, cfgWarnings: d.ConfigWarnings, liveWarnings: d.LiveWarnings, tls: d.TLS, domain: d.Domain, ups: d.UPS, powerSchedule: d.Power, sysconf: d.System, notify: d.Notify, network: d.Network, update: d.Update, reboot: d.Reboot, shutdown: d.Shutdown,
 	}
 	s.logins, s.logs = d.Logins, d.Logs
@@ -198,6 +202,7 @@ func New(d Deps) *Server {
 	s.routeBackup()
 	s.routeLogs()
 	s.routeVMs()
+	s.routeScripts()
 	s.mux.HandleFunc("GET /api/v1/network", func(w http.ResponseWriter, r *http.Request) {
 		if s.network != nil {
 			list(s.network.Interfaces)(w, r)

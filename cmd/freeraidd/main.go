@@ -37,6 +37,7 @@ import (
 	"github.com/freeraid/freeraid/internal/notify"
 	"github.com/freeraid/freeraid/internal/power"
 	"github.com/freeraid/freeraid/internal/schedule"
+	"github.com/freeraid/freeraid/internal/scripts"
 	"github.com/freeraid/freeraid/internal/shares"
 	"github.com/freeraid/freeraid/internal/sshsvc"
 	"github.com/freeraid/freeraid/internal/storage"
@@ -209,6 +210,8 @@ func run() error {
 		}
 		reboot, powerOff = power("reboot"), power("poweroff")
 	}
+	// The user's scripts, on the boot USB next to the settings.
+	scriptsMgr := scripts.New(filepath.Join(filepath.Dir(*cfgPath), "scripts"), layout.Writable)
 	var sharesMgr *shares.Manager // SMB shares, with a real array only
 	var appsMgr *apps.Manager     // Docker apps, with a real array only
 	var vmsMgr *vms.Manager       // virtual machines, with a real array only
@@ -268,7 +271,8 @@ func run() error {
 		}
 		appsMgr.SetReserved(reservedPorts(listenPort(cfg.Server.Listen), listenPort(cfg.Server.TLSListen)))
 		// Sync/scrub and app maintenance, rebuilt whenever a setting changes.
-		reschedule = func() { setSchedules(ctx, sched, jobManager, b, appsMgr, sharesMgr) }
+		reschedule = func() { setSchedules(ctx, sched, jobManager, b, appsMgr, sharesMgr, scriptsMgr) }
+		scriptsMgr.OnChange = reschedule
 		b.OnSettings = reschedule
 		appsMgr.OnSettings = reschedule
 		reschedule()
@@ -280,8 +284,10 @@ func run() error {
 			// Apps after the storage they live on; pulls can take a while.
 			go appsMgr.Start(context.WithoutCancel(ctx))
 			go vmsMgr.StartAll(context.WithoutCancel(ctx))
+			go scriptsMgr.OnArray(context.WithoutCancel(ctx), scripts.ArrayStart)
 		}
 		b.BeforeStop = func(ctx context.Context) error {
+			scriptsMgr.OnArray(ctx, scripts.ArrayStop) // while the disks are still there
 			if err := vmsMgr.StopAll(ctx); err != nil {
 				return err
 			}
@@ -542,6 +548,7 @@ func run() error {
 		RemoteChanges: cfg.Server.AllowRemoteChanges,
 		Shares:        sharesMgr,
 		Apps:          appsMgr,
+		Scripts:       scriptsMgr,
 		Netconf:       netMgr,
 		Access:        accessMgr,
 		Backup:        backupMgr,
@@ -665,7 +672,7 @@ func copySettings(cfgDir string) func() {
 // manual one and is recorded as "refused" when the guard stops it — it
 // never forces), the weekly appdata backup (a job) and the daily image
 // update check (digests only).
-func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manager, b *snapraid.Backend, am *apps.Manager, sh *shares.Manager) {
+func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manager, b *snapraid.Backend, am *apps.Manager, sh *shares.Manager, sm *scripts.Manager) {
 	run := func(kind string, op func(context.Context, func(storage.Progress)) error) func() {
 		return func() {
 			_, err := jm.Start(kind, "schedule", func(ctx context.Context, report func(storage.Progress), log func(string)) error {
@@ -725,6 +732,13 @@ func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manag
 			}
 			am.UpdateAll(ctx) // the apps that update by themselves
 		}},
+	}
+	for name, spec := range sm.Scheduled() {
+		entries = append(entries, schedule.Entry{Name: "script-" + name, Spec: spec, Run: func() {
+			if err := sm.Run(name, "일정"); err != nil {
+				slog.Warn("scheduled script", "script", name, "err", err)
+			}
+		}})
 	}
 	if err := sched.Set(entries); err != nil {
 		slog.Error("schedules", "err", err)

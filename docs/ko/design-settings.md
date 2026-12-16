@@ -189,3 +189,10 @@ system:
 - ~~콘솔 메뉴의 형태~~ → tty1 메뉴. 첫 설정(고정 IP, 비밀번호, 셸, 전원)과 복구. 물리 접근 = 신뢰, 단 셸은 관리자 비밀번호 필요 (지나가던 사람이 root 를 쓰지 못하게)
 - 고정 IP 의 주소 충돌 검사 방법 (networkd DAD 결과로 충분한지)
 - "설정" 페이지로 합칠 때 기존 "시스템" 페이지 주소(`/system`) 유지 여부 — 북마크 호환 위해 `/system` 을 설정 페이지로 그대로 쓰는 안 권장
+
+## 스크립트 (2026-12-16, Unraid 의 User Scripts)
+
+- 설정 › 스크립트. 내가 만든 bash 스크립트를 관리자(root)로 실행한다. 설정 USB 의 `config/scripts/<이름>/` 에 `script`, `schedule`, `description` 파일로 저장 (FAT32 라 실행 권한이 없어 `bash script` 로 부른다, Windows 줄바꿈은 저장할 때 바꾼다)
+- 언제: 직접 실행만(`off`), 일정(cron 5칸, 쉬운 선택 또는 직접 입력), 어레이 시작 후(`array-start`, 공유·앱과 같이 백그라운드), 어레이 정지 전(`array-stop`, 디스크가 있을 때 끝나도록 스크립트마다 최대 5분 기다리고 넘으면 멈춘다)
+- 출력은 마지막 실행 것만 `/run/freeraid/scripts/<이름>.log` (RAM, 2 MB 까지). 화면은 실행 중이면 출력을 2초마다 새로 읽는다. 중지는 프로세스 그룹에 SIGTERM, 5초 뒤 SIGKILL (스크립트가 띄운 프로그램도 같이 끝난다)
+- 환경 변수 `FREERAID_SCRIPT`(이름), `FREERAID_TRIGGER`(사용자, 일정, 어레이 시작, 어레이 정지)

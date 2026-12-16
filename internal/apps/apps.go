@@ -154,8 +154,8 @@ type Manager struct {
 	// DiskAppData is where app folders are without an SSD pool (data disk
 	// 1), to find the ones left there after a pool was added. nil: none.
 	DiskAppData func() string
-	BackupKeep int // backups kept per app (Backup with keep 0)
-	now        func() time.Time
+	BackupKeep  int // backups kept per app (Backup with keep 0)
+	now         func() time.Time
 
 	cfg        config.AppsConfig
 	configPath string
