@@ -63,6 +63,7 @@ func newManager(t *testing.T) (*Manager, *fake) {
 	m := New(config.Default(), cfgPath, true, "/mnt/user")
 	m.Root = root
 	m.SmbConf = filepath.Join(root, "etc/samba/smb.conf")
+	m.AdiskFile = filepath.Join(root, "etc/avahi/services/timemachine.service")
 	m.Passdb = f.passdb
 	m.PoolUp = func() bool { return true }
 	m.HasUser = func(n string) bool { return f.users[n] }

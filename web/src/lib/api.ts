@@ -132,6 +132,9 @@ export interface Share {
 	smb: boolean;
 	recycle?: boolean; // deleted files stay in #recycle for recycleDays
 	recycleDays?: number;
+	timeMachine?: boolean;
+	timeMachineGB?: number;
+	usageAt?: string; // when usedBytes was measured (daily)
 	nfs: boolean;
 	useCache: boolean;
 	// Real shares (snapraid backend); absent in the mock inventory.
@@ -165,6 +168,8 @@ export interface ShareInput {
 	folder?: string; // "" = the folder named like the share
 	recycle?: boolean; // deleted files stay in #recycle
 	recycleDays?: number; // 0: 30
+	timeMachine?: boolean; // Macs back up here
+	timeMachineGB?: number; // 0: no limit
 }
 
 export interface ShareUser {

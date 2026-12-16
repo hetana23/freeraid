@@ -287,6 +287,12 @@ func run() error {
 			go appsMgr.Start(context.WithoutCancel(ctx))
 			go vmsMgr.StartAll(context.WithoutCancel(ctx))
 			go scriptsMgr.OnArray(context.WithoutCancel(ctx), scripts.ArrayStart)
+			go func() { // the disks are awake now; the daily measure follows
+				time.Sleep(2 * time.Minute)
+				if err := sharesMgr.MeasureUsage(context.WithoutCancel(ctx)); err != nil {
+					slog.Warn("share usage", "err", err)
+				}
+			}()
 		}
 		b.BeforeStop = func(ctx context.Context) error {
 			scriptsMgr.OnArray(ctx, scripts.ArrayStop) // while the disks are still there
@@ -737,6 +743,16 @@ func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manag
 			}
 		}},
 		// Files deleted over SMB leave the recycle bins after their days.
+		{Name: "share-usage", Spec: "30 5 * * *", Run: func() {
+			if sh == nil {
+				return
+			}
+			ctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
+			defer cancel()
+			if err := sh.MeasureUsage(ctx); err != nil {
+				slog.Warn("share usage", "err", err)
+			}
+		}},
 		{Name: "recycle-clean", Spec: "15 5 * * *", Run: func() {
 			if sh == nil {
 				return

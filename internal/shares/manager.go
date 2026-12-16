@@ -36,12 +36,17 @@ type Share struct {
 	Storage string `json:"storage"`
 	// Fields the dashboard already shows (shared with the mock inventory).
 	UsedBytes uint64 `json:"usedBytes"`
-	SMB       bool   `json:"smb"`
+	// UsageAt is when UsedBytes was measured ("" never; once a day).
+	UsageAt string `json:"usageAt,omitempty"`
+	SMB     bool   `json:"smb"`
 	// Recycle: deleted files stay in #recycle for RecycleDays days.
 	Recycle     bool `json:"recycle"`
 	RecycleDays int  `json:"recycleDays"`
-	NFS         bool `json:"nfs"`
-	UseCache    bool `json:"useCache"`
+	// TimeMachine: Macs can back up here, up to TimeMachineGB (0: no limit).
+	TimeMachine   bool `json:"timeMachine"`
+	TimeMachineGB int  `json:"timeMachineGB"`
+	NFS           bool `json:"nfs"`
+	UseCache      bool `json:"useCache"`
 }
 
 // User is a share user as the API shows it (never the password).
@@ -66,6 +71,7 @@ type Manager struct {
 	Writable   bool   // false when running on the built-in config
 	Pool       string // pool mount, e.g. /mnt/user
 	SmbConf    string // /etc/samba/smb.conf
+	AdiskFile  string // /etc/avahi/services/timemachine.service
 	Passdb     string // /boot/config/samba/smbpasswd
 
 	// Replaceable for tests.
@@ -81,7 +87,9 @@ type Manager struct {
 	// OwnAccount: the Linux account was made by freeRaid for a share user
 	// (no home, group users), so its name may be reused.
 	OwnAccount func(name string) bool
-	Root       string // prefix for Pool paths (tests)
+	Root       string            // prefix for Pool paths (tests)
+	usage      map[string]uint64 // MeasureUsage
+	usageAt    time.Time
 	Now        func() time.Time
 
 	mu     sync.Mutex
@@ -93,7 +101,7 @@ type Manager struct {
 func New(cfg config.Config, configPath string, writable bool, pool string) *Manager {
 	return &Manager{
 		ConfigPath: configPath, Writable: writable, Pool: pool,
-		SmbConf: "/etc/samba/smb.conf", Passdb: "/boot/config/samba/smbpasswd",
+		SmbConf: "/etc/samba/smb.conf", Passdb: "/boot/config/samba/smbpasswd", AdiskFile: "/etc/avahi/services/timemachine.service",
 		Run: sysexec.Run, RunInput: sysexec.RunInput, Now: time.Now,
 		PoolUp: func() bool {
 			fi, err := os.Stat(pool)
@@ -147,7 +155,11 @@ func (m *Manager) List() []Share {
 		fi, err := os.Stat(m.dir(s))
 		out = append(out, Share{Name: s.Name, Comment: s.Comment, Access: s.Access,
 			Users: nonNil(s.Users), ReadUsers: nonNil(s.ReadUsers), Path: sharePath(s, m.Pool), Folder: s.Dir(), Storage: storageOf(s),
-			Exists: err == nil && fi.IsDir(), SMB: true, Recycle: s.Recycle, RecycleDays: s.KeepDays()})
+			Exists: err == nil && fi.IsDir(), SMB: true, Recycle: s.Recycle, RecycleDays: s.KeepDays(),
+			TimeMachine: s.TimeMachine, TimeMachineGB: s.TimeMachineGB})
+		if n, ok := m.usage[s.Name]; ok {
+			out[len(out)-1].UsedBytes, out[len(out)-1].UsageAt = n, m.usageAt.Format(time.RFC3339)
+		}
 	}
 	return out
 }
@@ -212,6 +224,16 @@ func (m *Manager) apply(ctx context.Context) error {
 	served := m.served()
 	if err := writeAtomic(m.SmbConf, []byte(RenderConf(served, m.Pool, m.Passdb))); err != nil {
 		return err
+	}
+	if m.AdiskFile != "" {
+		// avahi reads its service folder again by itself.
+		if ad := RenderAdisk(served); ad != "" {
+			if err := writeAtomic(m.AdiskFile, []byte(ad)); err != nil {
+				slog.Warn("Time Machine announcement", "err", err)
+			}
+		} else {
+			_ = os.Remove(m.AdiskFile)
+		}
 	}
 	if len(served) == 0 || !m.PoolUp() {
 		return m.stop(ctx)

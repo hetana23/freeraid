@@ -61,3 +61,44 @@ func TestRecycleBin(t *testing.T) {
 		t.Error("plain")
 	}
 }
+
+func TestTimeMachine(t *testing.T) {
+	m, _ := newManager(t)
+	ctx := context.Background()
+	if err := m.CreateShare(ctx, config.Share{Name: "mac", Access: config.AccessPublic, TimeMachine: true, TimeMachineGB: 500}); err != nil {
+		t.Fatal(err)
+	}
+	conf, _ := os.ReadFile(m.SmbConf)
+	if !strings.Contains(string(conf), "fruit:time machine = yes\n\tfruit:time machine max size = 500G") {
+		t.Errorf("smb.conf:\n%s", conf)
+	}
+	ad, err := os.ReadFile(m.AdiskFile)
+	if err != nil || !strings.Contains(string(ad), "dk0=adVN=mac,adVF=0x82") || !strings.Contains(string(ad), "_adisk._tcp") {
+		t.Errorf("adisk %v:\n%s", err, ad)
+	}
+	if l := m.List(); !l[0].TimeMachine || l[0].TimeMachineGB != 500 {
+		t.Errorf("list %+v", l[0])
+	}
+	if err := m.UpdateShare(ctx, "mac", config.Share{Name: "mac", Access: config.AccessPublic}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(m.AdiskFile); !os.IsNotExist(err) {
+		t.Error("announcement stays without Time Machine shares")
+	}
+}
+
+func TestShareUsage(t *testing.T) {
+	m, _ := newManager(t)
+	ctx := context.Background()
+	m.CreateShare(ctx, config.Share{Name: "docs", Access: config.AccessPublic})
+	os.WriteFile(filepath.Join(m.Root, "mnt/user/docs/a"), make([]byte, 10000), 0o644)
+	if l := m.List(); l[0].UsageAt != "" {
+		t.Error("measured before measuring")
+	}
+	if err := m.MeasureUsage(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if l := m.List(); l[0].UsedBytes < 10000 || l[0].UsageAt == "" {
+		t.Errorf("usage %+v", l[0])
+	}
+}

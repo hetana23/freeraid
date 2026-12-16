@@ -53,17 +53,17 @@
 	// Share form (create or edit).
 	type Perm = 'none' | 'read' | 'write';
 	let editing = $state<string | null>(null); // share name being edited; null = new
-	let form = $state({ name: '', comment: '', access: 'private' as ShareAccess, storage: 'array' as ShareStorage, folder: '', recycle: true, recycleDays: 30 });
+	let form = $state({ name: '', comment: '', access: 'private' as ShareAccess, storage: 'array' as ShareStorage, folder: '', recycle: true, recycleDays: 30, timeMachine: false, timeMachineGB: 0 });
 	let editingFolder = $state(''); // the folder of the share being edited (stays)
 	let perms = $state<Record<string, Perm>>({});
 	function resetForm() {
 		editing = null;
-		form = { name: '', comment: '', access: 'private', storage: 'array', folder: '', recycle: true, recycleDays: 30 };
+		form = { name: '', comment: '', access: 'private', storage: 'array', folder: '', recycle: true, recycleDays: 30, timeMachine: false, timeMachineGB: 0 };
 		perms = {};
 	}
 	function edit(s: Share) {
 		editing = s.name;
-		form = { name: s.name, comment: s.comment, access: s.access ?? 'private', storage: s.storage ?? 'array', folder: '', recycle: !!s.recycle, recycleDays: s.recycleDays || 30 };
+		form = { name: s.name, comment: s.comment, access: s.access ?? 'private', storage: s.storage ?? 'array', folder: '', recycle: !!s.recycle, recycleDays: s.recycleDays || 30, timeMachine: !!s.timeMachine, timeMachineGB: s.timeMachineGB ?? 0 };
 		editingFolder = s.path ?? '';
 		perms = {};
 		for (const u of s.users ?? []) perms[u] = 'write';
@@ -79,6 +79,8 @@
 			folder: editing ? undefined : form.folder,
 			recycle: form.recycle,
 			recycleDays: form.recycleDays,
+			timeMachine: form.timeMachine,
+			timeMachineGB: form.timeMachine ? form.timeMachineGB : 0,
 			users: all.filter(([, p]) => p === 'write').map(([u]) => u),
 			readUsers: form.access === 'private' ? all.filter(([, p]) => p === 'read').map(([u]) => u) : []
 		};
@@ -166,8 +168,9 @@
 					{#if s.comment}<span class="muted">{` · ${s.comment}`}</span>{/if}
 					{#if s.path}<div class="mono muted">\\{host}\{s.name}</div>{/if}
 					{#if s.folder && s.folder !== s.name}<div class="mono muted">폴더: {s.path}</div>{/if}
+					{#if s.usageAt}<div class="caption muted" title={`${new Date(s.usageAt).toLocaleString('ko-KR')} 에 잼 (하루 한 번)`}>사용 {bytes(s.usedBytes)}</div>{/if}
 				</td>
-				<td>{s.access ? accessLabel[s.access] : 'SMB'}{#if s.storage === 'cache'}<span class="muted">{' · SSD 풀'}</span>{/if}{#if s.recycle}<div class="caption muted">휴지통 {s.recycleDays}일</div>{/if}</td>
+				<td>{s.access ? accessLabel[s.access] : 'SMB'}{#if s.storage === 'cache'}<span class="muted">{' · SSD 풀'}</span>{/if}{#if s.recycle}<div class="caption muted">휴지통 {s.recycleDays}일</div>{/if}{#if s.timeMachine}<div class="caption muted">Time Machine{s.timeMachineGB ? ` ${s.timeMachineGB}GB` : ''}</div>{/if}</td>
 				<td class="caption">
 					{#if (s.users ?? []).length}<div>읽기·쓰기: {(s.users ?? []).join(', ')}</div>{/if}
 					{#if (s.readUsers ?? []).length}<div>읽기: {(s.readUsers ?? []).join(', ')}</div>{/if}
@@ -230,6 +233,14 @@
 						</select>
 						보관한 뒤 지웁니다</span>
 				</label>
+				<label class="check">
+					<input type="checkbox" bind:checked={form.timeMachine} disabled={!writable} />
+					<span>Mac 의 Time Machine 백업 디스크로 쓰기 — 최대
+						<select bind:value={form.timeMachineGB} disabled={!writable || !form.timeMachine} aria-label="Time Machine 최대 크기">
+							{#each [...new Set([0, 250, 500, 1000, 2000, 4000, form.timeMachineGB])].sort((a, b) => a - b) as g (g)}<option value={g}>{g ? (g >= 1000 ? `${g / 1000}TB` : `${g}GB`) : '제한 없음'}</option>{/each}
+						</select></span>
+				</label>
+				{#if form.timeMachine}<p class="caption muted">Mac 의 시스템 설정 › Time Machine › 백업 디스크 추가에 이 공유가 나타납니다. 휴지통은 끄는 것을 권장합니다 (Time Machine 이 지운 오래된 백업이 휴지통에 쌓입니다).</p>{/if}
 				<label>
 					<span class="caption muted">접근</span>
 					<select bind:value={form.access} disabled={!writable}>

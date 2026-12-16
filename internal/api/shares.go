@@ -85,15 +85,17 @@ func shareError(w http.ResponseWriter, err error) {
 }
 
 type shareBody struct {
-	Name        string   `json:"name"`
-	Comment     string   `json:"comment"`
-	Access      string   `json:"access"`
-	Users       []string `json:"users"`
-	ReadUsers   []string `json:"readUsers"`
-	Storage     string   `json:"storage"` // array (default) | cache
-	Folder      string   `json:"folder"`  // inside the pool, e.g. data/movie; "" = the name
-	Recycle     bool     `json:"recycle"`
-	RecycleDays int      `json:"recycleDays"`
+	Name          string   `json:"name"`
+	Comment       string   `json:"comment"`
+	Access        string   `json:"access"`
+	Users         []string `json:"users"`
+	ReadUsers     []string `json:"readUsers"`
+	Storage       string   `json:"storage"` // array (default) | cache
+	Folder        string   `json:"folder"`  // inside the pool, e.g. data/movie; "" = the name
+	Recycle       bool     `json:"recycle"`
+	RecycleDays   int      `json:"recycleDays"`
+	TimeMachine   bool     `json:"timeMachine"`
+	TimeMachineGB int      `json:"timeMachineGB"`
 }
 
 func (b shareBody) share() config.Share {
@@ -101,7 +103,7 @@ func (b shareBody) share() config.Share {
 	if st == "array" {
 		st = ""
 	}
-	return config.Share{Name: b.Name, Comment: b.Comment, Access: b.Access, Users: b.Users, ReadUsers: b.ReadUsers, Storage: st, Folder: b.Folder, Recycle: b.Recycle, RecycleDays: b.RecycleDays}
+	return config.Share{Name: b.Name, Comment: b.Comment, Access: b.Access, Users: b.Users, ReadUsers: b.ReadUsers, Storage: st, Folder: b.Folder, Recycle: b.Recycle, RecycleDays: b.RecycleDays, TimeMachine: b.TimeMachine, TimeMachineGB: b.TimeMachineGB}
 }
 
 func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {

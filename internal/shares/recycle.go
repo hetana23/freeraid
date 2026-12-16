@@ -106,3 +106,42 @@ func (m *Manager) now() time.Time {
 	}
 	return m.Now()
 }
+
+// MeasureUsage adds up the space each share's folder takes (once a day:
+// walking every file wakes the disks). List shows the last result.
+func (m *Manager) MeasureUsage(ctx context.Context) error {
+	m.mu.Lock()
+	list := append([]config.Share(nil), m.shares...)
+	m.mu.Unlock()
+	if !m.PoolUp() {
+		return nil
+	}
+	got := map[string]uint64{}
+	for _, s := range list {
+		var n uint64
+		err := filepath.WalkDir(m.dir(s), func(_ string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if fi, err := d.Info(); err == nil && fi.Mode().IsRegular() {
+				if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+					n += uint64(st.Blocks) * 512 // the space taken, sparse files counted as they are
+				} else {
+					n += uint64(fi.Size())
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		got[s.Name] = n
+	}
+	m.mu.Lock()
+	m.usage, m.usageAt = got, m.now()
+	m.mu.Unlock()
+	return nil
+}

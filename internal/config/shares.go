@@ -32,6 +32,10 @@ type Share struct {
 	// (as Synology does) for RecycleDays days (0: 30).
 	Recycle     bool `yaml:"recycle,omitempty"`
 	RecycleDays int  `yaml:"recycle_days,omitempty"`
+	// TimeMachine offers the share to Macs as a Time Machine backup disk,
+	// limited to TimeMachineGB (0: no limit).
+	TimeMachine   bool `yaml:"time_machine,omitempty"`
+	TimeMachineGB int  `yaml:"time_machine_gb,omitempty"`
 }
 
 // RecycleFolder is the recycle bin inside a share (Synology's name, so a
@@ -171,6 +175,9 @@ func validateShares(shares []Share, users []ShareUser) error {
 			if err := ValidShareFolder(s.Folder, s.Storage); err != nil {
 				errs = append(errs, fmt.Errorf("shares: %s: %w", s.Name, err))
 			}
+		}
+		if s.TimeMachineGB < 0 || s.TimeMachineGB > 1<<20 {
+			errs = append(errs, fmt.Errorf("shares: %s: time_machine_gb must be 0..1048576", s.Name))
 		}
 		if s.RecycleDays < 0 || s.RecycleDays > 3650 {
 			errs = append(errs, fmt.Errorf("shares: %s: recycle_days must be 1..3650", s.Name))
