@@ -90,6 +90,8 @@ shares:
 - freeraidd 가 `/etc/exports.d/freeraid.exports` 를 쓰고 `exportfs -ra`. NFS 공유가 있을 때만 nfs-server 를 켜고, 어레이를 멈출 때 먼저 끈다
 - mergerfs(FUSE)는 NFS 가 쓸 장치 번호가 없어 `fsid=` 를 폴더 경로의 해시로 준다 (재시작해도 같아 클라이언트가 끊기지 않음)
 - NFSv3 도우미의 포트를 고정해 방화벽이 열 수 있게 한다: 111, 2049, 20048(mountd), 32765(statd), 32768(lockd)
+- **NFSv3 만** 쓴다 (`nfs.conf` `[nfsd] vers4=n`). v4 는 서버의 `/` 부터 경로를 찾는데, freeRaid 의 `/` 는 RAM 위 overlay 라 내보낼 수 없어 "No such file or directory" 로 실패하고, 리눅스 클라이언트는 그때 v3 으로 넘어가지 않는다. v4 를 끄면 클라이언트가 스스로 v3 을 쓴다 (실기기 확인 2026-12-16: 기본 옵션 마운트 → vers=3, 읽기·쓰기, /mnt/user 에서 198MB/s)
+- 풀(mergerfs)은 `noforget` 으로 마운트한다 (오래 마운트한 NFS 클라이언트의 "stale file handle" 방지)
 
 ## 6.4 디스크 배치 규칙 (2026-12-16)
 

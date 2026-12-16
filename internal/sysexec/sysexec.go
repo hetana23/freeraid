@@ -68,6 +68,12 @@ var allowed = map[string]bool{
 	"ip":          true,
 	"journalctl":  true,
 	"ping":        true,
+	// VM snapshots and clones: cp --reflink of the VM's files.
+	"cp": true,
+	// NFS shares: re-read /etc/exports.d.
+	"exportfs": true,
+	// Network import: the old NAS's share list (password in a 0600 file).
+	"smbclient": true,
 }
 
 // Result is a finished command.

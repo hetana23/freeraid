@@ -30,8 +30,8 @@ func TestSnapshotsAndClone(t *testing.T) {
 	vm := filepath.Join(e.p.Domains, "ubuntu")
 	os.WriteFile(filepath.Join(vm, "vars.fd"), []byte("before"), 0o644)
 	snap, err := e.m.TakeSnapshot(ctx, "ubuntu", "업데이트 전")
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || snap.DiskGB != 20 {
+		t.Fatal(snap, err)
 	}
 	// Later: the disk grew and the variables changed; then back.
 	up := v

@@ -107,7 +107,8 @@ func (m *Manager) Snapshots(name string) ([]Snapshot, error) {
 
 // TakeSnapshot saves a stopped VM's state.
 func (m *Manager) TakeSnapshot(ctx context.Context, name, label string) (Snapshot, error) {
-	if _, _, err := m.stopped(ctx, name); err != nil {
+	v, _, err := m.stopped(ctx, name)
+	if err != nil {
 		return Snapshot{}, err
 	}
 	p, _ := m.Locate()
@@ -131,7 +132,7 @@ func (m *Manager) TakeSnapshot(ctx context.Context, name, label string) (Snapsho
 	if label != "" {
 		_ = os.WriteFile(filepath.Join(dir, "label"), []byte(label+"\n"), 0o644)
 	}
-	return Snapshot{ID: id, Time: now.Format(time.RFC3339), Label: label}, nil
+	return Snapshot{ID: id, Time: now.Format(time.RFC3339), Label: label, DiskGB: v.DiskGB}, nil
 }
 
 // RestoreSnapshot puts a stopped VM back to a snapshot. Its files now are
