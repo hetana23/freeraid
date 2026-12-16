@@ -21,14 +21,14 @@
 	let notice = $state('');
 	const measure = () => api.dockerSpace().then((s) => (space = s), () => {});
 	$effect(() => {
-		api.appSettings().then((s) => ((saved = JSON.stringify({ ...s, lanTaken: undefined })), (st = s)), () => (missing = true));
+		api.appSettings().then((s) => ((saved = JSON.stringify({ ...s, lanTaken: undefined, leftover: undefined, leftoverBytes: undefined })), (st = s)), () => (missing = true));
 		measure();
 	});
 
 	// Saved half a second after the last change. Switching Docker off asks.
 	let ask = $state(false);
 	$effect(() => {
-		const now = JSON.stringify(st ? { ...st, lanTaken: undefined } : st);
+		const now = JSON.stringify(st ? { ...st, lanTaken: undefined, leftover: undefined, leftoverBytes: undefined } : st);
 		if (!st || !saved || now === saved) return;
 		if (!st.enabled && JSON.parse(saved).enabled) {
 			ask = true;
@@ -46,7 +46,7 @@
 			error = e instanceof Error ? e.message : String(e);
 			// Saved, but the network was not changed under its apps: keep it.
 			if (error.startsWith('설정은 저장했지만')) saved = now;
-			else st = { ...JSON.parse(saved), lanTaken: st?.lanTaken };
+			else st = { ...JSON.parse(saved), lanTaken: st?.lanTaken, leftover: st?.leftover, leftoverBytes: st?.leftoverBytes };
 			return;
 		}
 		saved = now;
@@ -60,6 +60,20 @@
 		if (st && JSON.parse(saved).enabled) st.enabled = true;
 	}
 
+	let moving = $state(false);
+	async function moveToSSD() {
+		if (!confirm('앱을 잠깐 멈추고 앱 폴더를 SSD 로 옮길까요?\n\n복사가 끝난 앱만 데이터 디스크의 예전 폴더를 지웁니다. SSD 에 이미 있던 폴더는 <앱>.before-move 로 남겨 둡니다.')) return;
+		moving = true;
+		error = notice = '';
+		try {
+			await api.moveAppData();
+			notice = '옮기는 중입니다 — 하단 상태 바에 진행 상황이 보입니다';
+			if (st) st.leftover = [];
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+		moving = false;
+	}
 	let cleaning = $state(false);
 	async function clean() {
 		cleaning = true;
@@ -125,6 +139,14 @@
 					<div class="pair"><span>앱 폴더 위치</span><span>{space ? place : '—'}</span></div>
 				</div>
 			</Card>
+			{#if st.leftover?.length}
+				<Card title="SSD 로 옮길 앱 폴더">
+					<div class="rows">
+						<div><p>SSD 풀을 만들기 전의 앱 폴더가 데이터 디스크에 남아 있습니다 ({st.leftover.join(', ')} · {bytes(st.leftoverBytes ?? 0)}). 앱은 지금 SSD 의 폴더를 쓰므로, 예전 설정과 데이터를 쓰려면 옮기세요. 옮기면 디스크도 잠들 수 있습니다.</p></div>
+						<div class="pair"><span></span><span class="act"><Button variant="primary" disabled={!can || moving} onclick={moveToSSD}>{moving ? '시작하는 중…' : 'SSD 로 옮기기'}</Button></span></div>
+					</div>
+				</Card>
+			{/if}
 			<Card title="업데이트">
 				<div class="rows">
 					<div><span>새 버전 확인</span><ScheduleInput label="새 버전 확인 일정" bind:value={st.updateCheck} disabled={!can} /></div>

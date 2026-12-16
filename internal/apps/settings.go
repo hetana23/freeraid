@@ -20,6 +20,10 @@ type Settings struct {
 	LAN *config.AppsLAN `json:"lan"`
 	// LANTaken are the addresses apps use there (read only).
 	LANTaken []string `json:"lanTaken,omitempty"`
+	// Leftover app folders on the data disk after an SSD pool was added
+	// (read only), and their size.
+	Leftover      []string `json:"leftover,omitempty"`
+	LeftoverBytes int64    `json:"leftoverBytes,omitempty"`
 }
 
 // Settings returns the effective values.

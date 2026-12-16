@@ -39,7 +39,8 @@ export const jobKindLabel: Record<string, string> = {
 	'shr-try': '시놀로지 디스크 시험',
 	'keep-shr': '시놀로지 디스크 이어 쓰기',
 	update: 'OS 업데이트 준비',
-	'app-backup': '앱 데이터 백업'
+	'app-backup': '앱 데이터 백업',
+	'app-move': '앱 폴더를 SSD 로 옮기기'
 };
 
 export const jobStateLabel: Record<string, string> = {

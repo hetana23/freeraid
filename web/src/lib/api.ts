@@ -285,6 +285,9 @@ export interface AppSettings {
 	// Apps may take their own address on the home network (Unraid's br0).
 	lan: AppsLAN | null;
 	lanTaken?: string[]; // addresses apps use there (read only)
+	// App folders left on the data disk after an SSD pool was added (read only).
+	leftover?: string[];
+	leftoverBytes?: number;
 }
 
 export interface AppsLAN {
@@ -764,6 +767,7 @@ export const api = {
 	pruneImages: () => post('/system/docker-prune'),
 	appSettings: () => get<AppSettings>('/apps/settings'),
 	setAppSettings: (v: AppSettings) => post('/apps/settings', v, 'PUT'),
+	moveAppData: () => post('/apps/move-appdata'),
 	storageSettings: () => get<StorageSettings>('/storage/settings'),
 	setStorageSettings: (v: StorageSettings) => post<StorageSettings>('/storage/settings', v, 'PUT'),
 	shutdown: () => post('/system/shutdown'),

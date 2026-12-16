@@ -253,6 +253,7 @@ func run() error {
 			return !strings.HasPrefix(name, "loop") // not a disk it knows
 		}
 		appsMgr.SetConfig(cfg.Apps, *cfgPath)
+		appsMgr.DiskAppData = b.DiskAppData
 		appsMgr.BackupRoot = func() (string, error) {
 			if !isMountPoint(b.PoolMount()) {
 				return "", errors.New("어레이가 시작되지 않았습니다")

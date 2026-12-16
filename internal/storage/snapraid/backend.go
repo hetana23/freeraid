@@ -392,6 +392,21 @@ func (b *Backend) AppPaths() (dataRoot, appData string, err error) {
 	return filepath.Join(root, "docker"), filepath.Join(root, "appdata"), nil
 }
 
+// DiskAppData is where app folders are without an SSD pool (data disk 1),
+// "" when that disk is not mounted.
+func (b *Backend) DiskAppData() string {
+	if len(b.layout.Data) == 0 {
+		return ""
+	}
+	d := b.layout.Data[0]
+	if mounts, _ := b.mounts(); mounts == nil {
+		return ""
+	} else if _, up := mounts[d.Dir]; !up {
+		return ""
+	}
+	return filepath.Join(b.root+d.Dir, "system", "appdata")
+}
+
 // PoolMount is where the mergerfs pool is mounted (/mnt/user).
 func (b *Backend) PoolMount() string { return b.layout.Pool.Mount }
 

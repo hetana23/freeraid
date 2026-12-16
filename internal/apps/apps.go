@@ -151,6 +151,9 @@ type Manager struct {
 	// BackupRoot is where appdata backups go (on the parity-protected
 	// pool); an error means the pool is not up.
 	BackupRoot func() (string, error)
+	// DiskAppData is where app folders are without an SSD pool (data disk
+	// 1), to find the ones left there after a pool was added. nil: none.
+	DiskAppData func() string
 	BackupKeep int // backups kept per app (Backup with keep 0)
 	now        func() time.Time
 

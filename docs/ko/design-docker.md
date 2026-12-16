@@ -40,7 +40,7 @@
 ```
 
 - **compose 프로젝트 폴더 = 그 앱의 appdata 폴더.** compose 파일은 USB 에 있지만 `./config` 같은 상대 경로는 `/mnt/cache/appdata/<앱>/config` 가 된다 (USB 에 데이터가 쌓이는 일 없음). 변수 `APPDATA`, `PUID`(65534), `PGID`(100), `TZ` 는 freeraidd 가 채워 주고, 사용자의 `.env` 가 우선
-- 캐시가 없으면 Docker 데이터와 appdata 는 `/mnt/disk1/system/docker`, `/mnt/disk1/system/appdata` — `system/` 은 SnapRAID 에서 제외. 캐시를 나중에 만들면 data-root 가 캐시로 바뀌어 이미지는 다시 받는다 (appdata 옮기기는 아직 수동)
+- 캐시가 없으면 Docker 데이터와 appdata 는 `/mnt/disk1/system/docker`, `/mnt/disk1/system/appdata` — `system/` 은 SnapRAID 에서 제외. 캐시를 나중에 만들면 data-root 가 캐시로 바뀌어 이미지는 다시 받는다. 데이터 디스크에 남은 앱 폴더는 Docker 설정의 "SSD 로 옮기기" 로 옮긴다 (2026-12-16): 실행 중인 앱을 잠깐 멈추고 앱마다 `rsync -aHAX` 로 복사한 뒤 성공한 것만 예전 폴더를 지운다. SSD 에 이미 생긴 폴더는 `<앱>.before-move` 로 남긴다. 예전 Docker data-root(`/mnt/disk1/system/docker`)는 이름 있는 볼륨이 있을 수 있어 지우지 않는다
 - 캐시가 설정돼 있는데 연결되지 않았으면 엔진을 켜지 않는다 (대시보드 경고)
 - appdata 를 HDD 에 두면 앱이 계속 읽고 써서 디스크가 잠들지 못한다 → **SSD 캐시 풀을 강하게 권장**. 캐시 풀(ROADMAP 3단계)이 Docker 의 선행 작업
 - 앱에 연결할 수 있는 폴더는 `/mnt/user/<공유>`, `/mnt/cache/appdata/<앱>` 로 제한 (`/`, `/boot`, `/etc` 연결은 경고 후 고급 모드에서만)
@@ -97,7 +97,6 @@ Unraid 의 구성을 따르되, 처음 쓰는 사람은 기본값만으로 설�
 ## 8. 남은 것
 
 - 앱 폴더(appdata) 위치 바꾸기, 앱 로그 크기 바꾸기 (지금은 컨테이너마다 30 MB)
-- 캐시를 나중에 만들었을 때 기존 appdata 를 캐시로 옮기는 마법사
 - 앱별 자동 업데이트 선택, 백업에서 되돌리기 화면
 - Docker 를 systemd-sysext 로 분리 (이미지 크기)
 

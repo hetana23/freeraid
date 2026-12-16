@@ -37,6 +37,17 @@ func (s *Server) routeApps() {
 	s.mux.HandleFunc("POST /api/v1/apps/check-updates", s.withApps(s.checkAppUpdates))
 	s.mux.HandleFunc("POST /api/v1/apps/{name}/update", s.withApps(s.updateAppImages))
 	s.mux.HandleFunc("POST /api/v1/apps/backup", s.withApps(s.backupApps))
+	s.mux.HandleFunc("POST /api/v1/apps/move-appdata", s.withApps(func(w http.ResponseWriter, _ *http.Request) {
+		if names, _ := s.apps.Leftover(); len(names) == 0 {
+			writeError(w, http.StatusConflict, "옮길 앱 폴더가 없습니다")
+			return
+		}
+		s.runJob(w, "app-move", func(ctx context.Context, report func(storage.Progress)) error {
+			return s.apps.MoveAppData(ctx, func(line string) {
+				report(storage.Progress{Indefinite: true, Message: line, LogLine: line})
+			})
+		})
+	}))
 	// Publish ports on a container other apps go through (a VPN).
 	s.mux.HandleFunc("POST /api/v1/app-ports", s.withApps(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -49,7 +60,9 @@ func (s *Server) routeApps() {
 		appError(w, s.apps.OpenPorts(r.Context(), body.Container, body.Ports), http.StatusAccepted)
 	}))
 	s.mux.HandleFunc("GET /api/v1/apps/settings", s.withApps(func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, s.apps.Settings())
+		st := s.apps.Settings()
+		st.Leftover, st.LeftoverBytes = s.apps.Leftover() // walks the folders: only here
+		writeJSON(w, http.StatusOK, st)
 	}))
 	s.mux.HandleFunc("PUT /api/v1/apps/settings", s.withApps(func(w http.ResponseWriter, r *http.Request) {
 		body := s.apps.Settings() // what the request leaves out stays
