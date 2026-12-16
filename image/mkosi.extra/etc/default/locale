@@ -1,2 +1,0 @@
-# The system language (sshd sessions read it through pam_env).
-LANG=C.UTF-8
