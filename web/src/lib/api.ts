@@ -173,7 +173,9 @@ export interface App {
 	name: string;
 	image: string;
 	webUrl: string;
-	state: 'running' | 'stopped' | 'partial' | 'starting' | 'error';
+	state: 'running' | 'paused' | 'stopped' | 'partial' | 'starting' | 'error';
+	health?: 'healthy' | 'unhealthy' | 'starting'; // containers with a health check
+	webPath?: string; // follows the port in the web page's address
 	cpuPercent: number;
 	memBytes: number;
 	updateAvailable: boolean;
@@ -347,6 +349,11 @@ export interface AppForm {
 	https: boolean;
 	lan?: boolean; // an address of its own on the home network
 	lanIp?: string;
+	cpuset?: string; // the CPUs it may use, "0-3"
+	memLimit?: string; // "2g"
+	webui?: string; // http://[IP]:[PORT:8080]/admin
+	after?: string[] | null; // apps to start first
+	delay?: number; // seconds to wait after starting it
 	shared?: boolean; // apps find it by name (the freeraid network)
 }
 
@@ -771,5 +778,7 @@ export const api = {
 	confirmNetwork: (token: string) => post('/system/network/confirm', { token }),
 	cancelNetwork: (token: string) => post('/system/network/cancel', { token }),
 	startApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/start`),
+	pauseApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/pause`),
+	resumeApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/resume`),
 	stopApp: (name: string) => post(`/apps/${encodeURIComponent(name)}/stop`)
 };

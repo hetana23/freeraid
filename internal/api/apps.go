@@ -58,6 +58,11 @@ func (s *Server) routeApps() {
 		}
 		appError(w, s.apps.SaveSettings(body), http.StatusNoContent)
 	}))
+	for path, paused := range map[string]bool{"pause": true, "resume": false} {
+		s.mux.HandleFunc("POST /api/v1/apps/{name}/"+path, s.withApps(func(w http.ResponseWriter, r *http.Request) {
+			appError(w, s.apps.SetPaused(r.Context(), r.PathValue("name"), paused), http.StatusAccepted)
+		}))
+	}
 	s.mux.HandleFunc("POST /api/v1/apps/{name}/restart", s.withApps(func(w http.ResponseWriter, r *http.Request) {
 		appError(w, s.apps.Restart(r.Context(), r.PathValue("name")), http.StatusAccepted)
 	}))

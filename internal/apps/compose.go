@@ -46,6 +46,10 @@ type Report struct {
 	// listens on there (x-freeraid.ports): that app publishes them.
 	Joins  []string `json:"joins,omitempty"`
 	Inside []int    `json:"-"`
+	// x-freeraid.webui, after and delay.
+	WebUI string   `json:"-"`
+	After []string `json:"-"`
+	Delay int      `json:"-"`
 	// The LAN network (an address of its own on the home network): the
 	// fixed addresses asked for.
 	UsesLAN bool     `json:"-"`
@@ -97,7 +101,31 @@ type composeFile struct {
 	Ext struct {
 		Ports []any `yaml:"ports"` // 8123 or "1900/udp"
 		HTTPS bool  `yaml:"https"` // the web page speaks HTTPS
+		// WebUI is the web page's address, as in Unraid's templates:
+		// http://[IP]:[PORT:8080]/admin (the port inside the container).
+		WebUI string `yaml:"webui"`
+		// After are apps to start first; Delay the seconds to wait after
+		// starting this one before the next (Unraid's start order).
+		After []string `yaml:"after"`
+		Delay int      `yaml:"delay"`
 	} `yaml:"x-freeraid"`
+}
+
+var webUIRE = regexp.MustCompile(`^(https?)://\[IP\](?::\[PORT:(\d{1,5})\]|:(\d{1,5}))?(/[^\s]*)?$`)
+
+// webUI reads x-freeraid.webui: the scheme, the port inside the container
+// (0: the usual web port) and the path.
+func webUI(s string) (tls bool, port int, path string, ok bool) {
+	m := webUIRE.FindStringSubmatch(strings.TrimSpace(s))
+	if m == nil {
+		return false, 0, "", false
+	}
+	p := m[2]
+	if p == "" {
+		p = m[3]
+	}
+	port, _ = strconv.Atoi(p)
+	return m[1] == "https", port, m[4], port <= 65535
 }
 
 // hostPorts reads x-freeraid.ports.
@@ -136,6 +164,13 @@ func analyze(text string) Report {
 	}
 	sort.Strings(r.Services)
 	r.HTTPS = f.Ext.HTTPS
+	r.WebUI, r.After, r.Delay = f.Ext.WebUI, f.Ext.After, f.Ext.Delay
+	if _, _, _, ok := webUI(r.WebUI); r.WebUI != "" && !ok {
+		r.Errors = append(r.Errors, fmt.Sprintf("x-freeraid.webui %q: http://[IP]:[PORT:8080]/경로 처럼 적으세요", r.WebUI))
+	}
+	if r.Delay < 0 || r.Delay > 600 {
+		r.Errors = append(r.Errors, "x-freeraid.delay 는 0~600 초입니다")
+	}
 	seen := map[int]string{}
 	host := false
 	// File order, so "the first port in the file" (the web page) is really

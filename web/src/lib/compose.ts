@@ -36,11 +36,18 @@ export interface SimpleApp {
 	hostname: string;
 	privileged: boolean;
 	https: boolean; // the web page speaks HTTPS
+	cpuset: string; // the CPUs it may use, "0-3" ('' all)
+	memLimit: string; // "2g" ('' no limit)
+	// The app's own one only (x-freeraid): the web page's address as in
+	// Unraid's templates, the apps to start first, seconds to wait after.
+	webui: string;
+	after: string[];
+	delay: number;
 }
 
 export const emptyApp = (): SimpleApp => ({
 	name: '', image: '', network: '', ip: '', shared: false, dependsOn: [], ports: [], folders: [], env: [], devices: [], capAdd: [], security: [],
-	shmSize: '', hostname: '', privileged: false, https: false
+	shmSize: '', hostname: '', privileged: false, https: false, cpuset: '', memLimit: '', webui: '', after: [], delay: 0
 });
 
 // YAML double-quoted scalar: always safe for ports ("8080:80" would
@@ -122,10 +129,15 @@ export function toComposeAll(apps: SimpleApp[]): string {
 	const nets = [...(list.some((a) => a.network === 'lan') ? ['lan'] : []), ...(list.some(sharing) ? ['freeraid'] : [])];
 	if (nets.length) lines.push('networks:', ...nets.flatMap((n) => [`  ${n}:`, '    external: true']));
 	const declared = list.filter((a) => a.network === 'host' || a.network === 'lan' || joined(a)).flatMap((a) => a.ports.filter((p) => p.container.trim()).map((p) => q(p.container.trim() + (p.proto === 'udp' ? '/udp' : ''))));
-	if (declared.length || list[0].https) {
+	const own = list[0];
+	const after = own.after.filter((x) => x.trim());
+	if (declared.length || own.https || own.webui.trim() || after.length || own.delay > 0) {
 		lines.push('x-freeraid:');
 		if (declared.length) lines.push(`  ports: [${declared.join(', ')}]`);
-		if (list[0].https) lines.push('  https: true');
+		if (own.https) lines.push('  https: true');
+		if (own.webui.trim()) lines.push(`  webui: ${q(own.webui.trim())}`);
+		if (after.length) lines.push(`  after: [${after.map(q).join(', ')}]`);
+		if (own.delay > 0) lines.push(`  delay: ${Math.min(600, Math.floor(own.delay))}`);
 	}
 	return lines.join('\n') + '\n';
 }
@@ -146,6 +158,8 @@ function service(a: SimpleApp, lines: string[]) {
 	} else if (sharing(a)) lines.push('    networks:', '      - "default"', '      - "freeraid"');
 	list('depends_on', a.dependsOn);
 	if (a.shmSize.trim()) lines.push(`    shm_size: ${q(a.shmSize.trim())}`);
+	if (a.cpuset.trim()) lines.push(`    cpuset: ${q(a.cpuset.trim())}`);
+	if (a.memLimit.trim()) lines.push(`    mem_limit: ${q(a.memLimit.trim())}`);
 	list('cap_add', a.capAdd);
 	list('security_opt', a.security);
 	list('environment', a.env.filter((e) => e.name.trim()).map((e) => `${e.name.trim()}=${escapeValue(e.value)}`));
@@ -163,7 +177,8 @@ const sharing = (a: SimpleApp) => a.shared && (a.network === '' || a.network ===
 export function fromForm(name: string, f: AppForm): SimpleApp | null {
 	const a: SimpleApp = {
 		...emptyApp(), name, image: f.image, network: f.lan ? 'lan' : (f.network ?? ''), ip: f.lanIp ?? '', shared: !!f.shared, dependsOn: f.dependsOn ?? [], devices: f.devices ?? [], capAdd: f.capAdd ?? [],
-		security: f.security ?? [], shmSize: f.shmSize, hostname: f.hostname, privileged: f.privileged, https: f.https
+		security: f.security ?? [], shmSize: f.shmSize, hostname: f.hostname, privileged: f.privileged, https: f.https,
+		cpuset: f.cpuset ?? '', memLimit: f.memLimit ?? '', webui: f.webui ?? '', after: f.after ?? [], delay: f.delay ?? 0
 	};
 	const port = (text: string, host: string) => {
 		const [container, proto = 'tcp'] = text.split('/');

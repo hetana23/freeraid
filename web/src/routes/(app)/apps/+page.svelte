@@ -17,6 +17,7 @@
 	import FileText from '@lucide/svelte/icons/file-text';
 	import Play from '@lucide/svelte/icons/play';
 	import Square from '@lucide/svelte/icons/square';
+	import Pause from '@lucide/svelte/icons/pause';
 	import RotateCw from '@lucide/svelte/icons/rotate-cw';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Trash from '@lucide/svelte/icons/trash-2';
@@ -50,14 +51,15 @@
 	const each = (l: App[], fn: (name: string) => Promise<unknown>, done: string) => run(() => Promise.all(l.map((a) => fn(a.name))), done);
 
 	const isOn = (a: App) => a.state === 'running' || a.state === 'partial';
-	const stateLabel: Record<App['state'], string> = { running: '실행 중', stopped: '정지', partial: '일부만 실행 중', starting: '작업 중', error: '오류' };
+	const stateLabel: Record<App['state'], string> = { running: '실행 중', paused: '일시 정지', stopped: '정지', partial: '일부만 실행 중', starting: '작업 중', error: '오류' };
 	const opLabel: Record<string, string> = {
-		install: '설치 중', update: '업데이트 중', start: '시작 중', stop: '정지 중', restart: '다시 시작 중', remove: '지우는 중', backup: '백업 중'
+		install: '설치 중', update: '업데이트 중', start: '시작 중', stop: '정지 중', pause: '일시 정지 중', unpause: '계속하는 중', restart: '다시 시작 중', remove: '지우는 중', backup: '백업 중'
 	};
-	const web = (a: App) => `${a.webTls ? 'https' : 'http'}://${a.address || location.hostname}:${a.webPort}`;
+	const web = (a: App) => `${a.webTls ? 'https' : 'http'}://${a.address || location.hostname}:${a.webPort}${a.webPath ?? ''}`;
+	const healthLabel = { healthy: '정상', unhealthy: '이상 있음', starting: '확인 중' };
 
 	let on = $derived(list.filter(isOn));
-	let stopped = $derived(list.filter((a) => !isOn(a) && !a.op));
+	let stopped = $derived(list.filter((a) => !isOn(a) && !a.op && a.state !== 'paused'));
 	let outdated = $derived(list.filter((a) => a.updateAvailable));
 	let sum = (f: (a: App) => number) => on.reduce((n, a) => n + f(a), 0);
 	let memTotal = $derived(system.data?.memTotalBytes ?? 0);
@@ -144,7 +146,7 @@
 									<AppIcon image={a.image} name={a.name} />
 									<span>
 										<strong>{a.name}</strong>
-										<small class={a.op ? 'warn' : isOn(a) ? 'ok' : a.error ? 'danger' : 'muted'}>{a.op ? opLabel[a.op] : stateLabel[a.state]}{(a.services ?? 0) > 1 ? ` (${a.running}/${a.services})` : ''}</small>
+										<small class={a.op ? 'warn' : isOn(a) ? 'ok' : a.error ? 'danger' : 'muted'}>{a.op ? opLabel[a.op] : stateLabel[a.state]}{(a.services ?? 0) > 1 ? ` (${a.running}/${a.services})` : ''}{#if a.health && isOn(a)}<span class={a.health === 'healthy' ? 'ok' : a.health === 'unhealthy' ? 'danger' : 'warn'} title="앱이 스스로 하는 상태 검사(healthcheck)"> · {healthLabel[a.health]}</span>{/if}</small>
 									</span>
 								</button>
 								{#if menu === a.name}
@@ -158,6 +160,10 @@
 										{#if isOn(a)}
 											<button type="button" role="menuitem" disabled={!can || !!a.op} onclick={() => run(() => api.stopApp(a.name))}><Square /> 정지</button>
 											<button type="button" role="menuitem" disabled={!can || !!a.op} onclick={() => run(() => api.restartApp(a.name))}><RotateCw /> 다시 시작</button>
+											<button type="button" role="menuitem" disabled={!can || !!a.op} title="메모리에 둔 채 멈춥니다. 계속하면 하던 데서 이어 갑니다" onclick={() => run(() => api.pauseApp(a.name))}><Pause /> 일시 정지</button>
+										{:else if a.state === 'paused'}
+											<button type="button" role="menuitem" disabled={!can || !!a.op} onclick={() => run(() => api.resumeApp(a.name))}><Play /> 계속</button>
+											<button type="button" role="menuitem" disabled={!can || !!a.op} onclick={() => run(() => api.stopApp(a.name))}><Square /> 정지</button>
 										{:else}
 											<button type="button" role="menuitem" disabled={!can || !!a.op || off} onclick={() => run(() => api.startApp(a.name))}><Play /> 시작</button>
 										{/if}

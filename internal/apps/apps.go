@@ -107,6 +107,11 @@ type App struct {
 	// Address is its own address on the home network (the LAN network):
 	// the web page is there, not on the NAS.
 	Address string `json:"address,omitempty"`
+	// WebPath follows the port in the web page's address (x-freeraid.webui).
+	WebPath string `json:"webPath,omitempty"`
+	// Health of its containers with a health check: healthy, unhealthy or
+	// starting ("" without one); Paused: all running ones are paused.
+	Health string `json:"health,omitempty"`
 }
 
 // Link is a published port.
@@ -428,6 +433,14 @@ func (m *Manager) Start(ctx context.Context) error {
 		if err := m.compose(ctx, p, n, "up", "-d", "--remove-orphans"); err != nil {
 			m.setErr(n, err)
 			slog.Error("app did not start", "app", n, "err", err)
+			continue
+		}
+		if d := m.delay(n); d > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Duration(d) * time.Second):
+			}
 		}
 	}
 	return nil
@@ -635,9 +648,39 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 			}
 			a.WebTLS = r.HTTPS || a.WebPort == 443
 		}
+		if tls, port, path, ok := webUI(r.WebUI); ok && r.WebUI != "" {
+			a.WebPath, a.WebTLS = path, tls
+			if port > 0 {
+				a.WebPort = 0
+				if a.Address != "" || a.Host {
+					a.WebPort = port
+				}
+				for _, l := range a.Links {
+					if l.App == port && l.Type != "udp" {
+						a.WebPort = l.Host
+					}
+				}
+			}
+		}
+		paused := 0
+		for _, c := range cs {
+			if c.State == "paused" {
+				paused++
+			}
+			switch {
+			case strings.Contains(c.Status, "(unhealthy)"):
+				a.Health = "unhealthy"
+			case strings.Contains(c.Status, "(health: starting)") && a.Health != "unhealthy":
+				a.Health = "starting"
+			case strings.Contains(c.Status, "(healthy)") && a.Health == "":
+				a.Health = "healthy"
+			}
+		}
 		switch {
 		case a.Op != "":
 			a.State = "starting"
+		case paused > 0 && a.Running == 0:
+			a.State = "paused"
 		case a.Services > 0 && a.Running == a.Services:
 			a.State = "running"
 		case a.Running > 0:
@@ -686,6 +729,11 @@ func (m *Manager) Check(ctx context.Context, in Input, update bool) (Report, err
 	r := analyze(in.Compose)
 	m.checkJoins(in.Name, &r)
 	m.checkNetworks(in.Name, &r)
+	for _, n := range r.After {
+		if n == in.Name || !m.exists(n) {
+			r.Errors = append(r.Errors, fmt.Sprintf("x-freeraid.after: 앱 %s 가 없습니다", n))
+		}
+	}
 	// Ports the other apps already publish.
 	others := map[int]string{}
 	for _, n := range m.Names() {
@@ -862,7 +910,27 @@ func (m *Manager) SetRunning(ctx context.Context, name string, running bool) err
 		if err != nil {
 			return err
 		}
+		_ = m.compose(ctx, p, name, "unpause") // a paused one cannot stop
 		return m.compose(ctx, p, name, "stop")
+	})
+}
+
+// SetPaused pauses or resumes a running app's containers (Unraid's pause):
+// they keep their memory and continue where they were.
+func (m *Manager) SetPaused(_ context.Context, name string, paused bool) error {
+	if !m.exists(name) {
+		return ErrNotFound
+	}
+	op := "unpause"
+	if paused {
+		op = "pause"
+	}
+	return m.background(name, op, func(ctx context.Context) error {
+		p, err := m.Locate()
+		if err != nil {
+			return err
+		}
+		return m.compose(ctx, p, name, op)
 	})
 }
 
@@ -876,6 +944,7 @@ func (m *Manager) Restart(_ context.Context, name string) error {
 		if err != nil {
 			return err
 		}
+		_ = m.compose(ctx, p, name, "unpause")
 		if err := m.compose(ctx, p, name, "restart"); err != nil {
 			return err
 		}

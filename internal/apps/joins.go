@@ -84,7 +84,7 @@ func (m *Manager) startOrder(names []string) []string {
 		if slices.Contains(out, n) || depth > len(names) { // a loop: give up on order
 			return
 		}
-		for _, d := range m.joins(n) {
+		for _, d := range append(m.joins(n), m.after(n)...) {
 			if slices.Contains(names, d) {
 				visit(d, depth+1)
 			}
@@ -258,4 +258,16 @@ func addPorts(text, svc string, ports []string) (string, error) {
 		add = append(add, strings.Repeat(" ", ki+2)+`- "`+p+`"`)
 	}
 	return strings.Join(slices.Insert(lines, at, add...), "\n"), nil
+}
+
+// after: the apps an app starts after (x-freeraid.after).
+func (m *Manager) after(app string) []string {
+	data, _ := os.ReadFile(filepath.Join(m.appDir(app), "compose.yaml"))
+	return analyze(string(data)).After
+}
+
+// delay: seconds to wait after starting an app (x-freeraid.delay).
+func (m *Manager) delay(app string) int {
+	data, _ := os.ReadFile(filepath.Join(m.appDir(app), "compose.yaml"))
+	return analyze(string(data)).Delay
 }

@@ -43,6 +43,28 @@
 	let name = $state(edit);
 	let autostart = $state(true);
 	let advanced = $state(false);
+	// CPU pinning as Unraid shows it: one box per CPU thread.
+	let cores = $derived(system.data?.cpuCores ?? 0);
+	function cpuList(set: string): number[] {
+		return set.split(',').flatMap((part) => {
+			const [a, b = a] = part.trim().split('-').map(Number);
+			return Number.isInteger(a) && Number.isInteger(b) && b >= a ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [];
+		});
+	}
+	function cpuSet(list: number[]): string {
+		const out: string[] = [];
+		for (const n of [...new Set(list)].sort((x, y) => x - y)) {
+			const last = out.at(-1)?.split('-');
+			if (last && Number(last.at(-1)) === n - 1) out[out.length - 1] = `${last[0]}-${n}`;
+			else out.push(String(n));
+		}
+		return out.join(',');
+	}
+	function toggleCPU(n: number) {
+		const on = cpuList(c.cpuset);
+		c.cpuset = cpuSet(on.includes(n) ? on.filter((x) => x !== n) : [...on, n]);
+		if (cpuList(c.cpuset).length === cores) c.cpuset = ''; // all: no pinning
+	}
 	let text = $state(''); // the compose file
 	let env = $state('');
 	let error = $state('');
@@ -536,6 +558,47 @@
 							<small>그래픽카드(/dev/dri)나 USB 장치를 앱에 연결합니다.</small>
 						</div>
 					{/each}
+					{#if advanced}
+						{#if cores > 1}
+							<div class="f">
+								<span class="lab">CPU</span>
+								<div class="cpus" role="group" aria-label="쓸 CPU">
+									{#each Array.from({ length: cores }, (_, i) => i) as n (n)}
+										<label class="cpu"><input type="checkbox" checked={!c.cpuset || cpuList(c.cpuset).includes(n)} onchange={() => (c.cpuset ? toggleCPU(n) : (c.cpuset = cpuSet(Array.from({ length: cores }, (_, i) => i).filter((x) => x !== n))))} /> {n}</label>
+									{/each}
+								</div>
+								<small>{c.cpuset ? `CPU ${c.cpuset} 만 씁니다.` : '모든 CPU 를 씁니다. 끄면 그 CPU 는 이 앱이 쓰지 않습니다 (VM 과 나눌 때).'}</small>
+							</div>
+						{/if}
+						<div class="f">
+							<label for="mem">메모리 제한</label>
+							<input id="mem" bind:value={c.memLimit} placeholder="제한 없음 (예: 2g, 512m)" spellcheck="false" />
+							<small>넘으면 앱이 다시 시작됩니다.</small>
+						</div>
+						{#if cur < 0}
+							<div class="f">
+								<label for="webui">웹 화면 주소</label>
+								<input id="webui" bind:value={f.webui} placeholder="자동 (예: http://[IP]:[PORT:8080]/admin)" spellcheck="false" />
+								<small>Unraid 템플릿과 같은 형식입니다. [PORT:번호] 는 앱 안의 포트입니다.</small>
+							</div>
+							{#if others.length}
+								<div class="f">
+									<span class="lab">먼저 켤 앱</span>
+									<div class="cpus">
+										{#each others as o (o.name)}
+											<label class="cpu"><input type="checkbox" checked={f.after.includes(o.name)} onchange={() => (f.after = f.after.includes(o.name) ? f.after.filter((x) => x !== o.name) : [...f.after, o.name])} /> {o.name}</label>
+										{/each}
+									</div>
+									<small>NAS 를 켤 때 고른 앱이 먼저 켜진 뒤 이 앱을 켭니다.</small>
+								</div>
+							{/if}
+							<div class="f">
+								<label for="delay">시작 후 대기</label>
+								<input id="delay" type="number" min="0" max="600" bind:value={f.delay} />
+								<small>NAS 를 켤 때 이 앱을 켠 뒤 다음 앱까지 기다리는 초입니다.</small>
+							</div>
+						{/if}
+					{/if}
 				{/if}
 
 				<div class="f">
@@ -581,6 +644,19 @@
 {/if}
 
 <style>
+	.cpus {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--sp-1) var(--sp-3);
+	}
+
+	.cpu {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--sp-1);
+		font-variant-numeric: tabular-nums;
+	}
+
 	.back {
 		display: inline-flex;
 		align-items: center;

@@ -17,7 +17,8 @@ type Container struct {
 	ID     string            `json:"Id"`
 	Names  []string          `json:"Names"` // "/gluetun"
 	Image  string            `json:"Image"`
-	State  string            `json:"State"` // running, exited, ...
+	State  string            `json:"State"`  // running, exited, paused, ...
+	Status string            `json:"Status"` // "Up 2 hours (healthy)"
 	Labels map[string]string `json:"Labels"`
 	Ports  []struct {
 		PrivatePort int    `json:"PrivatePort"`

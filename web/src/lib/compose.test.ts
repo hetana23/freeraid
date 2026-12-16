@@ -102,6 +102,14 @@ describe('app form', () => {
 		expect(back?.[0]).toMatchObject({ network: 'lan', ip: '192.168.0.241' });
 	});
 
+	it('writes limits, the web address and the start order', () => {
+		const app = { ...emptyApp(), name: 'web', image: 'traefik/whoami', cpuset: '0-1', memLimit: '512m', webui: 'http://[IP]:[PORT:80]/admin', after: ['db'], delay: 10 };
+		const text = toComposeAll([app]);
+		expect(text).toContain('    cpuset: "0-1"\n    mem_limit: "512m"');
+		expect(text).toContain('x-freeraid:\n  webui: "http://[IP]:[PORT:80]/admin"\n  after: ["db"]\n  delay: 10');
+		expect(toComposeAll([emptyApp()])).not.toContain('x-freeraid');
+	});
+
 	it('reads its own files back', () => {
 		const a = fromForm('web', form({ ports: ['127.0.0.1:8081:80', '53:53/udp'], volumes: ['./c:/c:ro'], env: ['A=x$$y=z', 'TZ=${TZ}'] }))!;
 		expect(a.ports).toEqual([

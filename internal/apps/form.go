@@ -25,9 +25,16 @@ type Form struct {
 	Hostname   string   `json:"hostname" yaml:"hostname"`
 	Privileged bool     `json:"privileged" yaml:"privileged"`
 	Restart    string   `json:"-" yaml:"restart"`
-	HostPorts  []string `json:"hostPorts" yaml:"-"` // x-freeraid.ports
-	HTTPS      bool     `json:"https" yaml:"-"`     // x-freeraid.https
-	Networks   any      `json:"-" yaml:"networks"`
+	// Limits: the CPUs it may use (cpuset "0-3"), and memory ("2g").
+	Cpuset   string `json:"cpuset" yaml:"cpuset"`
+	MemLimit string `json:"memLimit" yaml:"mem_limit"`
+	// The app's own one only: x-freeraid webui, after and delay.
+	WebUI     string   `json:"webui" yaml:"-"`
+	After     []string `json:"after" yaml:"-"`
+	Delay     int      `json:"delay" yaml:"-"`
+	HostPorts []string `json:"hostPorts" yaml:"-"` // x-freeraid.ports
+	HTTPS     bool     `json:"https" yaml:"-"`     // x-freeraid.https
+	Networks  any      `json:"-" yaml:"networks"`
 	// The networks besides its own: an address of its own on the home
 	// network (the LAN network, LanIP), and the network where apps find
 	// each other by name.
@@ -84,6 +91,9 @@ func ReadForm(name, text string) ([]Form, error) {
 		Ext struct {
 			Ports []string `yaml:"ports"`
 			HTTPS bool     `yaml:"https"`
+			WebUI string   `yaml:"webui"`
+			After []string `yaml:"after"`
+			Delay int      `yaml:"delay"`
 		} `yaml:"x-freeraid"`
 	}
 	d := yaml.NewDecoder(strings.NewReader(text))
@@ -149,6 +159,7 @@ func ReadForm(name, text string) ([]Form, error) {
 		}
 	}
 	out[0].HTTPS = f.Ext.HTTPS
+	out[0].WebUI, out[0].After, out[0].Delay = f.Ext.WebUI, f.Ext.After, f.Ext.Delay
 	return out, nil
 }
 
