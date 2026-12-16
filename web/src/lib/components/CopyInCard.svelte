@@ -55,6 +55,31 @@
 		planOp = 'copy-in';
 	}
 
+	// From another NAS or PC over the network (SMB): log in, pick a share.
+	let net = $state({ host: '', user: '', password: '', busy: false, error: '', shares: null as string[] | null, login: '', share: '', folder: '' });
+	async function listShares() {
+		net.busy = true;
+		net.error = '';
+		try {
+			const r = await api.netShares(net.host.trim(), net.user.trim(), net.password);
+			net.shares = r.shares;
+			net.login = r.login;
+			net.password = ''; // kept on the NAS for this copy only
+			if (r.shares.length) {
+				net.share = r.shares[0];
+				net.folder = `imported-${r.shares[0]}`;
+			}
+		} catch (e) {
+			net.error = e instanceof Error ? e.message : String(e);
+		} finally {
+			net.busy = false;
+		}
+	}
+	function copyNet() {
+		params = { host: net.host.trim(), share: net.share, folder: net.folder.trim(), login: net.login, user: net.user.trim() };
+		planOp = 'net-copy-in';
+	}
+
 	const disabledTitle = '변경하려면 로그인하세요';
 </script>
 
@@ -67,6 +92,32 @@
 	{#if applied}
 		<p class="notice" role="status">복사를 시작했습니다 — 진행 상황은 하단 상태 바에 표시됩니다. 끝나면 동기화해야 보호됩니다.</p>
 	{/if}
+	<section class="net" aria-label="다른 NAS 에서 네트워크로 가져오기">
+		<p class="caption"><strong>다른 NAS·PC 에서 네트워크로</strong> <span class="muted">— 디스크를 옮기지 않고, 켜져 있는 예전 NAS(시놀로지 등)의 공유 폴더를 복사합니다</span></p>
+		{#if !net.shares}
+			<form class="row" onsubmit={(e) => { e.preventDefault(); listShares(); }}>
+				<input bind:value={net.host} placeholder="주소 (예: 192.168.0.10)" aria-label="예전 NAS 주소" disabled={!writable} />
+				<input bind:value={net.user} placeholder="아이디 (예전 NAS 의)" aria-label="예전 NAS 아이디" autocomplete="off" disabled={!writable} />
+				<input type="password" bind:value={net.password} placeholder="비밀번호" aria-label="예전 NAS 비밀번호" autocomplete="off" disabled={!writable} />
+				<Button type="submit" disabled={!writable || !net.host.trim() || net.busy}>{net.busy ? '연결 중…' : '공유 폴더 보기'}</Button>
+			</form>
+		{:else if !net.shares.length}
+			<p class="caption warn">{net.host} 에 볼 수 있는 공유 폴더가 없습니다. 아이디를 확인하세요.</p>
+			<Button onclick={() => (net.shares = null)}>다시</Button>
+		{:else}
+			<div class="row">
+				<span class="caption">\\{net.host}\</span>
+				<select bind:value={net.share} onchange={() => (net.folder = `imported-${net.share}`)} aria-label="가져올 공유 폴더">
+					{#each net.shares as s (s)}<option value={s}>{s}</option>{/each}
+				</select>
+				<span class="caption">→ 풀 폴더</span>
+				<input bind:value={net.folder} aria-label="대상 폴더" />
+				<Button disabled={!writable || !net.folder.trim()} onclick={copyNet}>가져오기…</Button>
+				<Button onclick={() => (net.shares = null)}>다른 NAS</Button>
+			</div>
+		{/if}
+		{#if net.error}<p class="caption warn">{net.error}</p>{/if}
+	</section>
 	{#if raid.length > 0}
 		<DataTable caption="Synology/RAID 디스크 묶음" columns={[{ label: 'NAS' }, { label: '디스크' }, { label: 'RAID' }, { label: '상태' }, { label: '풀 폴더' }, { label: '가져오기', hideLabel: true }]} rows={raid} key={(s) => s.host}>
 			{#snippet row(s)}
@@ -103,6 +154,35 @@
 <style>
 	.intro {
 		margin-bottom: var(--sp-3);
+	}
+
+	.net {
+		margin-bottom: var(--sp-3);
+		padding-bottom: var(--sp-3);
+		border-bottom: 1px solid var(--border);
+	}
+
+	.row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--sp-2);
+		margin-top: var(--sp-2);
+	}
+
+	.row input {
+		width: auto;
+		flex: 1 1 14ch;
+	}
+
+	select {
+		height: var(--control-h);
+		padding: 0 var(--sp-2);
+		border: 1px solid var(--border);
+		border-radius: var(--r-control);
+		background: var(--surface-2);
+		color: var(--text);
+		font: inherit;
 	}
 
 	.notice {

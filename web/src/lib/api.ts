@@ -774,6 +774,7 @@ export const api = {
 	takeVMSnapshot: (name: string, label: string) => post<VMSnapshot>(`/vms/${encodeURIComponent(name)}/snapshots`, { label }),
 	restoreVMSnapshot: (name: string, id: string) => post(`/vms/${encodeURIComponent(name)}/snapshots/${id}/restore`),
 	deleteVMSnapshot: (name: string, id: string) => post(`/vms/${encodeURIComponent(name)}/snapshots/${id}`, undefined, 'DELETE'),
+	netShares: (host: string, user: string, password: string) => post<{ shares: string[]; login: string }>('/net-import/shares', { host, user, password }),
 	cloneVM: (name: string, to: string) => post(`/vms/${encodeURIComponent(name)}/clone`, { name: to }),
 	stopVM: (name: string, force: boolean) => post(`/vms/${encodeURIComponent(name)}/stop${force ? '?force=1' : ''}`),
 	vmDevices: () => get<{ pci: VMDevice[]; usb: VMDevice[]; iommu: boolean }>('/vm-devices'),

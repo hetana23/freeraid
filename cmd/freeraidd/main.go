@@ -215,8 +215,10 @@ func run() error {
 	var sharesMgr *shares.Manager // SMB shares, with a real array only
 	var appsMgr *apps.Manager     // Docker apps, with a real array only
 	var vmsMgr *vms.Manager       // virtual machines, with a real array only
+	var netShares func(ctx context.Context, host, user, password string) ([]string, error)
 	scrubDefaults := storage.ScrubOptions{Percent: 8, OlderThanDays: 10}
 	if b, ok := store.(*snapraid.Backend); ok {
+		netShares = b.NetShares
 		jobManager = jobs.NewManager(filepath.Join(b.SystemDir(), "jobs.json"), onJob)
 		_, _, scrubDefaults = b.Schedule()
 		shareCfg := cfg
@@ -558,6 +560,8 @@ func run() error {
 		Shares:        sharesMgr,
 		Apps:          appsMgr,
 		Scripts:       scriptsMgr,
+		NetShares:     netShares,
+		Remember:      snapraid.RememberLogin,
 		Netconf:       netMgr,
 		Access:        accessMgr,
 		Backup:        backupMgr,
@@ -848,12 +852,12 @@ func blessSoon(ctx context.Context, u *update.Manager) {
 var jobLabel = map[string]string{
 	"sync": "패리티 동기화", "force-sync": "강제 패리티 동기화", "scrub": "패리티 검사", "stop": "어레이 정지",
 	"start": "어레이 시작", "import": "어레이 가져오기", "create": "어레이 만들기", "add-disk": "디스크 추가",
-	"replace": "디스크 교체", "rebuild": "디스크 복구", "parity-swap": "패리티 옮기기", "copy-in": "파일 가져오기",
+	"replace": "디스크 교체", "rebuild": "디스크 복구", "parity-swap": "패리티 옮기기", "copy-in": "파일 가져오기", "net-copy-in": "네트워크로 가져오기",
 	"update": "OS 업데이트 준비",
 }
 
 // longJobs are worth a "done" message even when they succeed.
-var longJobs = map[string]bool{"rebuild": true, "parity-swap": true, "copy-in": true, "create": true, "replace": true, "update": true}
+var longJobs = map[string]bool{"rebuild": true, "parity-swap": true, "copy-in": true, "net-copy-in": true, "create": true, "replace": true, "update": true}
 
 func notifyJob(n *notify.Manager, j jobs.Job) {
 	label := jobLabel[j.Kind]

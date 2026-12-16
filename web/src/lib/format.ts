@@ -36,6 +36,7 @@ export const jobKindLabel: Record<string, string> = {
 	rebuild: '디스크 복구',
 	'parity-swap': '패리티 옮기기',
 	'copy-in': '파일 가져오기',
+	'net-copy-in': '네트워크로 가져오기',
 	'shr-try': '시놀로지 디스크 시험',
 	'keep-shr': '시놀로지 디스크 이어 쓰기',
 	update: 'OS 업데이트 준비',

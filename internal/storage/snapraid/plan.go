@@ -80,6 +80,8 @@ func (b *Backend) PlanOp(ctx context.Context, op string, params json.RawMessage)
 		p, err = b.planParitySwap(ctx, params)
 	case OpCopyIn:
 		p, err = b.planCopyIn(ctx, params)
+	case OpNetCopyIn:
+		p, err = b.planNetCopy(params)
 	case OpCacheCreate:
 		p, err = b.planCacheCreate(ctx, params)
 	case OpCacheRemove:
@@ -195,6 +197,8 @@ func (b *Backend) ApplyOp(ctx context.Context, p storage.Plan, report func(stora
 		return b.applyParitySwap(ctx, p, report)
 	case OpCopyIn:
 		return b.applyCopyIn(ctx, p, report)
+	case OpNetCopyIn:
+		return b.applyNetCopy(ctx, p, report)
 	case OpCacheCreate:
 		return b.applyCacheCreate(ctx, p, report)
 	case OpCacheRemove:
