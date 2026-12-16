@@ -54,7 +54,7 @@
 	const opLabel: Record<string, string> = {
 		install: '설치 중', update: '업데이트 중', start: '시작 중', stop: '정지 중', restart: '다시 시작 중', remove: '지우는 중', backup: '백업 중'
 	};
-	const web = (a: App) => `${a.webTls ? 'https' : 'http'}://${location.hostname}:${a.webPort}`;
+	const web = (a: App) => `${a.webTls ? 'https' : 'http'}://${a.address || location.hostname}:${a.webPort}`;
 
 	let on = $derived(list.filter(isOn));
 	let stopped = $derived(list.filter((a) => !isOn(a) && !a.op));
@@ -179,7 +179,7 @@
 							{#if a.webPort || a.ports?.length}
 								{#if a.webPort && isOn(a)}<a class="link" href={web(a)} target="_blank" rel="noopener">{a.webPort}</a>{:else}{a.webPort || a.ports![0]}{/if}
 								{@const more = (a.ports?.length ?? 1) - 1}
-								<small class="muted">{a.host ? 'NAS 네트워크' : a.via?.length ? `${a.via.join(', ')} 를 거침` : more > 0 ? `외 ${more}개` : ''}</small>
+								<small class="muted">{a.host ? 'NAS 네트워크' : a.address ? a.address : a.via?.length ? `${a.via.join(', ')} 를 거침` : more > 0 ? `외 ${more}개` : ''}</small>
 							{:else}<span class="muted">—</span>{/if}
 						</td>
 						<td class="c-dir">

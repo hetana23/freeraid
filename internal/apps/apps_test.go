@@ -16,6 +16,7 @@ import (
 )
 
 type fakeEngine struct {
+	networks   []Network
 	up         bool
 	containers []Container
 	images     map[string]ImageInfo // ref -> local image
@@ -55,6 +56,19 @@ func (f *fakeEngine) Stats(_ context.Context, id string) (Usage, error) { return
 func (f *fakeEngine) ImageUsage(context.Context) (int64, int64, error)    { return 10, 4, nil }
 func (f *fakeEngine) PruneImages(context.Context) error                   { f.pruned = true; return nil }
 func (f *fakeEngine) Exec(_ context.Context, id string) (Terminal, error) { return nil, errors.New(id) }
+func (f *fakeEngine) Networks(context.Context) ([]Network, error)         { return f.networks, nil }
+func (f *fakeEngine) CreateNetwork(_ context.Context, s NetworkSpec) error {
+	n := Network{Name: s.Name, Driver: s.Driver, Options: s.Options}
+	if s.IPAM != nil {
+		n.IPAM.Config = s.IPAM.Config
+	}
+	f.networks = append(f.networks, n)
+	return nil
+}
+func (f *fakeEngine) RemoveNetwork(_ context.Context, name string) error {
+	f.networks = slices.DeleteFunc(f.networks, func(n Network) bool { return n.Name == name })
+	return nil
+}
 
 type env struct {
 	m     *Manager

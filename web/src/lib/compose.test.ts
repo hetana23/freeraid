@@ -80,6 +80,28 @@ describe('app form', () => {
 		expect(joined(emptyApp())).toBe('');
 	});
 
+	it('gives an app its own address on the home network, or a name other apps find', () => {
+		const home = { ...emptyApp(), name: 'home', image: 'ghcr.io/home-assistant/home-assistant:stable', network: 'lan', ip: '192.168.0.241',
+			ports: [{ host: '8123', container: '8123', proto: 'tcp' as const }] };
+		let text = toComposeAll([home]);
+		expect(text).toContain('    networks:\n      lan:\n        ipv4_address: "192.168.0.241"');
+		expect(text).toContain('networks:\n  lan:\n    external: true');
+		expect(text).not.toContain('    ports:');
+		expect(text).toContain('ports: ["8123"]');
+		expect(toComposeAll([{ ...home, ip: '' }])).toContain('      lan: {}');
+		const proxy = { ...emptyApp(), name: 'proxy', image: 'jc21/nginx-proxy-manager', shared: true, ports: [{ host: '8181', container: '81', proto: 'tcp' as const }] };
+		text = toComposeAll([proxy]);
+		expect(text).toContain('    networks:\n      - "default"\n      - "freeraid"');
+		expect(text).toContain('networks:\n  freeraid:\n    external: true');
+		expect(text).toContain('"8181:81"');
+		// The VPN's network has no networks of its own.
+		expect(toComposeAll([{ ...proxy, network: 'container:gluetun' }])).not.toContain('networks:');
+		// Back in the form.
+		const back = fromForms([{ name: 'home', image: home.image, network: '', lan: true, lanIp: '192.168.0.241', hostPorts: ['8123'],
+			dependsOn: null, env: null, ports: null, volumes: null, devices: null, capAdd: null, security: null, shmSize: '', hostname: '', privileged: false, https: false }]);
+		expect(back?.[0]).toMatchObject({ network: 'lan', ip: '192.168.0.241' });
+	});
+
 	it('reads its own files back', () => {
 		const a = fromForm('web', form({ ports: ['127.0.0.1:8081:80', '53:53/udp'], volumes: ['./c:/c:ro'], env: ['A=x$$y=z', 'TZ=${TZ}'] }))!;
 		expect(a.ports).toEqual([

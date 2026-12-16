@@ -68,6 +68,9 @@ type Engine interface {
 	ImageUsage(ctx context.Context) (total, unused int64, err error)
 	PruneImages(ctx context.Context) error
 	Exec(ctx context.Context, container string) (Terminal, error)
+	Networks(ctx context.Context) ([]Network, error)
+	CreateNetwork(ctx context.Context, s NetworkSpec) error
+	RemoveNetwork(ctx context.Context, name string) error
 }
 
 // App is one app as the API shows it.
@@ -101,6 +104,9 @@ type App struct {
 	// network it uses (a VPN), which publish its ports.
 	Containers []string `json:"containers"`
 	Via        []string `json:"via,omitempty"`
+	// Address is its own address on the home network (the LAN network):
+	// the web page is there, not on the NAS.
+	Address string `json:"address,omitempty"`
 }
 
 // Link is a published port.
@@ -268,8 +274,20 @@ func daemonConfig(dataRoot string) []byte {
 	return append(b, '\n')
 }
 
-// ensureEngine starts dockerd with its data on the array/cache.
+// ensureEngine starts dockerd with its data on the array/cache, and
+// makes the networks apps may use.
 func (m *Manager) ensureEngine(ctx context.Context) (Paths, error) {
+	p, err := m.startEngine(ctx)
+	if err != nil {
+		return p, err
+	}
+	if err := m.ensureNetworks(ctx); err != nil {
+		slog.Warn("app networks", "err", err)
+	}
+	return p, nil
+}
+
+func (m *Manager) startEngine(ctx context.Context) (Paths, error) {
 	if !m.Settings().Enabled {
 		return Paths{}, &RefusedError{Reason: "Docker 가 꺼져 있습니다. Docker 설정에서 켜세요"}
 	}
@@ -599,6 +617,24 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 		if notWeb[inside] {
 			a.WebPort = 0
 		}
+		for _, c := range cs {
+			if n, ok := c.NetworkSettings.Networks[LANNetwork]; ok && n.IPAddress != "" && a.Address == "" {
+				a.Address = n.IPAddress
+			}
+		}
+		if a.Address == "" && len(r.LAN) > 0 {
+			a.Address = r.LAN[0] // stopped
+		}
+		if a.Address != "" {
+			a.WebPort = 0
+			for _, p := range r.Inside {
+				if !notWeb[p] {
+					a.WebPort = p
+					break
+				}
+			}
+			a.WebTLS = r.HTTPS || a.WebPort == 443
+		}
 		switch {
 		case a.Op != "":
 			a.State = "starting"
@@ -649,6 +685,7 @@ func (m *Manager) Check(ctx context.Context, in Input, update bool) (Report, err
 	}
 	r := analyze(in.Compose)
 	m.checkJoins(in.Name, &r)
+	m.checkNetworks(in.Name, &r)
 	// Ports the other apps already publish.
 	others := map[int]string{}
 	for _, n := range m.Names() {

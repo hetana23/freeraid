@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Docker settings. Every change is saved at once.
-	import { api, type AppSettings, type DockerSpace } from '#lib/api.ts';
+	import { api, type AppSettings, type AppsLAN, type DockerSpace, type NetLink } from '#lib/api.ts';
 	import { useSystem } from '#lib/live.svelte.ts';
 	import { bytes } from '#lib/format.ts';
 	import Button from '#lib/ui/Button.svelte';
@@ -21,14 +21,14 @@
 	let notice = $state('');
 	const measure = () => api.dockerSpace().then((s) => (space = s), () => {});
 	$effect(() => {
-		api.appSettings().then((s) => ((saved = JSON.stringify(s)), (st = s)), () => (missing = true));
+		api.appSettings().then((s) => ((saved = JSON.stringify({ ...s, lanTaken: undefined })), (st = s)), () => (missing = true));
 		measure();
 	});
 
 	// Saved half a second after the last change. Switching Docker off asks.
 	let ask = $state(false);
 	$effect(() => {
-		const now = JSON.stringify(st);
+		const now = JSON.stringify(st ? { ...st, lanTaken: undefined } : st);
 		if (!st || !saved || now === saved) return;
 		if (!st.enabled && JSON.parse(saved).enabled) {
 			ask = true;
@@ -44,7 +44,9 @@
 			notice = '저장했습니다';
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
-			st = JSON.parse(saved);
+			// Saved, but the network was not changed under its apps: keep it.
+			if (error.startsWith('설정은 저장했지만')) saved = now;
+			else st = { ...JSON.parse(saved), lanTaken: st?.lanTaken };
 			return;
 		}
 		saved = now;
@@ -71,6 +73,38 @@
 		}
 		cleaning = false;
 	}
+	// Apps' own addresses on the home network: edited here, saved with 적용.
+	let links = $state<NetLink[]>([]);
+	let draft = $state<AppsLAN | null>(null);
+	$effect(() => {
+		api.networkStatus().then((n) => (links = n.links.filter((l) => l.up && l.addrs.some((a) => a.includes('.')))), () => {});
+	});
+	// A proposal from the port: its network, the router, the top 16 addresses.
+	function propose(port: string): AppsLAN {
+		const l = links.find((x) => x.name === port) ?? links[0];
+		const cidr = l?.addrs.find((a) => a.includes('.')) ?? '192.168.0.2/24';
+		const [ip, bits] = cidr.split('/');
+		const n = ip.split('.').map(Number);
+		const b = Number(bits);
+		const v = (((n[0] << 24) >>> 0) + (n[1] << 16) + (n[2] << 8) + n[3]) >>> 0;
+		const mask = b ? (~0 << (32 - b)) >>> 0 : 0;
+		const dot = (x: number) => [x >>> 24, (x >> 16) & 255, (x >> 8) & 255, x & 255].join('.');
+		const net = (v & mask) >>> 0;
+		const top = (net | (~mask >>> 0)) >>> 0;
+		return { parent: l?.name ?? '', subnet: `${dot(net)}/${b}`, gateway: l?.gateway || dot(net + 1), range: `${dot((top - 15) >>> 0)}/28` };
+	}
+	function lanSwitch() {
+		if (!st) return;
+		if (st.lan) {
+			st.lan = null; // saved by the effect; refused while apps use it
+			draft = null;
+		} else draft = propose(links[0]?.name ?? '');
+	}
+	function applyLAN() {
+		if (!st || !draft) return;
+		st.lan = { ...draft };
+		draft = null;
+	}
 	let total = $derived(space ? Math.max(space.images + space.appData + space.logs, 1) : 1);
 	let place = $derived(space?.where.startsWith('/mnt/cache') ? 'SSD 풀' : '데이터 디스크');
 </script>
@@ -95,6 +129,26 @@
 				<div class="rows">
 					<div><span>새 버전 확인</span><ScheduleInput label="새 버전 확인 일정" bind:value={st.updateCheck} disabled={!can} /></div>
 					<div><div class="pair"><span>자동으로 업데이트<small>확인할 때 새 버전이 있으면 바로 적용합니다. 시작되지 않으면 이전 버전으로 되돌립니다.</small></span><Switch label="자동으로 업데이트" checked={st.autoUpdate} disabled={!can} onclick={() => (st!.autoUpdate = !st!.autoUpdate)} /></div></div>
+				</div>
+			</Card>
+			<Card title="LAN 에 직접 연결">
+				<div class="rows">
+					<div><div class="pair"><span>앱이 공유기에서 자기 주소 받기<small>Unraid 의 br0 와 같습니다. 켜면 앱 설치 화면의 네트워크에서 고를 수 있습니다. 그 앱은 NAS 자신과 NAS 의 다른 앱에서는 접속할 수 없습니다.</small></span><Switch label="LAN 에 직접 연결" checked={!!st.lan || !!draft} disabled={!can} onclick={lanSwitch} /></div></div>
+					{#if draft}
+						<div class="pair"><label for="lanport">NAS 포트</label>
+							<select id="lanport" value={draft.parent} onchange={(e) => (draft = propose(e.currentTarget.value))}>
+								{#each links as l (l.name)}<option value={l.name}>{l.name} ({l.addrs.find((a) => a.includes('.'))})</option>{/each}
+							</select></div>
+						<div class="pair"><label for="lansub">집 네트워크</label><input id="lansub" bind:value={draft.subnet} /></div>
+						<div class="pair"><label for="langw">공유기</label><input id="langw" bind:value={draft.gateway} /></div>
+						<div><div class="pair"><label for="lanrange">앱용 주소 범위</label><input id="lanrange" bind:value={draft.range} /></div>
+							<p>공유기가 다른 기기에 나눠 주지 않는 범위여야 합니다. 공유기 DHCP 범위를 확인하세요 (보통 맨 끝 16개는 비어 있습니다).</p></div>
+						<div class="pair"><span></span><span class="act"><Button variant="secondary" onclick={() => (draft = null)}>취소</Button><Button disabled={!can || !draft.parent} onclick={applyLAN}>적용</Button></span></div>
+					{:else if st.lan}
+						<div class="pair"><span>NAS 포트</span><span>{st.lan.parent}</span></div>
+						<div class="pair"><span>앱용 주소 범위</span><span>{st.lan.range}</span></div>
+						<div class="pair"><span>쓰는 주소</span><span>{st.lanTaken?.length ? st.lanTaken.join(', ') : '없음'}</span></div>
+					{/if}
 				</div>
 			</Card>
 			<GitHubLoginCard writable={can} />

@@ -22,7 +22,9 @@ export interface EnvRow {
 export interface SimpleApp {
 	name: string;
 	image: string;
-	network: string; // '' (its own), 'host', 'service:<other>' (all traffic through that one) or 'container:<name>' (another app's container)
+	network: string; // '' (its own), 'host', 'lan' (an address of its own on the home network), 'service:<other>' (all traffic through that one) or 'container:<name>' (another app's container)
+	ip: string; // its address with network 'lan'
+	shared: boolean; // also in the freeraid network, where apps find each other by name
 	dependsOn: string[];
 	ports: PortRow[];
 	folders: FolderRow[];
@@ -37,7 +39,7 @@ export interface SimpleApp {
 }
 
 export const emptyApp = (): SimpleApp => ({
-	name: '', image: '', network: '', dependsOn: [], ports: [], folders: [], env: [], devices: [], capAdd: [], security: [],
+	name: '', image: '', network: '', ip: '', shared: false, dependsOn: [], ports: [], folders: [], env: [], devices: [], capAdd: [], security: [],
 	shmSize: '', hostname: '', privileged: false, https: false
 });
 
@@ -82,7 +84,7 @@ const ownPort = /^(WEBUI_PORT|TORRENTING_PORT|KASM_PORT)$/;
 export const joined = (a: { network: string }) => (a.network.startsWith('container:') ? a.network.slice('container:'.length) : '');
 
 function samePorts(a: SimpleApp): SimpleApp {
-	if (a.network === 'host' || joined(a)) return a;
+	if (a.network === 'host' || a.network === 'lan' || joined(a)) return a;
 	const moved = new Map<string, string>();
 	for (const e of a.env) {
 		const p = ownPort.test(e.name) && a.ports.find((x) => x.proto === 'tcp' && x.container === e.value);
@@ -116,7 +118,10 @@ export function toComposeAll(apps: SimpleApp[]): string {
 	list = list.map((a) => (through(a) ? a : samePorts(a)));
 	const lines = ['services:'];
 	for (const a of list) service(a, lines);
-	const declared = list.filter((a) => a.network === 'host' || joined(a)).flatMap((a) => a.ports.filter((p) => p.container.trim()).map((p) => q(p.container.trim() + (p.proto === 'udp' ? '/udp' : ''))));
+	// The networks made by freeRaid (Docker settings) that the services use.
+	const nets = [...(list.some((a) => a.network === 'lan') ? ['lan'] : []), ...(list.some(sharing) ? ['freeraid'] : [])];
+	if (nets.length) lines.push('networks:', ...nets.flatMap((n) => [`  ${n}:`, '    external: true']));
+	const declared = list.filter((a) => a.network === 'host' || a.network === 'lan' || joined(a)).flatMap((a) => a.ports.filter((p) => p.container.trim()).map((p) => q(p.container.trim() + (p.proto === 'udp' ? '/udp' : ''))));
 	if (declared.length || list[0].https) {
 		lines.push('x-freeraid:');
 		if (declared.length) lines.push(`  ports: [${declared.join(', ')}]`);
@@ -134,7 +139,11 @@ function service(a: SimpleApp, lines: string[]) {
 	const withProto = (port: string, p: PortRow) => port + (p.proto === 'udp' ? '/udp' : '');
 	if (a.hostname.trim()) lines.push(`    hostname: ${q(a.hostname.trim())}`);
 	if (a.privileged) lines.push('    privileged: true');
-	if (a.network) lines.push(`    network_mode: ${a.network === 'host' ? 'host' : q(a.network)}`);
+	if (a.network && a.network !== 'lan') lines.push(`    network_mode: ${a.network === 'host' ? 'host' : q(a.network)}`);
+	if (a.network === 'lan') {
+		lines.push('    networks:', a.ip.trim() ? `      lan:\n        ipv4_address: ${q(a.ip.trim())}` : '      lan: {}');
+		if (a.shared) lines.push('      freeraid: {}');
+	} else if (sharing(a)) lines.push('    networks:', '      - "default"', '      - "freeraid"');
 	list('depends_on', a.dependsOn);
 	if (a.shmSize.trim()) lines.push(`    shm_size: ${q(a.shmSize.trim())}`);
 	list('cap_add', a.capAdd);
@@ -146,11 +155,14 @@ function service(a: SimpleApp, lines: string[]) {
 	lines.push('    restart: unless-stopped');
 }
 
+// sharing: in the freeraid network too (only a network of its own can be).
+const sharing = (a: SimpleApp) => a.shared && (a.network === '' || a.network === 'lan');
+
 // fromForm: an existing app back in the form; null when the form would
 // lose something (then it is edited as a compose file).
 export function fromForm(name: string, f: AppForm): SimpleApp | null {
 	const a: SimpleApp = {
-		...emptyApp(), name, image: f.image, network: f.network ?? '', dependsOn: f.dependsOn ?? [], devices: f.devices ?? [], capAdd: f.capAdd ?? [],
+		...emptyApp(), name, image: f.image, network: f.lan ? 'lan' : (f.network ?? ''), ip: f.lanIp ?? '', shared: !!f.shared, dependsOn: f.dependsOn ?? [], devices: f.devices ?? [], capAdd: f.capAdd ?? [],
 		security: f.security ?? [], shmSize: f.shmSize, hostname: f.hostname, privileged: f.privileged, https: f.https
 	};
 	const port = (text: string, host: string) => {

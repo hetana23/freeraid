@@ -46,6 +46,10 @@ type Report struct {
 	// listens on there (x-freeraid.ports): that app publishes them.
 	Joins  []string `json:"joins,omitempty"`
 	Inside []int    `json:"-"`
+	// The LAN network (an address of its own on the home network): the
+	// fixed addresses asked for.
+	UsesLAN bool     `json:"-"`
+	LAN     []string `json:"-"`
 }
 
 // Host folders an app may use without a warning: the shares, the cache
@@ -63,6 +67,28 @@ type service struct {
 	Devices       []any    `yaml:"devices"`
 	Ports         []any    `yaml:"ports"`
 	Volumes       []any    `yaml:"volumes"`
+	Networks      any      `yaml:"networks"` // a list of names, or name: {ipv4_address}
+}
+
+// networkNames reads a service's networks: names, and the fixed IPv4
+// address asked for on each ("" if none).
+func (s service) networkNames() map[string]string {
+	out := map[string]string{}
+	switch x := s.Networks.(type) {
+	case []any:
+		for _, n := range x {
+			out[fmt.Sprint(n)] = ""
+		}
+	case map[string]any:
+		for n, v := range x {
+			ip := ""
+			if m, ok := v.(map[string]any); ok {
+				ip, _ = m["ipv4_address"].(string)
+			}
+			out[n] = ip
+		}
+	}
+	return out
 }
 
 type composeFile struct {
@@ -125,6 +151,16 @@ func analyze(text string) Report {
 		if s.Privileged {
 			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: privileged — 컨테이너가 서버 전체를 제어할 수 있습니다", name))
 		}
+		nets := s.networkNames()
+		if ip, ok := nets[LANNetwork]; ok {
+			r.UsesLAN = true
+			if ip != "" {
+				r.LAN = append(r.LAN, ip)
+			}
+			if len(nets) == 1 && len(s.Ports) > 0 {
+				r.Errors = append(r.Errors, fmt.Sprintf("%s: LAN 에 직접 연결하면 포트 연결(ports)은 쓰이지 않습니다 — 앱의 주소로 바로 접속합니다", name))
+			}
+		}
 		if other, ok := strings.CutPrefix(s.NetworkMode, "container:"); ok {
 			if len(s.Ports) > 0 {
 				r.Errors = append(r.Errors, fmt.Sprintf("%s: 다른 컨테이너(%s)의 네트워크를 쓰면 포트를 열 수 없습니다 — 포트는 %s 쪽에 여세요", name, other, other))
@@ -177,7 +213,7 @@ func analyze(text string) Report {
 			}
 		}
 	}
-	if !host && len(r.Joins) > 0 {
+	if !host && (len(r.Joins) > 0 || r.UsesLAN) {
 		// The ports are the other container's: nothing to open here.
 		tcp, _, err := f.hostPorts()
 		if err != nil {

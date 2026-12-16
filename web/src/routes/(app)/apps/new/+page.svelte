@@ -4,7 +4,7 @@
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { api, type AppReport, type StoreApp } from '#lib/api.ts';
+	import { api, type AppReport, type AppSettings, type StoreApp } from '#lib/api.ts';
 	import { useApps, useSystem } from '#lib/live.svelte.ts';
 	import { appName, emptyApp, fromForms, imageName, joined, notWeb, through, toComposeAll } from '#lib/compose.ts';
 	import { about, addons, auto, freePort, fromStore, groupOf, plain, title, withHints, type Addon, type FormApp } from '#lib/store.ts';
@@ -47,10 +47,29 @@
 	let env = $state('');
 	let error = $state('');
 	let used: number[] = []; // ports of the other apps
+	// Apps' own addresses on the home network (Docker settings), if on.
+	let lan = $state<AppSettings | null>(null);
+	const lanOn = $derived(!!lan?.lan);
+	// The next free address there, offered for a new LAN app.
+	function freeLAN(): string {
+		const l = lan?.lan;
+		if (!l) return '';
+		const [base, bits] = l.range.split('/');
+		const n = base.split('.').map(Number);
+		const start = ((n[0] << 24) >>> 0) + (n[1] << 16) + (n[2] << 8) + n[3];
+		const taken = new Set([...(lan?.lanTaken ?? []), ...extras.map((x) => x.ip), f.ip].filter(Boolean));
+		for (let i = 1; i < 2 ** (32 - Number(bits)) - 1; i++) {
+			const v = start + i;
+			const ip = [v >>> 24, (v >> 16) & 255, (v >> 8) & 255, v & 255].join('.');
+			if (!taken.has(ip) && ip !== l.gateway) return ip;
+		}
+		return '';
+	}
 
 	async function load() {
 		try {
 			const list = await api.apps();
+			lan = await api.appSettings().catch(() => null);
 			const taken = list.map((a) => a.name);
 			used = list.filter((a) => a.name !== edit).flatMap((a) => a.ports ?? []);
 			if (edit) {
@@ -167,7 +186,8 @@
 			opening = false;
 		}
 	}
-	const shared = (x: { network: string }) => x.network === 'host' || !!joined(x);
+	// The app's ports are not mapped from the NAS: host, LAN or another app's container.
+	const ownPorts = (x: { network: string }) => x.network === 'host' || x.network === 'lan' || !!joined(x);
 
 	// Adding a container.
 	let adding = $state(false);
@@ -410,14 +430,32 @@
 					{:else}
 					<div class="f">
 							<label for="net">네트워크</label>
-							<select id="net" bind:value={c.network}>
+							<select id="net" bind:value={c.network} onchange={() => { if (c.network === 'lan' && !c.ip) c.ip = freeLAN(); }}>
 								<option value="">앱 전용 네트워크</option>
 								<option value="host">NAS 와 같은 네트워크</option>
+								<option value="lan" disabled={!lanOn && c.network !== 'lan'}>공유기에서 자기 주소 받기{lanOn ? '' : ' (Docker 설정에서 켜세요)'}</option>
 								{#each joinable as x (x.container)}<option value="container:{x.container}">{x.container} 를 거침 (앱 {x.app.name}{x.vpn ? ', VPN' : ''})</option>{/each}
 								{#if joined(c) && !host}<option value={c.network}>{joined(c)} 를 거침 (설치되지 않음)</option>{/if}
 							</select>
-							<small>{c.network === 'host' ? '집 안의 기기를 찾아야 하는 앱에 씁니다.' : joined(c) ? `앱의 모든 통신이 ${joined(c)} 를 거칩니다. ${joined(c)} 가 꺼지면 앱도 인터넷에 나가지 못하고, 다시 켜지면 앱도 자동으로 다시 연결됩니다.` : '보통 그대로 둡니다.'}</small>
+							<small>{c.network === 'host' ? '집 안의 기기를 찾아야 하는 앱에 씁니다.' : c.network === 'lan' ? '앱이 NAS 와 다른 자기 주소를 받습니다. 집 안의 기기에서 그 주소의 모든 포트로 바로 접속합니다. NAS 자신과 NAS 의 다른 앱에서는 그 주소로 접속할 수 없습니다.' : joined(c) ? `앱의 모든 통신이 ${joined(c)} 를 거칩니다. ${joined(c)} 가 꺼지면 앱도 인터넷에 나가지 못하고, 다시 켜지면 앱도 자동으로 다시 연결됩니다.` : '보통 그대로 둡니다.'}</small>
 						</div>
+						{#if c.network === 'lan'}
+							<div class="f">
+								<label for="lanip">주소</label>
+								<div class="two">
+									<input id="lanip" bind:value={c.ip} placeholder={lan?.lan ? `${lan.lan.range} 안` : ''} inputmode="decimal" />
+									{#if lanOn}<Button variant="secondary" onclick={() => (c.ip = freeLAN())}>빈 주소</Button>{/if}
+								</div>
+								<small>{lan?.lan ? `${lan.lan.range} 안의 주소입니다. 비워 두면 켤 때마다 바뀔 수 있습니다.` : ''}</small>
+							</div>
+						{/if}
+						{#if c.network === '' || c.network === 'lan'}
+							<div class="f">
+								<span class="lab">다른 앱</span>
+								<label class="check"><input type="checkbox" bind:checked={c.shared} /> 다른 앱이 이름({cur < 0 ? name.trim() || '앱 이름' : c.name}-…)으로 이 앱을 찾을 수 있게</label>
+								<small>freeRaid 공용 네트워크에도 연결합니다. 이 설정을 켠 앱끼리는 서로의 컨테이너 이름으로 접속합니다 (예: 역방향 프록시, 데이터베이스).</small>
+							</div>
+						{/if}
 						{#if host}
 							<div class="f">
 								<span class="lab">포트</span>
@@ -439,10 +477,10 @@
 							<div class="f">
 								<label for="port{i}">{p === webRow ? '접속 포트' : `포트 ${p.container}${p.proto === 'udp' ? ' (UDP)' : ''}`}</label>
 								<div class="two">
-									{#if shared(c) && p.known}
+									{#if ownPorts(c) && p.known}
 										<output>{p.container}</output>
 									{:else}
-										{#if !shared(c)}<input id="port{i}" bind:value={p.host} inputmode="numeric" placeholder="쓰지 않음" aria-label="NAS 포트" />{/if}
+										{#if !ownPorts(c)}<input id="port{i}" bind:value={p.host} inputmode="numeric" placeholder="쓰지 않음" aria-label="NAS 포트" />{/if}
 										{#if !p.known}
 											<input bind:value={p.container} inputmode="numeric" placeholder="앱 안 포트" aria-label="앱 안 포트" />
 											<select class="proto" bind:value={p.proto} aria-label="프로토콜"><option value="tcp">TCP</option><option value="udp">UDP</option></select>
@@ -450,7 +488,7 @@
 									{/if}
 									{#if !p.known || advanced}<button type="button" class="x" aria-label="포트 빼기" onclick={() => c.ports.splice(i, 1)}><X /></button>{/if}
 								</div>
-								<small>{shared(c) && p.known ? '앱이 정한 번호를 그대로 씁니다.' : p === webRow ? '브라우저에서 앱을 열 때 쓰는 번호입니다.' : plain(p.desc ?? '') || '앱이 쓰는 포트입니다.'}</small>
+								<small>{ownPorts(c) && p.known ? '앱이 정한 번호를 그대로 씁니다.' : p === webRow ? '브라우저에서 앱을 열 때 쓰는 번호입니다.' : plain(p.desc ?? '') || '앱이 쓰는 포트입니다.'}</small>
 							</div>
 						{/if}
 					{/each}

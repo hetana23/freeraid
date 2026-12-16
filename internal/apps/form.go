@@ -27,6 +27,45 @@ type Form struct {
 	Restart    string   `json:"-" yaml:"restart"`
 	HostPorts  []string `json:"hostPorts" yaml:"-"` // x-freeraid.ports
 	HTTPS      bool     `json:"https" yaml:"-"`     // x-freeraid.https
+	Networks   any      `json:"-" yaml:"networks"`
+	// The networks besides its own: an address of its own on the home
+	// network (the LAN network, LanIP), and the network where apps find
+	// each other by name.
+	LAN    bool   `json:"lan" yaml:"-"`
+	LANIP  string `json:"lanIp" yaml:"-"`
+	Shared bool   `json:"shared" yaml:"-"`
+}
+
+// readNetworks fills LAN, LANIP and Shared, or says why the form cannot
+// show the service's networks.
+func (s *Form) readNetworks() string {
+	svc := service{Networks: s.Networks}
+	nets := svc.networkNames()
+	if s.Networks != nil && len(nets) == 0 {
+		return s.Name + ": networks 를 읽을 수 없습니다"
+	}
+	for n, ip := range nets {
+		switch n {
+		case "default":
+		case SharedNetwork:
+			s.Shared = true
+		case LANNetwork:
+			s.LAN, s.LANIP = true, ip
+		default:
+			return "UI 설정에는 " + n + " 네트워크가 없습니다"
+		}
+		if n != LANNetwork && ip != "" {
+			return "UI 설정에는 " + n + " 네트워크의 고정 주소가 없습니다"
+		}
+	}
+	if m, ok := s.Networks.(map[string]any); ok {
+		for n, v := range m {
+			if o, ok := v.(map[string]any); v != nil && (!ok || len(o) > 1 || len(o) == 1 && (n != LANNetwork || o["ipv4_address"] == nil)) {
+				return "UI 설정에는 " + n + " 네트워크의 그 설정이 없습니다"
+			}
+		}
+	}
+	return ""
 }
 
 var unknownField = regexp.MustCompile(`field (\S+) not found`)
@@ -39,7 +78,10 @@ func ReadForm(name, text string) ([]Form, error) {
 	refuse := func(why string) ([]Form, error) { return nil, &RefusedError{Reason: why} }
 	var f struct {
 		Services map[string]Form `yaml:"services"`
-		Ext      struct {
+		Networks map[string]struct {
+			External bool `yaml:"external"`
+		} `yaml:"networks"`
+		Ext struct {
 			Ports []string `yaml:"ports"`
 			HTTPS bool     `yaml:"https"`
 		} `yaml:"x-freeraid"`
@@ -51,6 +93,11 @@ func ReadForm(name, text string) ([]Form, error) {
 			return refuse("UI 설정에는 " + m[1] + " 항목이 없습니다. 그 항목을 지우거나 compose 로 계속 편집하세요")
 		}
 		return refuse("compose 파일을 UI 설정으로 읽을 수 없습니다: " + firstLine(err.Error()))
+	}
+	for n, v := range f.Networks {
+		if (n != SharedNetwork && n != LANNetwork) || !v.External {
+			return refuse("UI 설정에는 " + n + " 네트워크 정의가 없습니다")
+		}
 	}
 	order := serviceOrder(text)
 	if len(f.Services) == 0 || len(order) != len(f.Services) {
@@ -79,6 +126,12 @@ func ReadForm(name, text string) ([]Form, error) {
 			return refuse(n + ": 다른 컨테이너를 거치는 컨테이너는 포트를 직접 열 수 없습니다. 포트는 " + other + " 에 적으세요")
 		case !through && s.Network != "" && s.Network != "host" && !strings.HasPrefix(s.Network, "container:"):
 			return refuse("UI 설정에는 network_mode: " + s.Network + " 가 없습니다")
+		}
+		if why := s.readNetworks(); why != "" {
+			return refuse(why)
+		}
+		if s.LAN && f.Ext.Ports != nil {
+			s.HostPorts, f.Ext.Ports = f.Ext.Ports, nil // the ports it listens on at its address
 		}
 		for _, d := range s.DependsOn {
 			if _, ok := f.Services[d]; !ok || d == n {

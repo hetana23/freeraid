@@ -193,6 +193,7 @@ export interface App {
 	folders?: { app: string; nas: string }[]; // nas "": the app's own folder
 	containers?: string[]; // its containers' names
 	via?: string[]; // apps whose container's network it uses (a VPN)
+	address?: string; // its own address on the home network: the web page is there
 }
 
 // Network addressing (docs/ko/design-settings.md §5).
@@ -274,6 +275,16 @@ export interface AppSettings {
 	enabled: boolean; // false: every app stays off
 	updateCheck: string; // cron or "off"
 	autoUpdate: boolean;
+	// Apps may take their own address on the home network (Unraid's br0).
+	lan: AppsLAN | null;
+	lanTaken?: string[]; // addresses apps use there (read only)
+}
+
+export interface AppsLAN {
+	parent: string; // the NAS port, eno1
+	subnet: string; // 192.168.0.0/24
+	gateway: string; // the router
+	range: string; // the addresses apps take, 192.168.0.240/28
 }
 
 // Docker's disk space in bytes.
@@ -334,6 +345,9 @@ export interface AppForm {
 	privileged: boolean;
 	hostPorts: string[] | null;
 	https: boolean;
+	lan?: boolean; // an address of its own on the home network
+	lanIp?: string;
+	shared?: boolean; // apps find it by name (the freeraid network)
 }
 
 // Array behaviour (docs/ko/design-settings.md §7); effective values.

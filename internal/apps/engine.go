@@ -1,9 +1,11 @@
 package apps
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -27,6 +29,11 @@ type Container struct {
 		Source      string `json:"Source"`
 		Destination string `json:"Destination"`
 	} `json:"Mounts"`
+	NetworkSettings struct {
+		Networks map[string]struct {
+			IPAddress string `json:"IPAddress"`
+		} `json:"Networks"`
+	} `json:"NetworkSettings"`
 }
 
 // SocketEngine talks to dockerd over its Unix socket with plain HTTP: no
@@ -180,4 +187,75 @@ type Usage struct {
 	CPUPercent float64 // share of the whole machine
 	MemBytes   uint64
 	StartedAt  string // RFC 3339
+}
+
+// Network is the part of a network inspect freeRaid uses.
+type Network struct {
+	Name    string            `json:"Name"`
+	Driver  string            `json:"Driver"`
+	Options map[string]string `json:"Options"`
+	IPAM    struct {
+		Config []IPAMConfig `json:"Config"`
+	} `json:"IPAM"`
+	Containers map[string]any `json:"Containers"`
+}
+
+// IPAMConfig is one address range of a network.
+type IPAMConfig struct {
+	Subnet  string `json:"Subnet,omitempty"`
+	Gateway string `json:"Gateway,omitempty"`
+	IPRange string `json:"IPRange,omitempty"`
+}
+
+// NetworkSpec is a network to create.
+type NetworkSpec struct {
+	Name    string            `json:"Name"`
+	Driver  string            `json:"Driver"`
+	Options map[string]string `json:"Options,omitempty"`
+	IPAM    *struct {
+		Config []IPAMConfig `json:"Config"`
+	} `json:"IPAM,omitempty"`
+	Labels map[string]string `json:"Labels,omitempty"`
+}
+
+// Networks implements NetworkEngine.
+func (e *SocketEngine) Networks(ctx context.Context) ([]Network, error) {
+	var out []Network
+	err := e.get(ctx, "/networks", &out)
+	return out, err
+}
+
+// CreateNetwork implements NetworkEngine.
+func (e *SocketEngine) CreateNetwork(ctx context.Context, s NetworkSpec) error {
+	body, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return e.send(ctx, http.MethodPost, "/networks/create", body)
+}
+
+// RemoveNetwork implements NetworkEngine.
+func (e *SocketEngine) RemoveNetwork(ctx context.Context, name string) error {
+	return e.send(ctx, http.MethodDelete, "/networks/"+url.PathEscape(name), nil)
+}
+
+func (e *SocketEngine) send(ctx context.Context, method, path string, body []byte) error {
+	req, err := http.NewRequestWithContext(ctx, method, "http://docker"+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := e.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		var msg struct {
+			Message string `json:"message"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&msg)
+		return fmt.Errorf("docker %s: %s %s", path, resp.Status, msg.Message)
+	}
+	return nil
 }

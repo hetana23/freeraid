@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"log/slog"
+	"reflect"
 
 	"github.com/freeraid/freeraid/internal/config"
 )
@@ -15,6 +16,10 @@ type Settings struct {
 	Enabled     bool   `json:"enabled"`     // false: the engine and every app stay off
 	UpdateCheck string `json:"updateCheck"` // cron or "off"
 	AutoUpdate  bool   `json:"autoUpdate"`
+	// LAN: apps may take their own address on the home network (nil: off).
+	LAN *config.AppsLAN `json:"lan"`
+	// LANTaken are the addresses apps use there (read only).
+	LANTaken []string `json:"lanTaken,omitempty"`
 }
 
 // Settings returns the effective values.
@@ -23,7 +28,7 @@ func (m *Manager) Settings() Settings {
 	c := m.cfg
 	m.mu.Unlock()
 	return Settings{Backup: c.BackupSpec(), Keep: c.Keep(), Enabled: !c.Disabled,
-		UpdateCheck: c.UpdateCheckSpec(), AutoUpdate: c.AutoUpdate}
+		UpdateCheck: c.UpdateCheckSpec(), AutoUpdate: c.AutoUpdate, LAN: c.LAN, LANTaken: m.LANTaken()}
 }
 
 // SetConfig records the apps section the daemon started with.
@@ -39,7 +44,7 @@ func (m *Manager) SaveSettings(s Settings) error {
 		return err
 	}
 	c := config.AppsConfig{Backup: s.Backup, BackupKeep: s.Keep, Disabled: !s.Enabled,
-		UpdateCheck: s.UpdateCheck, AutoUpdate: s.AutoUpdate}
+		UpdateCheck: s.UpdateCheck, AutoUpdate: s.AutoUpdate, LAN: s.LAN}
 	if c.UpdateCheck == config.DefaultUpdateCheck {
 		c.UpdateCheck = ""
 	}
@@ -65,6 +70,7 @@ func (m *Manager) SaveSettings(s Settings) error {
 	}
 	m.mu.Lock()
 	was := m.cfg.Disabled
+	lanChanged := !reflect.DeepEqual(m.cfg.LAN, c.LAN)
 	m.cfg = c
 	m.BackupKeep = c.Keep()
 	m.mu.Unlock()
@@ -78,6 +84,14 @@ func (m *Manager) SaveSettings(s Settings) error {
 				slog.Error("Docker switched", "on", s.Enabled, "err", err)
 			}
 		})
+	}
+	if lanChanged && !c.Disabled && was == c.Disabled {
+		// Before answering: a LAN network in use is refused, and said so.
+		if m.engineUp(context.Background()) {
+			if err := m.ensureNetworks(context.Background()); err != nil {
+				return &RefusedError{Reason: "설정은 저장했지만 " + err.Error()}
+			}
+		}
 	}
 	if m.OnSettings != nil {
 		m.OnSettings() // reschedule the backup
