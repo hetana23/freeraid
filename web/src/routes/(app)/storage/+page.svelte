@@ -54,7 +54,7 @@
 	<div class="import"><CopyInCard disks={disks.data} writable={!!system.data?.writable} /></div>
 {/if}
 {#if canAdd && disks.data}
-	<div class="import"><AddDiskCard disks={disks.data} writable={!!system.data?.writable} protected={(array.data?.parityDisks ?? 0) > 0} /></div>
+	<div class="import" id="add-disk"><AddDiskCard disks={disks.data} writable={!!system.data?.writable} protected={(array.data?.parityDisks ?? 0) > 0} /></div>
 {/if}
 
 {#if canCache && disks.data}

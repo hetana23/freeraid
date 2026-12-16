@@ -40,6 +40,7 @@
 	const raidFolderOf = (s: RAIDSource) => raidFolders[s.host] ?? `imported-${s.host}`;
 	function copyRaid(s: RAIDSource) {
 		params = { raid: s.host, folder: raidFolderOf(s) };
+		fromDisk = true;
 		planOp = 'copy-in';
 	}
 
@@ -49,9 +50,11 @@
 	let planOp = $state<string | null>(null);
 	let params = $state<unknown>(undefined);
 	let applied = $state(false);
+	let fromDisk = $state(false); // the last copy read disks here (not the network)
 
 	function copyIn(r: Row) {
 		params = { id: r.disk.id, partition: r.part.name, folder: folderOf(r) };
+		fromDisk = true;
 		planOp = 'copy-in';
 	}
 
@@ -76,6 +79,7 @@
 		}
 	}
 	function copyNet() {
+		fromDisk = false;
 		params = { host: net.host.trim(), share: net.share, folder: net.folder.trim(), login: net.login, user: net.user.trim() };
 		planOp = 'net-copy-in';
 	}
@@ -90,7 +94,8 @@
 		Windows·외장 디스크·다른 PC의 디스크에 있는 파일을 풀로 복사합니다. 원본 디스크는 읽기만 하고 바꾸지 않습니다. 복사한 뒤 원본을 확인하고, 원하면 그 디스크를 어레이에 추가하세요.
 	</p>
 	{#if applied}
-		<p class="notice" role="status">복사를 시작했습니다 — 진행 상황은 하단 상태 바에 표시됩니다. 끝나면 동기화해야 보호됩니다.</p>
+		<p class="notice" role="status">복사를 시작했습니다 — 진행 상황은 하단 상태 바에 표시됩니다. 끝나면 동기화해야 보호됩니다.{#if fromDisk}
+			복사한 파일을 확인한 뒤 원본 디스크들을 어레이 공간으로 쓰려면 <a href="#add-disk">디스크 추가</a>에서 그 디스크를 추가하세요 (그때 포맷되어 원본의 파일은 지워집니다).{/if}</p>
 	{/if}
 	<section class="net" aria-label="다른 NAS 에서 네트워크로 가져오기">
 		<p class="caption"><strong>다른 NAS·PC 에서 네트워크로</strong> <span class="muted">— 디스크를 옮기지 않고, 켜져 있는 예전 NAS(시놀로지 등)의 공유 폴더를 복사합니다</span></p>
