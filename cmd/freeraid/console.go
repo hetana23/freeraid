@@ -386,6 +386,9 @@ func screen(w io.Writer, cfgPath, msg string) {
 	if !shown {
 		fmt.Fprintln(w, "    No address yet - check the network cable, or set one with 1.")
 	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(cfgPath), "admin.hash")); errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintln(w, "\n    \033[33mNo admin password yet: the first visit to the address above sets it.\033[0m")
+	}
 	fmt.Fprint(w, `
       1  Set a fixed IP address
       2  Set a new admin password
