@@ -80,7 +80,7 @@ func RenderConf(shares []config.Share, pool, passdb string) string {
 				fmt.Fprintf(&b, "\tfruit:time machine max size = %dG\n", s.TimeMachineGB)
 			}
 		}
-		if s.Recycle {
+		if s.Recycle && !s.TimeMachine { // Time Machine deletes old backups all the time
 			// Deleted files move to #recycle with their folders; a file
 			// deleted twice keeps both ("Copy #1 of ..."). Temporary files
 			// of Office and editors are deleted for real.

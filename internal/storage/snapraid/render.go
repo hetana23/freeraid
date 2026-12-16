@@ -159,6 +159,10 @@ func (l Layout) PoolUnit(present []Disk) File {
 		"moveonenospc=true",
 		"dropcacheonclose=true",
 		"allow_other",
+		// NFS shares (docs/ko/design-shares.md §6.3): without it mergerfs
+		// forgets inodes the kernel dropped and NFS clients later get
+		// "stale file handle". Costs memory per file seen (mergerfs docs).
+		"noforget",
 	}, ",")
 	content := header + fmt.Sprintf(`[Unit]
 Description=freeRaid pool (mergerfs over %d data disks)

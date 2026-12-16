@@ -175,7 +175,7 @@
 					{#if s.folder && s.folder !== s.name}<div class="mono muted">폴더: {s.path}</div>{/if}
 					{#if s.usageAt}<div class="caption muted" title={`${new Date(s.usageAt).toLocaleString('ko-KR')} 에 잼 (하루 한 번)`}>사용 {bytes(s.usedBytes)}</div>{/if}
 				</td>
-				<td>{s.access ? accessLabel[s.access] : 'SMB'}{#if s.storage === 'cache'}<span class="muted">{' · SSD 풀'}</span>{/if}{#if s.recycle}<div class="caption muted">휴지통 {s.recycleDays}일</div>{/if}{#if s.disksOn?.length && dataDisks.length > 1}<div class="caption muted" title={s.disks?.length ? `규칙: ${s.disks.join(', ')}` : '자동 배치'}>{s.disksOn.join(', ')}{s.disks?.length ? ' (지정)' : ''}</div>{/if}{#if s.nfsMode}<div class="caption muted">NFS {s.nfsMode === 'rw' ? '읽기·쓰기' : '읽기 전용'}</div>{/if}{#if s.timeMachine}<div class="caption muted">Time Machine{s.timeMachineGB ? ` ${s.timeMachineGB}GB` : ''}</div>{/if}</td>
+				<td>{s.access ? accessLabel[s.access] : 'SMB'}{#if s.storage === 'cache'}<span class="muted">{' · SSD 풀'}</span>{/if}{#if s.recycle && !s.timeMachine}<div class="caption muted">휴지통 {s.recycleDays}일</div>{/if}{#if s.disksOn?.length && dataDisks.length > 1}<div class="caption muted" title={s.disks?.length ? `규칙: ${s.disks.join(', ')}` : '자동 배치'}>{s.disksOn.join(', ')}{s.disks?.length ? ' (지정)' : ''}</div>{/if}{#if s.nfsMode}<div class="caption muted">NFS {s.nfsMode === 'rw' ? '읽기·쓰기' : '읽기 전용'}</div>{/if}{#if s.timeMachine}<div class="caption muted">Time Machine{s.timeMachineGB ? ` ${s.timeMachineGB}GB` : ''}</div>{/if}</td>
 				<td class="caption">
 					{#if (s.users ?? []).length}<div>읽기·쓰기: {(s.users ?? []).join(', ')}</div>{/if}
 					{#if (s.readUsers ?? []).length}<div>읽기: {(s.readUsers ?? []).join(', ')}</div>{/if}
@@ -269,7 +269,7 @@
 					</label>
 					<p class="caption warn">NFS 에는 비밀번호가 없습니다. 위 주소에서는 누구나 이 공유를 {form.nfsMode === 'rw' ? '읽고 고칠' : '읽을'} 수 있고, 위의 사용자 권한은 NFS 에 적용되지 않습니다. 연결 주소: <span class="mono">{host}:{form.storage === 'cache' ? '/mnt/cache' : '/mnt/user'}/{form.folder || form.name || '공유이름'}</span></p>
 				{/if}
-				{#if form.timeMachine}<p class="caption muted">Mac 의 시스템 설정 › Time Machine › 백업 디스크 추가에 이 공유가 나타납니다. 휴지통은 끄는 것을 권장합니다 (Time Machine 이 지운 오래된 백업이 휴지통에 쌓입니다).</p>{/if}
+				{#if form.timeMachine}<p class="caption muted">Mac 의 시스템 설정 › Time Machine › 백업 디스크 추가에 이 공유가 나타납니다. 이 공유에서는 휴지통이 꺼집니다 (Time Machine 이 지우는 오래된 백업이 쌓이지 않도록).</p>{/if}
 				<label>
 					<span class="caption muted">접근</span>
 					<select bind:value={form.access} disabled={!writable}>
