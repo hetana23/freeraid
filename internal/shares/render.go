@@ -74,6 +74,12 @@ func RenderConf(shares []config.Share, pool, passdb string) string {
 			fmt.Fprintf(&b, "\tcomment = %s\n", s.Comment)
 		}
 		b.WriteString("\tbrowseable = yes\n\tforce user = nobody\n\tforce group = users\n\tcreate mask = 0664\n\tdirectory mask = 0775\n")
+		if s.Recycle {
+			// Deleted files move to #recycle with their folders; a file
+			// deleted twice keeps both ("Copy #1 of ..."). Temporary files
+			// of Office and editors are deleted for real.
+			fmt.Fprintf(&b, "\tvfs objects = catia fruit streams_xattr recycle\n\trecycle:repository = %s\n\trecycle:keeptree = yes\n\trecycle:versions = yes\n\trecycle:directory_mode = 0775\n\trecycle:exclude = *.tmp,~$*,.~lock.*,*.swp\n\trecycle:exclude_dir = %s\n", config.RecycleFolder, config.RecycleFolder)
+		}
 		switch s.Access {
 		case config.AccessPublic:
 			b.WriteString("\tguest ok = yes\n\tread only = no\n")

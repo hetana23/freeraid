@@ -267,7 +267,7 @@ func run() error {
 		}
 		appsMgr.SetReserved(reservedPorts(listenPort(cfg.Server.Listen), listenPort(cfg.Server.TLSListen)))
 		// Sync/scrub and app maintenance, rebuilt whenever a setting changes.
-		reschedule = func() { setSchedules(ctx, sched, jobManager, b, appsMgr) }
+		reschedule = func() { setSchedules(ctx, sched, jobManager, b, appsMgr, sharesMgr) }
 		b.OnSettings = reschedule
 		appsMgr.OnSettings = reschedule
 		reschedule()
@@ -664,7 +664,7 @@ func copySettings(cfgDir string) func() {
 // manual one and is recorded as "refused" when the guard stops it — it
 // never forces), the weekly appdata backup (a job) and the daily image
 // update check (digests only).
-func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manager, b *snapraid.Backend, am *apps.Manager) {
+func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manager, b *snapraid.Backend, am *apps.Manager, sh *shares.Manager) {
 	run := func(kind string, op func(context.Context, func(storage.Progress)) error) func() {
 		return func() {
 			_, err := jm.Start(kind, "schedule", func(ctx context.Context, report func(storage.Progress), log func(string)) error {
@@ -698,6 +698,19 @@ func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manag
 				run("app-backup", func(ctx context.Context, r func(storage.Progress)) error {
 					return am.Backup(ctx, 0, func(line string) { r(storage.Progress{Indefinite: true, Message: line, LogLine: line}) })
 				})()
+			}
+		}},
+		// Files deleted over SMB leave the recycle bins after their days.
+		{Name: "recycle-clean", Spec: "15 5 * * *", Run: func() {
+			if sh == nil {
+				return
+			}
+			ctx, cancel := context.WithTimeout(ctx, time.Hour)
+			defer cancel()
+			if freed, err := sh.CleanRecycle(ctx); err != nil {
+				slog.Warn("recycle bins", "err", err)
+			} else if freed > 0 {
+				slog.Info("recycle bins emptied", "bytes", freed)
 			}
 		}},
 		{Name: "app-update-check", Spec: am.Settings().UpdateCheck, Run: func() {

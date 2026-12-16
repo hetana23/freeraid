@@ -37,8 +37,11 @@ type Share struct {
 	// Fields the dashboard already shows (shared with the mock inventory).
 	UsedBytes uint64 `json:"usedBytes"`
 	SMB       bool   `json:"smb"`
-	NFS       bool   `json:"nfs"`
-	UseCache  bool   `json:"useCache"`
+	// Recycle: deleted files stay in #recycle for RecycleDays days.
+	Recycle     bool `json:"recycle"`
+	RecycleDays int  `json:"recycleDays"`
+	NFS         bool `json:"nfs"`
+	UseCache    bool `json:"useCache"`
 }
 
 // User is a share user as the API shows it (never the password).
@@ -79,6 +82,7 @@ type Manager struct {
 	// (no home, group users), so its name may be reused.
 	OwnAccount func(name string) bool
 	Root       string // prefix for Pool paths (tests)
+	Now        func() time.Time
 
 	mu     sync.Mutex
 	shares []config.Share
@@ -90,7 +94,7 @@ func New(cfg config.Config, configPath string, writable bool, pool string) *Mana
 	return &Manager{
 		ConfigPath: configPath, Writable: writable, Pool: pool,
 		SmbConf: "/etc/samba/smb.conf", Passdb: "/boot/config/samba/smbpasswd",
-		Run: sysexec.Run, RunInput: sysexec.RunInput,
+		Run: sysexec.Run, RunInput: sysexec.RunInput, Now: time.Now,
 		PoolUp: func() bool {
 			fi, err := os.Stat(pool)
 			return err == nil && fi.IsDir() && isMountPoint(pool)
@@ -143,7 +147,7 @@ func (m *Manager) List() []Share {
 		fi, err := os.Stat(m.dir(s))
 		out = append(out, Share{Name: s.Name, Comment: s.Comment, Access: s.Access,
 			Users: nonNil(s.Users), ReadUsers: nonNil(s.ReadUsers), Path: sharePath(s, m.Pool), Folder: s.Dir(), Storage: storageOf(s),
-			Exists: err == nil && fi.IsDir(), SMB: true})
+			Exists: err == nil && fi.IsDir(), SMB: true, Recycle: s.Recycle, RecycleDays: s.KeepDays()})
 	}
 	return out
 }

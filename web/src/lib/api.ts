@@ -130,6 +130,8 @@ export interface Share {
 	comment: string;
 	usedBytes: number;
 	smb: boolean;
+	recycle?: boolean; // deleted files stay in #recycle for recycleDays
+	recycleDays?: number;
 	nfs: boolean;
 	useCache: boolean;
 	// Real shares (snapraid backend); absent in the mock inventory.
@@ -161,6 +163,8 @@ export interface ShareInput {
 	readUsers: string[];
 	storage?: ShareStorage;
 	folder?: string; // "" = the folder named like the share
+	recycle?: boolean; // deleted files stay in #recycle
+	recycleDays?: number; // 0: 30
 }
 
 export interface ShareUser {
@@ -698,6 +702,7 @@ export const api = {
 	shareUsers: () => get<ShareUser[]>('/share-users'),
 	createShare: (s: ShareInput) => post('/shares', s),
 	updateShare: (name: string, s: ShareInput) => post(`/shares/${encodeURIComponent(name)}`, s, 'PUT'),
+	emptyRecycle: (name: string) => post<{ freed: number }>(`/shares/${encodeURIComponent(name)}/empty-recycle`),
 	shareFolder: (folder: string, storage: ShareStorage) =>
 		get<ShareFolderInfo>(`/share-folder?folder=${encodeURIComponent(folder)}&storage=${storage}`),
 	deleteShare: (name: string) => post(`/shares/${encodeURIComponent(name)}`, undefined, 'DELETE'),

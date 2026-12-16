@@ -28,6 +28,25 @@ type Share struct {
 	// e.g. "data/movie". Empty: the folder named like the share. The name
 	// is what Windows shows; renaming a share keeps its folder.
 	Folder string `yaml:"folder,omitempty"`
+	// Recycle keeps files deleted over SMB in the share's #recycle folder
+	// (as Synology does) for RecycleDays days (0: 30).
+	Recycle     bool `yaml:"recycle,omitempty"`
+	RecycleDays int  `yaml:"recycle_days,omitempty"`
+}
+
+// RecycleFolder is the recycle bin inside a share (Synology's name, so a
+// moved Synology disk's bins stay where they are).
+const RecycleFolder = "#recycle"
+
+// DefaultRecycleDays is how long deleted files stay in the bin.
+const DefaultRecycleDays = 30
+
+// KeepDays is RecycleDays with its default.
+func (s Share) KeepDays() int {
+	if s.RecycleDays <= 0 {
+		return DefaultRecycleDays
+	}
+	return s.RecycleDays
 }
 
 // Dir is the share's folder relative to the pool (or the SSD pool).
@@ -152,6 +171,9 @@ func validateShares(shares []Share, users []ShareUser) error {
 			if err := ValidShareFolder(s.Folder, s.Storage); err != nil {
 				errs = append(errs, fmt.Errorf("shares: %s: %w", s.Name, err))
 			}
+		}
+		if s.RecycleDays < 0 || s.RecycleDays > 3650 {
+			errs = append(errs, fmt.Errorf("shares: %s: recycle_days must be 1..3650", s.Name))
 		}
 		if s.Storage != "" && s.Storage != "array" && s.Storage != "cache" {
 			errs = append(errs, fmt.Errorf("shares: %s: storage %q is not array or cache", s.Name, s.Storage))

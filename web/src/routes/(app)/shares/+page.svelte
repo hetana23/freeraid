@@ -1,5 +1,6 @@
 <script lang="ts">
 	// SMB shares and share users — docs/ko/design-shares.md.
+	import { bytes } from '#lib/format.ts';
 	import { api, type Share, type ShareAccess, type ShareFolderInfo, type ShareInput, type ShareStorage, type ShareUser } from '#lib/api.ts';
 	import ShareFolderField from '#lib/components/ShareFolderField.svelte';
 	import { useArray, useShares, useSystem } from '#lib/live.svelte.ts';
@@ -52,17 +53,17 @@
 	// Share form (create or edit).
 	type Perm = 'none' | 'read' | 'write';
 	let editing = $state<string | null>(null); // share name being edited; null = new
-	let form = $state({ name: '', comment: '', access: 'private' as ShareAccess, storage: 'array' as ShareStorage, folder: '' });
+	let form = $state({ name: '', comment: '', access: 'private' as ShareAccess, storage: 'array' as ShareStorage, folder: '', recycle: true, recycleDays: 30 });
 	let editingFolder = $state(''); // the folder of the share being edited (stays)
 	let perms = $state<Record<string, Perm>>({});
 	function resetForm() {
 		editing = null;
-		form = { name: '', comment: '', access: 'private', storage: 'array', folder: '' };
+		form = { name: '', comment: '', access: 'private', storage: 'array', folder: '', recycle: true, recycleDays: 30 };
 		perms = {};
 	}
 	function edit(s: Share) {
 		editing = s.name;
-		form = { name: s.name, comment: s.comment, access: s.access ?? 'private', storage: s.storage ?? 'array', folder: '' };
+		form = { name: s.name, comment: s.comment, access: s.access ?? 'private', storage: s.storage ?? 'array', folder: '', recycle: !!s.recycle, recycleDays: s.recycleDays || 30 };
 		editingFolder = s.path ?? '';
 		perms = {};
 		for (const u of s.users ?? []) perms[u] = 'write';
@@ -76,6 +77,8 @@
 			access: form.access,
 			storage: form.storage,
 			folder: editing ? undefined : form.folder,
+			recycle: form.recycle,
+			recycleDays: form.recycleDays,
 			users: all.filter(([, p]) => p === 'write').map(([u]) => u),
 			readUsers: form.access === 'private' ? all.filter(([, p]) => p === 'read').map(([u]) => u) : []
 		};
@@ -86,6 +89,12 @@
 			? await run(() => api.updateShare(editing!, s), s.name !== editing ? `공유 이름을 ${editing} → ${s.name}(으)로 바꿨습니다. 폴더와 파일은 그대로입니다 — \\\\${host}\\${s.name}` : `공유 ${editing}을(를) 저장했습니다`)
 			: await run(() => api.createShare(s), `공유 ${s.name}을(를) 만들었습니다 — \\\\${host}\\${s.name}`);
 		if (ok) resetForm();
+	}
+	async function emptyBin(s: Share) {
+		if (!confirm(`공유 "${s.name}" 의 휴지통(#recycle)을 비울까요?\n\n안의 파일이 완전히 지워지고 되돌릴 수 없습니다.`)) return;
+		let freed = 0;
+		await run(async () => (freed = (await api.emptyRecycle(s.name)).freed), '');
+		if (!error) notice = `공유 ${s.name} 의 휴지통을 비웠습니다 (${bytes(freed)})`;
 	}
 	async function removeShare(s: Share) {
 		if (!confirm(`공유 "${s.name}"을(를) 지울까요?\n\n네트워크 공유만 끝나고, 폴더 ${s.path}와 그 안의 파일은 지워지지 않습니다.`)) return;
@@ -158,7 +167,7 @@
 					{#if s.path}<div class="mono muted">\\{host}\{s.name}</div>{/if}
 					{#if s.folder && s.folder !== s.name}<div class="mono muted">폴더: {s.path}</div>{/if}
 				</td>
-				<td>{s.access ? accessLabel[s.access] : 'SMB'}{#if s.storage === 'cache'}<span class="muted">{' · SSD 풀'}</span>{/if}</td>
+				<td>{s.access ? accessLabel[s.access] : 'SMB'}{#if s.storage === 'cache'}<span class="muted">{' · SSD 풀'}</span>{/if}{#if s.recycle}<div class="caption muted">휴지통 {s.recycleDays}일</div>{/if}</td>
 				<td class="caption">
 					{#if (s.users ?? []).length}<div>읽기·쓰기: {(s.users ?? []).join(', ')}</div>{/if}
 					{#if (s.readUsers ?? []).length}<div>읽기: {(s.readUsers ?? []).join(', ')}</div>{/if}
@@ -170,6 +179,7 @@
 				<td class="actions">
 					{#if real}
 						<Button disabled={!writable} title={!writable ? disabledTitle : undefined} onclick={() => edit(s)}>편집</Button>
+						{#if s.recycle}<Button disabled={!writable || s.exists === false} title="휴지통의 파일을 지금 완전히 지웁니다" onclick={() => emptyBin(s)}>휴지통 비우기…</Button>{/if}
 						<Button variant="danger" disabled={!writable} title={!writable ? disabledTitle : undefined} onclick={() => removeShare(s)}>지우기…</Button>
 					{/if}
 				</td>
@@ -211,6 +221,14 @@
 				<label>
 					<span class="caption muted">설명 (선택)</span>
 					<input bind:value={form.comment} disabled={!writable} maxlength="200" />
+				</label>
+				<label class="check">
+					<input type="checkbox" bind:checked={form.recycle} disabled={!writable} />
+					<span>휴지통 — 네트워크에서 지운 파일을 <span class="mono">#recycle</span> 폴더에
+						<select bind:value={form.recycleDays} disabled={!writable || !form.recycle} aria-label="휴지통 보관 기간">
+							{#each [...new Set([7, 14, 30, 60, 90, 180, 365, form.recycleDays])].sort((a, b) => a - b) as d (d)}<option value={d}>{d}일</option>{/each}
+						</select>
+						보관한 뒤 지웁니다</span>
 				</label>
 				<label>
 					<span class="caption muted">접근</span>
@@ -278,6 +296,19 @@
 </div>
 
 <style>
+	label.check {
+		display: flex;
+		align-items: center;
+		gap: var(--sp-2);
+		flex-direction: row;
+	}
+
+	label.check select {
+		width: auto;
+		display: inline-block;
+		margin: 0 var(--sp-1);
+	}
+
 	.page-title {
 		font-size: var(--fs-page-title);
 		font-weight: var(--fw-semibold);
