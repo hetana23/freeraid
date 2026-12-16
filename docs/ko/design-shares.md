@@ -11,7 +11,7 @@ PC·Mac·휴대폰에서 NAS 의 폴더를 네트워크 드라이브로 연다. 
 
 | 항목 | 결정 | 이유 |
 |---|---|---|
-| 프로토콜 | SMB (Samba). NFS 는 나중 | Windows·macOS·휴대폰 모두 기본 지원 |
+| 프로토콜 | SMB (Samba). NFS 는 공유마다 선택 (§6.3) | Windows·macOS·휴대폰 모두 기본 지원 |
 | 접근 방식 기본값 | **사용자 계정 + 비밀번호** ("비공개") | Windows 10/11 은 게스트(비밀번호 없는) 접속을 기본으로 막는다 (insecure guest logon 차단, 24H2 부터 SMB 서명 필수). 게스트 공유를 기본으로 하면 "안 열려요" 가 첫 경험이 된다 |
 | 공개 공유 | 선택 가능 (읽기 전용 / 읽기·쓰기). UI 에 "Windows 에서는 기본 설정으로 열리지 않을 수 있음" 경고 | 미디어 플레이어·TV 처럼 계정 입력이 어려운 기기용 |
 | 파일 소유자 | 모든 공유에서 `force user = nobody`, `force group = users`, 파일 0664 / 폴더 0775 | 사용자마다 소유자가 달라 서로 못 고치는 문제를 없앤다 (Unraid 와 같은 방식). 권한은 Samba 의 공유별 사용자 목록으로만 제어 |
@@ -83,7 +83,15 @@ shares:
 - **Time Machine**: 공유마다 켠다 (`time_machine`, 최대 크기 `time_machine_gb`, 0 은 제한 없음). smb.conf 에 `fruit:time machine = yes`(+ `max size`), Mac 이 찾도록 avahi 서비스 파일 `/etc/avahi/services/timemachine.service` 에 `_adisk._tcp` (공유마다 `dkN=adVN=<이름>,adVF=0x82`) 를 쓴다. Time Machine 공유가 없으면 그 파일을 지운다. Time Machine 공유는 휴지통을 끄라고 안내한다
 - **사용량**: 매일 05:30 과 어레이 시작 2분 뒤에 공유 폴더마다 파일이 차지한 공간(블록 수)을 더한다. 디스크를 깨우므로 하루 한 번만. 공유 목록에 "사용 N GB" 와 잰 시각을 보여 준다
 
+## 6.3 NFS (2026-12-16)
+
+- 공유마다 `nfs: ro|rw` 로 켠다 (기본 꺼짐). 접속할 수 있는 주소는 `nfs_hosts` (IP·네트워크), 비우면 사설망 전체 (10/8, 172.16/12, 192.168/16)
+- NFS 에는 비밀번호가 없어 사용자 권한이 적용되지 않는다. 화면에서 경고한다. 모든 접속을 nobody:users 로 바꿔 (`all_squash`) SMB 의 `force user` 와 같은 소유자로 쓴다
+- freeraidd 가 `/etc/exports.d/freeraid.exports` 를 쓰고 `exportfs -ra`. NFS 공유가 있을 때만 nfs-server 를 켜고, 어레이를 멈출 때 먼저 끈다
+- mergerfs(FUSE)는 NFS 가 쓸 장치 번호가 없어 `fsid=` 를 폴더 경로의 해시로 준다 (재시작해도 같아 클라이언트가 끊기지 않음)
+- NFSv3 도우미의 포트를 고정해 방화벽이 열 수 있게 한다: 111, 2049, 20048(mountd), 32765(statd), 32768(lockd)
+
 ## 7. 나중에
 
-- NFS, 공유별 디스크 배치 정책(어느 디스크에 쓸지)
+- 공유별 디스크 배치 정책(어느 디스크에 쓸지)
 - 방화벽(nftables) 기본 정책과 함께 `hosts allow` 정리

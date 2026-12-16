@@ -102,3 +102,34 @@ func TestShareUsage(t *testing.T) {
 		t.Errorf("usage %+v", l[0])
 	}
 }
+
+func TestNFS(t *testing.T) {
+	m, f := newManager(t)
+	m.ExportsFile = filepath.Join(m.Root, "etc/exports.d/freeraid.exports")
+	ctx := context.Background()
+	if err := m.CreateShare(ctx, config.Share{Name: "media", Access: config.AccessPublic, NFS: "ro"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CreateShare(ctx, config.Share{Name: "work", Access: config.AccessPublic, NFS: "rw", NFSHosts: []string{"192.168.0.30"}}); err != nil {
+		t.Fatal(err)
+	}
+	ex, _ := os.ReadFile(m.ExportsFile)
+	lines := strings.Split(strings.TrimSpace(string(ex)), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[1], "/mnt/user/media\" 10.0.0.0/8(ro,") || strings.Count(lines[1], "(ro,") != 3 ||
+		!strings.Contains(lines[2], "/mnt/user/work\" 192.168.0.30(rw,") || !strings.Contains(lines[2], "all_squash") || !strings.Contains(lines[2], ",fsid=") {
+		t.Errorf("exports:\n%s", ex)
+	}
+	if !strings.Contains(strings.Join(f.calls, "\n"), "systemctl start nfs-server.service\nexportfs -ra") || m.NFSServing() != 2 {
+		t.Errorf("calls %v", f.calls)
+	}
+	if err := m.CreateShare(ctx, config.Share{Name: "bad", Access: config.AccessPublic, NFS: "rw", NFSHosts: []string{"everyone"}}); err == nil {
+		t.Error("bad host accepted")
+	}
+	f.calls = nil
+	if err := m.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ex, _ := os.ReadFile(m.ExportsFile); strings.Contains(string(ex), "/mnt") || !strings.Contains(strings.Join(f.calls, "\n"), "systemctl stop nfs-server.service") {
+		t.Errorf("stop: %v\n%s", f.calls, ex)
+	}
+}

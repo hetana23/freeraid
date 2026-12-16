@@ -124,6 +124,8 @@ export interface Notification {
 }
 
 export type ShareAccess = 'private' | 'public-read' | 'public';
+// NFS export of a share: off, read-only, read-write.
+export type NFSMode = '' | 'ro' | 'rw';
 
 export interface Share {
 	name: string;
@@ -136,6 +138,8 @@ export interface Share {
 	timeMachineGB?: number;
 	usageAt?: string; // when usedBytes was measured (daily)
 	nfs: boolean;
+	nfsMode?: NFSMode;
+	nfsHosts?: string[]; // empty: the local networks
 	useCache: boolean;
 	// Real shares (snapraid backend); absent in the mock inventory.
 	access?: ShareAccess;
@@ -168,6 +172,8 @@ export interface ShareInput {
 	folder?: string; // "" = the folder named like the share
 	recycle?: boolean; // deleted files stay in #recycle
 	recycleDays?: number; // 0: 30
+	nfsMode?: NFSMode;
+	nfsHosts?: string[];
 	timeMachine?: boolean; // Macs back up here
 	timeMachineGB?: number; // 0: no limit
 }

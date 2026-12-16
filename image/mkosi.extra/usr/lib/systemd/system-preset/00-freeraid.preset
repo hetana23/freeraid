@@ -25,6 +25,13 @@ disable samba-ad-dc.service
 disable wsdd2.service
 disable avahi-daemon.service
 disable avahi-daemon.socket
+# NFS runs only while a share is exported over it (freeraidd starts it).
+disable nfs-server.service
+disable nfs-kernel-server.service
+disable rpcbind.service
+disable rpcbind.socket
+disable nfs-blkmap.service
+disable rpc-statd.service
 # freeraidd loads its own nftables table; the stock ruleset service stays off.
 disable nftables.service
 # Weekly TRIM for SSDs (the cache pool mounts without "discard": batched

@@ -1,7 +1,7 @@
 <script lang="ts">
 	// SMB shares and share users — docs/ko/design-shares.md.
 	import { bytes } from '#lib/format.ts';
-	import { api, type Share, type ShareAccess, type ShareFolderInfo, type ShareInput, type ShareStorage, type ShareUser } from '#lib/api.ts';
+	import { api, type NFSMode, type Share, type ShareAccess, type ShareFolderInfo, type ShareInput, type ShareStorage, type ShareUser } from '#lib/api.ts';
 	import ShareFolderField from '#lib/components/ShareFolderField.svelte';
 	import { useArray, useShares, useSystem } from '#lib/live.svelte.ts';
 	import Card from '#lib/ui/Card.svelte';
@@ -53,17 +53,17 @@
 	// Share form (create or edit).
 	type Perm = 'none' | 'read' | 'write';
 	let editing = $state<string | null>(null); // share name being edited; null = new
-	let form = $state({ name: '', comment: '', access: 'private' as ShareAccess, storage: 'array' as ShareStorage, folder: '', recycle: true, recycleDays: 30, timeMachine: false, timeMachineGB: 0 });
+	let form = $state({ name: '', comment: '', access: 'private' as ShareAccess, storage: 'array' as ShareStorage, folder: '', recycle: true, recycleDays: 30, timeMachine: false, timeMachineGB: 0, nfsMode: '' as NFSMode, nfsHosts: '' });
 	let editingFolder = $state(''); // the folder of the share being edited (stays)
 	let perms = $state<Record<string, Perm>>({});
 	function resetForm() {
 		editing = null;
-		form = { name: '', comment: '', access: 'private', storage: 'array', folder: '', recycle: true, recycleDays: 30, timeMachine: false, timeMachineGB: 0 };
+		form = { name: '', comment: '', access: 'private', storage: 'array', folder: '', recycle: true, recycleDays: 30, timeMachine: false, timeMachineGB: 0, nfsMode: '' as NFSMode, nfsHosts: '' };
 		perms = {};
 	}
 	function edit(s: Share) {
 		editing = s.name;
-		form = { name: s.name, comment: s.comment, access: s.access ?? 'private', storage: s.storage ?? 'array', folder: '', recycle: !!s.recycle, recycleDays: s.recycleDays || 30, timeMachine: !!s.timeMachine, timeMachineGB: s.timeMachineGB ?? 0 };
+		form = { name: s.name, comment: s.comment, access: s.access ?? 'private', storage: s.storage ?? 'array', folder: '', recycle: !!s.recycle, recycleDays: s.recycleDays || 30, timeMachine: !!s.timeMachine, timeMachineGB: s.timeMachineGB ?? 0, nfsMode: s.nfsMode ?? '', nfsHosts: (s.nfsHosts ?? []).join(' ') };
 		editingFolder = s.path ?? '';
 		perms = {};
 		for (const u of s.users ?? []) perms[u] = 'write';
@@ -81,6 +81,8 @@
 			recycleDays: form.recycleDays,
 			timeMachine: form.timeMachine,
 			timeMachineGB: form.timeMachine ? form.timeMachineGB : 0,
+			nfsMode: form.nfsMode,
+			nfsHosts: form.nfsMode ? form.nfsHosts.split(/[\s,]+/).filter(Boolean) : [],
 			users: all.filter(([, p]) => p === 'write').map(([u]) => u),
 			readUsers: form.access === 'private' ? all.filter(([, p]) => p === 'read').map(([u]) => u) : []
 		};
@@ -170,7 +172,7 @@
 					{#if s.folder && s.folder !== s.name}<div class="mono muted">폴더: {s.path}</div>{/if}
 					{#if s.usageAt}<div class="caption muted" title={`${new Date(s.usageAt).toLocaleString('ko-KR')} 에 잼 (하루 한 번)`}>사용 {bytes(s.usedBytes)}</div>{/if}
 				</td>
-				<td>{s.access ? accessLabel[s.access] : 'SMB'}{#if s.storage === 'cache'}<span class="muted">{' · SSD 풀'}</span>{/if}{#if s.recycle}<div class="caption muted">휴지통 {s.recycleDays}일</div>{/if}{#if s.timeMachine}<div class="caption muted">Time Machine{s.timeMachineGB ? ` ${s.timeMachineGB}GB` : ''}</div>{/if}</td>
+				<td>{s.access ? accessLabel[s.access] : 'SMB'}{#if s.storage === 'cache'}<span class="muted">{' · SSD 풀'}</span>{/if}{#if s.recycle}<div class="caption muted">휴지통 {s.recycleDays}일</div>{/if}{#if s.nfsMode}<div class="caption muted">NFS {s.nfsMode === 'rw' ? '읽기·쓰기' : '읽기 전용'}</div>{/if}{#if s.timeMachine}<div class="caption muted">Time Machine{s.timeMachineGB ? ` ${s.timeMachineGB}GB` : ''}</div>{/if}</td>
 				<td class="caption">
 					{#if (s.users ?? []).length}<div>읽기·쓰기: {(s.users ?? []).join(', ')}</div>{/if}
 					{#if (s.readUsers ?? []).length}<div>읽기: {(s.readUsers ?? []).join(', ')}</div>{/if}
@@ -240,6 +242,21 @@
 							{#each [...new Set([0, 250, 500, 1000, 2000, 4000, form.timeMachineGB])].sort((a, b) => a - b) as g (g)}<option value={g}>{g ? (g >= 1000 ? `${g / 1000}TB` : `${g}GB`) : '제한 없음'}</option>{/each}
 						</select></span>
 				</label>
+				<label>
+					<span class="caption muted">NFS (리눅스, 미디어 플레이어용)</span>
+					<select bind:value={form.nfsMode} disabled={!writable}>
+						<option value="">쓰지 않음</option>
+						<option value="ro">읽기 전용</option>
+						<option value="rw">읽기·쓰기</option>
+					</select>
+				</label>
+				{#if form.nfsMode}
+					<label>
+						<span class="caption muted">NFS 로 접속할 수 있는 주소 (비우면 집 안 네트워크 전체)</span>
+						<input bind:value={form.nfsHosts} placeholder="예: 192.168.0.30 192.168.0.0/24" disabled={!writable} />
+					</label>
+					<p class="caption warn">NFS 에는 비밀번호가 없습니다. 위 주소에서는 누구나 이 공유를 {form.nfsMode === 'rw' ? '읽고 고칠' : '읽을'} 수 있고, 위의 사용자 권한은 NFS 에 적용되지 않습니다. 연결 주소: <span class="mono">{host}:{form.storage === 'cache' ? '/mnt/cache' : '/mnt/user'}/{form.folder || form.name || '공유이름'}</span></p>
+				{/if}
 				{#if form.timeMachine}<p class="caption muted">Mac 의 시스템 설정 › Time Machine › 백업 디스크 추가에 이 공유가 나타납니다. 휴지통은 끄는 것을 권장합니다 (Time Machine 이 지운 오래된 백업이 휴지통에 쌓입니다).</p>{/if}
 				<label>
 					<span class="caption muted">접근</span>

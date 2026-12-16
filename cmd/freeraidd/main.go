@@ -996,7 +996,7 @@ func listenPort(addr string) int {
 // reservedPorts are the host ports apps may not publish. 80 and 443 are
 // free for an app (a reverse proxy) once the web UI uses other ports.
 func reservedPorts(http, https int) map[int]string {
-	m := map[int]string{22: "SSH", 445: "SMB", http: "관리 화면", https: "관리 화면"}
+	m := map[int]string{22: "SSH", 445: "SMB", 111: "NFS", 2049: "NFS", 20048: "NFS", http: "관리 화면", https: "관리 화면"}
 	delete(m, 0)
 	return m
 }
@@ -1012,11 +1012,17 @@ func reachable(ssh *sshsvc.Manager, sh *shares.Manager, am *apps.Manager) []acce
 			find.Open, find.Reason = true, "공유가 있을 때"
 		}
 	}
+	nfs := access.Service{Name: "공유 폴더 (NFS)", Reason: "NFS 로 연 공유가 없음", TCP: shares.NFSPorts.TCP, UDP: shares.NFSPorts.UDP}
+	if sh != nil {
+		if n := sh.NFSServing(); n > 0 {
+			nfs.Open, nfs.Reason = true, fmt.Sprintf("NFS 공유 %d개", n)
+		}
+	}
 	sshd := access.Service{Name: "SSH", Reason: "설정 › 터미널에서 꺼짐", TCP: []int{22}}
 	if ssh != nil && ssh.Listening() {
 		sshd.Open, sshd.Reason = true, "설정 › 터미널에서 켜짐"
 	}
-	out := []access.Service{smb, find,
+	out := []access.Service{smb, nfs, find,
 		{Name: "이름으로 찾기 (LLMNR)", Reason: "항상", TCP: []int{5355}, UDP: []int{5355}, Open: true}, sshd}
 	if am != nil {
 		for _, x := range am.Exposed() {

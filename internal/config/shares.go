@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"path"
 	"regexp"
 	"slices"
@@ -36,6 +37,11 @@ type Share struct {
 	// limited to TimeMachineGB (0: no limit).
 	TimeMachine   bool `yaml:"time_machine,omitempty"`
 	TimeMachineGB int  `yaml:"time_machine_gb,omitempty"`
+	// NFS also exports the share over NFS (Linux, media players): "" off,
+	// "ro" or "rw". NFS has no passwords, so NFSHosts limits who may
+	// mount (addresses or networks; empty: the local networks).
+	NFS      string   `yaml:"nfs,omitempty"`
+	NFSHosts []string `yaml:"nfs_hosts,omitempty"`
 }
 
 // RecycleFolder is the recycle bin inside a share (Synology's name, so a
@@ -174,6 +180,16 @@ func validateShares(shares []Share, users []ShareUser) error {
 		if s.Folder != "" {
 			if err := ValidShareFolder(s.Folder, s.Storage); err != nil {
 				errs = append(errs, fmt.Errorf("shares: %s: %w", s.Name, err))
+			}
+		}
+		if s.NFS != "" && s.NFS != "ro" && s.NFS != "rw" {
+			errs = append(errs, fmt.Errorf("shares: %s: nfs must be ro or rw", s.Name))
+		}
+		for _, h := range s.NFSHosts {
+			if net.ParseIP(h) == nil {
+				if _, _, err := net.ParseCIDR(h); err != nil {
+					errs = append(errs, fmt.Errorf("shares: %s: nfs_hosts: %q is not an address or network", s.Name, h))
+				}
 			}
 		}
 		if s.TimeMachineGB < 0 || s.TimeMachineGB > 1<<20 {

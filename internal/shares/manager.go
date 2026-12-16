@@ -43,10 +43,12 @@ type Share struct {
 	Recycle     bool `json:"recycle"`
 	RecycleDays int  `json:"recycleDays"`
 	// TimeMachine: Macs can back up here, up to TimeMachineGB (0: no limit).
-	TimeMachine   bool `json:"timeMachine"`
-	TimeMachineGB int  `json:"timeMachineGB"`
-	NFS           bool `json:"nfs"`
-	UseCache      bool `json:"useCache"`
+	TimeMachine   bool     `json:"timeMachine"`
+	TimeMachineGB int      `json:"timeMachineGB"`
+	NFSMode       string   `json:"nfsMode"` // "", ro, rw
+	NFSHosts      []string `json:"nfsHosts"`
+	NFS           bool     `json:"nfs"`
+	UseCache      bool     `json:"useCache"`
 }
 
 // User is a share user as the API shows it (never the password).
@@ -67,12 +69,13 @@ var ErrNotFound = errors.New("not found")
 // Manager owns smb.conf, the share users' accounts and the shares section
 // of freeraid.yaml.
 type Manager struct {
-	ConfigPath string // the boot USB's freeraid.yaml
-	Writable   bool   // false when running on the built-in config
-	Pool       string // pool mount, e.g. /mnt/user
-	SmbConf    string // /etc/samba/smb.conf
-	AdiskFile  string // /etc/avahi/services/timemachine.service
-	Passdb     string // /boot/config/samba/smbpasswd
+	ConfigPath  string // the boot USB's freeraid.yaml
+	Writable    bool   // false when running on the built-in config
+	Pool        string // pool mount, e.g. /mnt/user
+	SmbConf     string // /etc/samba/smb.conf
+	AdiskFile   string // /etc/avahi/services/timemachine.service
+	ExportsFile string // /etc/exports.d/freeraid.exports ("" no NFS)
+	Passdb      string // /boot/config/samba/smbpasswd
 
 	// Replaceable for tests.
 	Run      sysexec.Runner
@@ -101,7 +104,7 @@ type Manager struct {
 func New(cfg config.Config, configPath string, writable bool, pool string) *Manager {
 	return &Manager{
 		ConfigPath: configPath, Writable: writable, Pool: pool,
-		SmbConf: "/etc/samba/smb.conf", Passdb: "/boot/config/samba/smbpasswd", AdiskFile: "/etc/avahi/services/timemachine.service",
+		SmbConf: "/etc/samba/smb.conf", Passdb: "/boot/config/samba/smbpasswd", AdiskFile: "/etc/avahi/services/timemachine.service", ExportsFile: "/etc/exports.d/freeraid.exports",
 		Run: sysexec.Run, RunInput: sysexec.RunInput, Now: time.Now,
 		PoolUp: func() bool {
 			fi, err := os.Stat(pool)
@@ -156,7 +159,7 @@ func (m *Manager) List() []Share {
 		out = append(out, Share{Name: s.Name, Comment: s.Comment, Access: s.Access,
 			Users: nonNil(s.Users), ReadUsers: nonNil(s.ReadUsers), Path: sharePath(s, m.Pool), Folder: s.Dir(), Storage: storageOf(s),
 			Exists: err == nil && fi.IsDir(), SMB: true, Recycle: s.Recycle, RecycleDays: s.KeepDays(),
-			TimeMachine: s.TimeMachine, TimeMachineGB: s.TimeMachineGB})
+			TimeMachine: s.TimeMachine, TimeMachineGB: s.TimeMachineGB, NFS: s.NFS != "", NFSMode: s.NFS, NFSHosts: s.NFSHosts})
 		if n, ok := m.usage[s.Name]; ok {
 			out[len(out)-1].UsedBytes, out[len(out)-1].UsageAt = n, m.usageAt.Format(time.RFC3339)
 		}
@@ -235,7 +238,8 @@ func (m *Manager) apply(ctx context.Context) error {
 			_ = os.Remove(m.AdiskFile)
 		}
 	}
-	if len(served) == 0 || !m.PoolUp() {
+	up := m.PoolUp()
+	if len(served) == 0 || !up {
 		return m.stop(ctx)
 	}
 	for _, s := range served {
@@ -246,6 +250,7 @@ func (m *Manager) apply(ctx context.Context) error {
 	if err := m.systemctl(ctx, "reload-or-restart", "smbd.service"); err != nil {
 		return err
 	}
+	m.applyNFS(ctx, served, true)
 	// Discovery is a convenience: a failure must not fail the change.
 	if err := m.systemctl(ctx, append([]string{"start"}, discoveryUnits...)...); err != nil {
 		slog.Warn("network discovery for shares", "err", err)
@@ -256,10 +261,15 @@ func (m *Manager) apply(ctx context.Context) error {
 // discoveryUnits announce the NAS on the network (Windows, macOS).
 var discoveryUnits = []string{"wsdd2.service", "avahi-daemon.service"}
 
-// Stop stops the SMB services (before the array is stopped).
-func (m *Manager) Stop(ctx context.Context) error { return m.stop(ctx) }
+// Stop stops the SMB and NFS services (before the array is stopped).
+func (m *Manager) Stop(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.stop(ctx)
+}
 
 func (m *Manager) stop(ctx context.Context) error {
+	m.applyNFS(ctx, nil, false)
 	if err := m.systemctl(ctx, "stop", "smbd.service"); err != nil {
 		return err
 	}

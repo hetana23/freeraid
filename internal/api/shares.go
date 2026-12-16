@@ -96,6 +96,8 @@ type shareBody struct {
 	RecycleDays   int      `json:"recycleDays"`
 	TimeMachine   bool     `json:"timeMachine"`
 	TimeMachineGB int      `json:"timeMachineGB"`
+	NFS           string   `json:"nfsMode"`
+	NFSHosts      []string `json:"nfsHosts"`
 }
 
 func (b shareBody) share() config.Share {
@@ -103,7 +105,7 @@ func (b shareBody) share() config.Share {
 	if st == "array" {
 		st = ""
 	}
-	return config.Share{Name: b.Name, Comment: b.Comment, Access: b.Access, Users: b.Users, ReadUsers: b.ReadUsers, Storage: st, Folder: b.Folder, Recycle: b.Recycle, RecycleDays: b.RecycleDays, TimeMachine: b.TimeMachine, TimeMachineGB: b.TimeMachineGB}
+	return config.Share{Name: b.Name, Comment: b.Comment, Access: b.Access, Users: b.Users, ReadUsers: b.ReadUsers, Storage: st, Folder: b.Folder, Recycle: b.Recycle, RecycleDays: b.RecycleDays, TimeMachine: b.TimeMachine, TimeMachineGB: b.TimeMachineGB, NFS: b.NFS, NFSHosts: b.NFSHosts}
 }
 
 func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
