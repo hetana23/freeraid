@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/freeraid/freeraid/internal/storage"
@@ -79,6 +80,12 @@ type Status struct {
 	CheckErr  string     `json:"checkError"`
 	Available *Release   `json:"available"` // newer than running
 	Staged    bool       `json:"staged"`    // the spare slot holds Available and will boot next
+	// Space on the boot USB: an update needs room for one image besides
+	// the running one (the spare slot is replaced). SpaceWarning says when
+	// the next one may not fit.
+	BootFree     int64  `json:"bootFree"`
+	BootTotal    int64  `json:"bootTotal"`
+	SpaceWarning string `json:"spaceWarning,omitempty"`
 }
 
 // Manager runs checks, staging, confirmation and rollback.
@@ -90,6 +97,8 @@ type Manager struct {
 	Source  string // index URL (http, https or file)
 	HTTP    *http.Client
 	Now     func() time.Time
+	// Space reports free and total bytes of the boot USB (statfs).
+	Space func(dir string) (free, total int64, err error)
 
 	mu        sync.Mutex
 	checkedAt *time.Time
@@ -101,7 +110,7 @@ type Manager struct {
 func New(source string) *Manager {
 	return &Manager{BootDir: "/boot", KeysDir: "/usr/share/freeraid/update-keys",
 		Release: "/usr/lib/freeraid/release.json", Cmdline: "/proc/cmdline",
-		Source: source, HTTP: &http.Client{Timeout: 10 * time.Minute}, Now: time.Now}
+		Source: source, HTTP: &http.Client{Timeout: 10 * time.Minute}, Now: time.Now, Space: statfs}
 }
 
 var entryRE = regexp.MustCompile(`^freeraid-([ab])(?:\+(\d+)(?:-(\d+))?)?\.conf$`)
@@ -216,7 +225,54 @@ func (m *Manager) Status() Status {
 	if st.Available != nil && st.Other != nil && st.Other.Serial == st.Available.Serial && st.Other.State == "trying" {
 		st.Staged = true
 	}
+	if free, total, err := m.Space(m.BootDir); err == nil && st.Disabled == "" {
+		st.BootFree, st.BootTotal = free, total
+		run, _ := m.runningSlot()
+		// The next image is about as big as this one, with some growth.
+		need := dirSize(m.slotDir(run)) * 11 / 10
+		if st.Available != nil && !st.Staged {
+			need = st.Available.size()
+		}
+		room := free
+		if !st.Staged {
+			room += dirSize(m.slotDir(other(run)))
+		}
+		if need += 1 << 20; room < need {
+			st.SpaceWarning = fmt.Sprintf("부팅 USB 에 업데이트를 넣을 자리가 모자랄 수 있습니다: 필요 %s, 쓸 수 있는 공간 %s (예비 슬롯 포함). 부팅 파티션이 더 큰 USB 로 바꾸세요", mib(need), mib(room))
+		}
+	}
 	return st
+}
+
+// size is the release's slot files' total size.
+func (r Release) size() int64 {
+	var n int64
+	for _, f := range r.Files {
+		n += f.Size
+	}
+	return n
+}
+
+func mib(n int64) string { return fmt.Sprintf("%d MB", n>>20) }
+
+// dirSize adds up the regular files directly in dir.
+func dirSize(dir string) int64 {
+	es, _ := os.ReadDir(dir)
+	var n int64
+	for _, e := range es {
+		if i, err := e.Info(); err == nil && i.Mode().IsRegular() {
+			n += i.Size()
+		}
+	}
+	return n
+}
+
+func statfs(dir string) (free, total int64, err error) {
+	var s syscall.Statfs_t
+	if err := syscall.Statfs(dir, &s); err != nil {
+		return 0, 0, err
+	}
+	return int64(s.Bavail) * s.Bsize, int64(s.Blocks) * s.Bsize, nil
 }
 
 // open reads a URL relative to the index (http, https, file).
@@ -341,6 +397,12 @@ func (m *Manager) Stage(ctx context.Context, rel Release, report func(storage.Pr
 			return fmt.Errorf("release %s has no valid %s entry", rel.Version, n)
 		}
 	}
+	// Refused before anything changes when the image cannot fit even in
+	// place of the spare slot's.
+	need := rel.size() + 1<<20
+	if free, _, err := m.Space(m.BootDir); err == nil && free+dirSize(m.slotDir(target))+dirSize(m.slotDir(target)+".new") < need {
+		return fmt.Errorf("부팅 USB 공간이 모자랍니다: 필요 %s, 쓸 수 있는 공간 %s (예비 슬롯 포함). 부팅 파티션이 더 큰 USB 로 바꾸세요", mib(need), mib(free+dirSize(m.slotDir(target))))
+	}
 	// 1. The spare slot stops being bootable.
 	for _, e := range m.entries() {
 		if e.slot == target {
@@ -351,9 +413,18 @@ func (m *Manager) Stage(ctx context.Context, rel Release, report func(storage.Pr
 	}
 	syncFS(m.BootDir)
 
-	// 2. Download into images/<slot>.new, checking size and SHA-256.
+	// 2. Room for the new image: the boot partition holds two images, so
+	// the spare slot's old one (no longer bootable) goes first when both
+	// would not fit. Refused before anything is downloaded.
 	tmp := m.slotDir(target) + ".new"
 	_ = os.RemoveAll(tmp)
+	if free, _, err := m.Space(m.BootDir); err == nil && free < need {
+		if err := os.RemoveAll(m.slotDir(target)); err != nil {
+			return err
+		}
+		syncFS(m.BootDir)
+	}
+
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return err
 	}

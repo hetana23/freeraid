@@ -97,9 +97,12 @@ Back it up to restore the server on a new USB stick.
 EOF
 
 # --- 3. disk image: room for slot A + a future slot B + headroom -------------
+# At least 2 GiB: images grow with features (265 MB → 430 MB in the first
+# year) and the FAT32 partition cannot grow on the USB later. Every USB
+# stick sold today has that.
 slot_mib=$(( ($(du -sb "$WORK/slot" | cut -f1) + 1048575) / 1048576 ))
 size_mib=$(( slot_mib * 2 + 256 ))
-(( size_mib < 1024 )) && size_mib=1024
+(( size_mib < 2048 )) && size_mib=2048
 echo ">> creating ${size_mib} MiB disk image (slot A: ${slot_mib} MiB)"
 
 rm -f "$OUT"

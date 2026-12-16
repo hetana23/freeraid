@@ -652,6 +652,9 @@ export interface UpdateStatus {
 	checkError: string;
 	available: UpdateRelease | null;
 	staged: boolean;
+	bootFree?: number; // bytes free on the boot USB
+	bootTotal?: number;
+	spaceWarning?: string; // the next update may not fit
 }
 
 export const api = {

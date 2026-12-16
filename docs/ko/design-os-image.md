@@ -183,6 +183,7 @@ scripts/
 > **구현 (2026-12):**
 > - 업데이트 = 서명된 목록 `index.json` + `index.json.sig`(ed25519). 목록에 슬롯 파일별 SHA-256·크기가 있어 파일 자체는 따로 서명하지 않는다. 출처는 `system.update_url` (https 또는 로컬 디스크의 `file://`)
 > - 이미지가 믿는 공개키: `/usr/share/freeraid/update-keys/*.pub`. 개발·배포 이미지 모두 `image/update-keys/*.pub` (개발용 + 배포용 키)를 믿는다. `scripts/release-img.sh` 는 이미지 안의 키가 정확히 이 두 개인지 확인한다
+> - 공간 (2026-12-16): 부팅 파티션에는 이미지 두 개만 들어간다고 본다. 받기 전에 여유 공간을 보고, 모자라면 예비 슬롯의 이전 이미지(이미 부팅 항목을 뺀 것)를 먼저 지운 뒤 받는다. 그래도 모자라면 아무것도 바꾸지 않고 거부한다. 업데이트 카드는 부팅 USB 여유 공간과, 다음 업데이트가 안 들어갈 수 있을 때 경고를 보여 준다. 새로 만드는 USB 이미지의 부팅 파티션은 최소 2 GiB (FAT32 는 나중에 늘릴 수 없고, 이미지는 첫해에 265 → 430 MB 로 커졌다)
 > - 새 것 판단: 빌드마다 늘어나는 `serial`(빌드 시각). 이미지 안 `/usr/lib/freeraid/release.json` 과 슬롯의 `SERIAL`
 > - 부팅 항목에 `sort-key freeraid` + `version <serial>` 를 쓰고 loader.conf 에서 `default` 를 뺐다 → systemd-boot 가 **가장 높은 버전을 먼저**, 시도 횟수가 바닥난(+0) 항목은 맨 뒤로. 새 슬롯은 `freeraid-b+3.conf`
 > - 받기: 새 슬롯의 부팅 항목을 먼저 지움 → `images/b.new` 에 받으며 크기·SHA-256 확인 → 디렉터리 교체 → 그때 `+3` 항목 작성. 중간에 끊겨도 부팅 가능한 상태가 남는다. 각 단계 뒤 USB 파일시스템 flush

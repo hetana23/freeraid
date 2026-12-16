@@ -173,3 +173,44 @@ func TestNothingNewer(t *testing.T) {
 	}
 	_ = time.Now
 }
+
+// The boot USB holds two images: an update replaces the spare slot's old
+// one when both would not fit, and is refused before anything changes when
+// even that is not enough.
+func TestBootSpace(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	for _, n := range slotFiles {
+		os.MkdirAll(filepath.Join(f.boot, "images/b"), 0o755)
+		os.WriteFile(filepath.Join(f.boot, "images/b", n), []byte(strings.Repeat("o", 6000)), 0o644)
+	}
+	os.WriteFile(filepath.Join(f.boot, "images/b/VERSION"), []byte("0.0.5\n"), 0o644)
+	os.WriteFile(filepath.Join(f.boot, "loader/entries/freeraid-b.conf"), []byte("version 50\n"), 0o644)
+	rel, err := f.m.Check(ctx)
+	if err != nil || rel == nil {
+		t.Fatal(err)
+	}
+	// Not enough even with the spare slot: refused, slot B still bootable.
+	f.m.Space = func(string) (int64, int64, error) { return 1000, 1 << 30, nil }
+	if err := f.m.Stage(ctx, *rel, func(storage.Progress) {}); err == nil || !strings.Contains(err.Error(), "공간") {
+		t.Fatalf("stage: %v", err)
+	}
+	if got := strings.Join(f.entryFiles(), " "); got != "freeraid-a.conf freeraid-b.conf" {
+		t.Errorf("entries: %s", got)
+	}
+	if st := f.m.Status(); st.SpaceWarning == "" {
+		t.Error("no warning")
+	}
+	// Enough in place of the spare slot (1 MB margin): staged.
+	f.m.Space = func(string) (int64, int64, error) { return 1 << 20, 1 << 30, nil }
+	if err := f.m.Stage(ctx, *rel, func(storage.Progress) {}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(f.boot, "images/b/VERSION")); string(b) != "0.2.0\n" {
+		t.Errorf("slot B: %q", b)
+	}
+	f.m.Space = func(string) (int64, int64, error) { return 1 << 30, 1 << 30, nil }
+	if st := f.m.Status(); st.SpaceWarning != "" || st.BootTotal != 1<<30 {
+		t.Errorf("status: %+v", st)
+	}
+}

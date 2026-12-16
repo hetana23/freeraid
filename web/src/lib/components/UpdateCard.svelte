@@ -2,6 +2,7 @@
 	// OS updates: the running slot, the spare one, check / prepare / reboot,
 	// and going back to the previous version (docs/ko/design-os-image.md §6).
 	import { api, type UpdateStatus } from '#lib/api.ts';
+	import { bytes } from '#lib/format.ts';
 	import { useJobs } from '#lib/live.svelte.ts';
 	import Card from '#lib/ui/Card.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -72,6 +73,10 @@
 				</div>
 			{/if}
 
+			{#if st.bootTotal}
+				<div class="row muted"><span>부팅 USB: 여유 {bytes(st.bootFree ?? 0)} / {bytes(st.bootTotal)}</span></div>
+			{/if}
+			{#if st.spaceWarning}<p class="err">{st.spaceWarning}</p>{/if}
 			{#if st.disabled}
 				<p class="muted">업데이트를 쓸 수 없습니다: {st.disabled}</p>
 			{:else}
