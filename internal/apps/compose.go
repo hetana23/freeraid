@@ -41,6 +41,11 @@ type Report struct {
 	HostUDP []int `json:"hostUDP,omitempty"`
 	Web     int   `json:"-"` // the first TCP port in the file
 	HTTPS   bool  `json:"-"`
+	// Containers of other apps this one shares the network of
+	// (network_mode: "container:<name>", such as a VPN), and the ports it
+	// listens on there (x-freeraid.ports): that app publishes them.
+	Joins  []string `json:"joins,omitempty"`
+	Inside []int    `json:"-"`
 }
 
 // Host folders an app may use without a warning: the shares, the cache
@@ -48,15 +53,16 @@ type Report struct {
 var safeRoots = []string{"/mnt/user/", "/mnt/cache/", "/mnt/disk"}
 
 type service struct {
-	Image       string   `yaml:"image"`
-	Build       any      `yaml:"build"`
-	Privileged  bool     `yaml:"privileged"`
-	NetworkMode string   `yaml:"network_mode"`
-	Pid         string   `yaml:"pid"`
-	CapAdd      []string `yaml:"cap_add"`
-	Devices     []any    `yaml:"devices"`
-	Ports       []any    `yaml:"ports"`
-	Volumes     []any    `yaml:"volumes"`
+	Image         string   `yaml:"image"`
+	ContainerName string   `yaml:"container_name"`
+	Build         any      `yaml:"build"`
+	Privileged    bool     `yaml:"privileged"`
+	NetworkMode   string   `yaml:"network_mode"`
+	Pid           string   `yaml:"pid"`
+	CapAdd        []string `yaml:"cap_add"`
+	Devices       []any    `yaml:"devices"`
+	Ports         []any    `yaml:"ports"`
+	Volumes       []any    `yaml:"volumes"`
 }
 
 type composeFile struct {
@@ -119,6 +125,16 @@ func analyze(text string) Report {
 		if s.Privileged {
 			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: privileged — 컨테이너가 서버 전체를 제어할 수 있습니다", name))
 		}
+		if other, ok := strings.CutPrefix(s.NetworkMode, "container:"); ok {
+			if len(s.Ports) > 0 {
+				r.Errors = append(r.Errors, fmt.Sprintf("%s: 다른 컨테이너(%s)의 네트워크를 쓰면 포트를 열 수 없습니다 — 포트는 %s 쪽에 여세요", name, other, other))
+			}
+			if other == "" {
+				r.Errors = append(r.Errors, fmt.Sprintf("%s: network_mode: container: 뒤에 컨테이너 이름이 없습니다", name))
+			} else if !slices.Contains(r.Joins, other) {
+				r.Joins = append(r.Joins, other)
+			}
+		}
 		if s.NetworkMode == "host" {
 			host = true
 			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: NAS 의 네트워크를 그대로 씁니다 (network_mode: host)", name))
@@ -160,6 +176,14 @@ func analyze(text string) Report {
 				}
 			}
 		}
+	}
+	if !host && len(r.Joins) > 0 {
+		// The ports are the other container's: nothing to open here.
+		tcp, _, err := f.hostPorts()
+		if err != nil {
+			r.Errors = append(r.Errors, err.Error())
+		}
+		r.Inside = tcp
 	}
 	if host {
 		tcp, udp, err := f.hostPorts()
@@ -279,7 +303,6 @@ func firstImage(path string) string {
 	}
 	return ""
 }
-
 
 // inFileOrder puts the sorted service names in file order; names the file
 // does not place keep their sorted order at the end.

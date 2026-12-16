@@ -77,7 +77,7 @@ func ReadForm(name, text string) ([]Form, error) {
 			return refuse(n + ": network_mode 의 " + other + " 컨테이너가 없습니다")
 		case through && len(s.Ports) > 0:
 			return refuse(n + ": 다른 컨테이너를 거치는 컨테이너는 포트를 직접 열 수 없습니다. 포트는 " + other + " 에 적으세요")
-		case !through && s.Network != "" && s.Network != "host":
+		case !through && s.Network != "" && s.Network != "host" && !strings.HasPrefix(s.Network, "container:"):
 			return refuse("UI 설정에는 network_mode: " + s.Network + " 가 없습니다")
 		}
 		for _, d := range s.DependsOn {
@@ -85,7 +85,7 @@ func ReadForm(name, text string) ([]Form, error) {
 				return refuse(n + ": depends_on 의 " + d + " 컨테이너가 없습니다")
 			}
 		}
-		if s.Network == "host" && f.Ext.Ports != nil {
+		if (s.Network == "host" || strings.HasPrefix(s.Network, "container:")) && f.Ext.Ports != nil {
 			s.HostPorts, f.Ext.Ports = f.Ext.Ports, nil // declared for this one
 		}
 		out = append(out, s)

@@ -13,6 +13,7 @@ import (
 // Container is the part of the Engine API's container list freeRaid uses.
 type Container struct {
 	ID     string            `json:"Id"`
+	Names  []string          `json:"Names"` // "/gluetun"
 	Image  string            `json:"Image"`
 	State  string            `json:"State"` // running, exited, ...
 	Labels map[string]string `json:"Labels"`

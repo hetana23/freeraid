@@ -37,6 +37,17 @@ func (s *Server) routeApps() {
 	s.mux.HandleFunc("POST /api/v1/apps/check-updates", s.withApps(s.checkAppUpdates))
 	s.mux.HandleFunc("POST /api/v1/apps/{name}/update", s.withApps(s.updateAppImages))
 	s.mux.HandleFunc("POST /api/v1/apps/backup", s.withApps(s.backupApps))
+	// Publish ports on a container other apps go through (a VPN).
+	s.mux.HandleFunc("POST /api/v1/app-ports", s.withApps(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Container string   `json:"container"`
+			Ports     []string `json:"ports"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		appError(w, s.apps.OpenPorts(r.Context(), body.Container, body.Ports), http.StatusAccepted)
+	}))
 	s.mux.HandleFunc("GET /api/v1/apps/settings", s.withApps(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, s.apps.Settings())
 	}))

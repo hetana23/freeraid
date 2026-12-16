@@ -6,7 +6,7 @@
 	import { goto } from '$app/navigation';
 	import { api, type AppReport, type StoreApp } from '#lib/api.ts';
 	import { useApps, useSystem } from '#lib/live.svelte.ts';
-	import { appName, emptyApp, fromForms, imageName, notWeb, through, toComposeAll } from '#lib/compose.ts';
+	import { appName, emptyApp, fromForms, imageName, joined, notWeb, through, toComposeAll } from '#lib/compose.ts';
 	import { about, addons, auto, freePort, fromStore, groupOf, plain, title, withHints, type Addon, type FormApp } from '#lib/store.ts';
 	import Button from '#lib/ui/Button.svelte';
 	import Switch from '#lib/ui/Switch.svelte';
@@ -140,16 +140,54 @@
 	const written = () =>
 		toComposeAll([{ ...f, name, env: entry ? f.env.filter((e) => e.value) : f.env }, ...extras.map((x) => ({ ...x, env: x.env.filter((e) => e.value || !e.known) }))]);
 
+	// Other apps' containers this one can go through (Unraid's "Container:"
+	// network), VPNs first.
+	let others = $derived((apps.data ?? []).filter((a) => a.name !== edit && a.name !== name.trim()));
+	let joinable = $derived(
+		others
+			.flatMap((a) => (a.containers ?? []).map((container) => ({ container, app: a, vpn: /gluetun|vpn|wireguard/i.test(container + ' ' + a.image) })))
+			.sort((x, y) => Number(y.vpn) - Number(x.vpn) || x.container.localeCompare(y.container))
+	);
+	// The app c goes through, and its ports that are not open there yet.
+	let host = $derived(joinable.find((x) => x.container === joined(c)));
+	let closed = $derived(
+		host ? c.ports.filter((p) => p.container.trim() && !(host!.app.links ?? []).some((l) => l.app === Number(p.container) && l.type === p.proto)) : []
+	);
+	let opening = $state(false);
+	async function openPorts() {
+		if (!host) return;
+		opening = true;
+		error = '';
+		try {
+			await api.openAppPorts(host.container, closed.map((p) => `${p.container.trim()}:${p.container.trim()}${p.proto === 'udp' ? '/udp' : ''}`));
+			await useApps.refresh();
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		} finally {
+			opening = false;
+		}
+	}
+	const shared = (x: { network: string }) => x.network === 'host' || !!joined(x);
+
 	// Adding a container.
 	let adding = $state(false);
 	let pick = $state<Addon>(addons[0]);
-	let how = $state<'vpn' | 'name'>('vpn');
+	let how = $state<'vpn' | 'name' | 'existing'>('vpn');
+	let existing = $state(''); // an installed VPN's container
 	let other = $state(''); // the image of "직접 입력"
 	function choose(a: Addon) {
 		pick = a;
-		how = a.how === 'vpn' && f.network !== 'host' && !through(f) ? 'vpn' : 'name';
+		existing = joinable.find((x) => x.vpn && (a.id === 'other' || x.container.includes(a.id) || x.app.image.includes(a.id)))?.container ?? '';
+		how = a.how === 'vpn' && f.network !== 'host' && !through(f) ? (existing ? 'existing' : 'vpn') : 'name';
 	}
 	function attach() {
+		if (how === 'existing') {
+			// Nothing new: the app goes through the installed one.
+			f.network = `container:${existing}`;
+			adding = false;
+			cur = -1;
+			return;
+		}
 		const x = pick.make();
 		if (pick.id === 'other') x.image = imageName(other);
 		x.name = appName(x.image || pick.id, [name, ...extras.map((e) => e.name)]);
@@ -314,14 +352,21 @@
 						<div class="f">
 							<span class="lab">연결</span>
 							<div class="opts">
-								<label class="opt"><input type="radio" bind:group={how} value="vpn" disabled={f.network === 'host' || !!through(f)} /> 앱의 모든 통신이 이 컨테이너를 거칩니다 (VPN)</label>
+								{#if pick.how === 'vpn' && joinable.some((x) => x.vpn)}
+									<label class="opt"><input type="radio" bind:group={how} value="existing" disabled={f.network === 'host' || !!through(f)} /> 이미 설치된 것을 거칩니다
+										<select bind:value={existing} aria-label="거칠 컨테이너" onfocus={() => (how = 'existing')}>
+											{#each joinable.filter((x) => x.vpn) as x (x.container)}<option value={x.container}>{x.container} (앱 {x.app.name})</option>{/each}
+										</select>
+									</label>
+								{/if}
+								<label class="opt"><input type="radio" bind:group={how} value="vpn" disabled={f.network === 'host' || !!through(f)} /> 새로 만들어 앱의 모든 통신이 이 컨테이너를 거칩니다 (VPN)</label>
 								<label class="opt"><input type="radio" bind:group={how} value="name" /> 앱이 이름으로 찾아갑니다 (데이터베이스 등)</label>
 							</div>
-							<small>{how === 'vpn' ? '앱의 포트가 이 컨테이너로 옮겨집니다. VPN 이 꺼지면 앱도 인터넷에 나가지 못합니다.' : '앱 설정에 주소 대신 이 컨테이너 이름을 적습니다.'}</small>
+							<small>{how === 'existing' ? `새 컨테이너를 만들지 않고 ${existing} 를 같이 씁니다. 앱의 포트는 ${existing} 쪽에 열립니다.` : how === 'vpn' ? '앱의 포트가 이 컨테이너로 옮겨집니다. VPN 이 꺼지면 앱도 인터넷에 나가지 못합니다.' : '앱 설정에 주소 대신 이 컨테이너 이름을 적습니다.'}</small>
 						</div>
 						<div class="f">
 							<span class="lab"></span>
-							<div class="two"><Button disabled={pick.id === 'other' && !other.trim()} onclick={attach}><Plus /> 추가</Button><Button onclick={() => (adding = false)}>닫기</Button></div>
+							<div class="two"><Button disabled={how === 'existing' ? !existing : pick.id === 'other' && !other.trim()} onclick={attach}><Plus /> {how === 'existing' ? '연결' : '추가'}</Button><Button onclick={() => (adding = false)}>닫기</Button></div>
 						</div>
 						</div>
 					{/if}
@@ -368,9 +413,25 @@
 							<select id="net" bind:value={c.network}>
 								<option value="">앱 전용 네트워크</option>
 								<option value="host">NAS 와 같은 네트워크</option>
+								{#each joinable as x (x.container)}<option value="container:{x.container}">{x.container} 를 거침 (앱 {x.app.name}{x.vpn ? ', VPN' : ''})</option>{/each}
+								{#if joined(c) && !host}<option value={c.network}>{joined(c)} 를 거침 (설치되지 않음)</option>{/if}
 							</select>
-							<small>{c.network === 'host' ? '집 안의 기기를 찾아야 하는 앱에 씁니다.' : '보통 그대로 둡니다.'}</small>
+							<small>{c.network === 'host' ? '집 안의 기기를 찾아야 하는 앱에 씁니다.' : joined(c) ? `앱의 모든 통신이 ${joined(c)} 를 거칩니다. ${joined(c)} 가 꺼지면 앱도 인터넷에 나가지 못하고, 다시 켜지면 앱도 자동으로 다시 연결됩니다.` : '보통 그대로 둡니다.'}</small>
 						</div>
+						{#if host}
+							<div class="f">
+								<span class="lab">포트</span>
+								{#if closed.length}
+									<div class="two">
+										<output class="warn">{host.app.name} 앱에 아직 안 열린 포트: {closed.map((p) => p.container + (p.proto === 'udp' ? '/udp' : '')).join(', ')}</output>
+										<Button disabled={opening || !can} onclick={openPorts}>{opening ? '여는 중…' : `${host.app.name} 앱에 열기`}</Button>
+									</div>
+									<small>앱의 포트는 {host.container} 가 대신 엽니다. 열기를 누르면 {host.app.name} 앱 설정에 포트를 더하고 {host.app.name} 을(를) 잠깐 다시 시작합니다 (거치는 다른 앱도 몇 초 끊깁니다).</small>
+								{:else}
+									<div class="two"><output>{host.app.name} 앱에 열려 있습니다</output></div>
+								{/if}
+							</div>
+						{/if}
 	
 					{/if}
 					{#each c.ports as p, i (p)}
@@ -378,10 +439,10 @@
 							<div class="f">
 								<label for="port{i}">{p === webRow ? '접속 포트' : `포트 ${p.container}${p.proto === 'udp' ? ' (UDP)' : ''}`}</label>
 								<div class="two">
-									{#if c.network === 'host' && p.known}
+									{#if shared(c) && p.known}
 										<output>{p.container}</output>
 									{:else}
-										{#if c.network !== 'host'}<input id="port{i}" bind:value={p.host} inputmode="numeric" placeholder="쓰지 않음" aria-label="NAS 포트" />{/if}
+										{#if !shared(c)}<input id="port{i}" bind:value={p.host} inputmode="numeric" placeholder="쓰지 않음" aria-label="NAS 포트" />{/if}
 										{#if !p.known}
 											<input bind:value={p.container} inputmode="numeric" placeholder="앱 안 포트" aria-label="앱 안 포트" />
 											<select class="proto" bind:value={p.proto} aria-label="프로토콜"><option value="tcp">TCP</option><option value="udp">UDP</option></select>
@@ -389,7 +450,7 @@
 									{/if}
 									{#if !p.known || advanced}<button type="button" class="x" aria-label="포트 빼기" onclick={() => c.ports.splice(i, 1)}><X /></button>{/if}
 								</div>
-								<small>{c.network === 'host' && p.known ? '앱이 정한 번호를 그대로 씁니다.' : p === webRow ? '브라우저에서 앱을 열 때 쓰는 번호입니다.' : plain(p.desc ?? '') || '앱이 쓰는 포트입니다.'}</small>
+								<small>{shared(c) && p.known ? '앱이 정한 번호를 그대로 씁니다.' : p === webRow ? '브라우저에서 앱을 열 때 쓰는 번호입니다.' : plain(p.desc ?? '') || '앱이 쓰는 포트입니다.'}</small>
 							</div>
 						{/if}
 					{/each}

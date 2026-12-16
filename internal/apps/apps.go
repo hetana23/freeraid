@@ -97,6 +97,10 @@ type App struct {
 	StartedAt string   `json:"startedAt,omitempty"` // RFC 3339
 	Links     []Link   `json:"links"`               // published ports
 	Folders   []Folder `json:"folders"`
+	// Containers are its containers' names; Via the apps whose container's
+	// network it uses (a VPN), which publish its ports.
+	Containers []string `json:"containers"`
+	Via        []string `json:"via,omitempty"`
 }
 
 // Link is a published port.
@@ -385,7 +389,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		return err
 	}
 	m.setProblem("")
-	for _, n := range names {
+	for _, n := range m.startOrder(names) {
 		if wasUp && m.stoppedByUser(n) {
 			continue
 		}
@@ -548,6 +552,30 @@ func (m *Manager) List(ctx context.Context) ([]App, error) {
 		slices.SortFunc(a.Folders, func(x, y Folder) int { return strings.Compare(x.App, y.App) })
 		data, _ := os.ReadFile(filepath.Join(m.appDir(n), "compose.yaml"))
 		r := analyze(string(data))
+		a.Containers = m.containerNames(n)
+		a.Via = m.joins(n)
+		// Through another container: its ports, where they lead to this app.
+		for _, c := range all {
+			if !slices.ContainsFunc(c.Names, func(x string) bool { return slices.Contains(r.Joins, strings.TrimPrefix(x, "/")) }) {
+				continue
+			}
+			for _, pt := range c.Ports {
+				l := Link{Host: pt.PublicPort, App: pt.PrivatePort, Type: pt.Type}
+				if l.Host > 0 && slices.Contains(r.Inside, pt.PrivatePort) && !slices.Contains(a.Links, l) {
+					a.Links = append(a.Links, l)
+					if !slices.Contains(a.Ports, l.Host) {
+						a.Ports = append(a.Ports, l.Host)
+					}
+				}
+			}
+		}
+		if len(r.Inside) > 0 && r.Web == 0 {
+			for _, l := range a.Links {
+				if l.App == r.Inside[0] && l.Type != "udp" {
+					r.Web = l.Host
+				}
+			}
+		}
 		a.Host = len(r.HostTCP) > 0
 		if len(a.Ports) == 0 { // stopped, or in the host's network
 			a.Ports = append(a.Ports, r.Ports...)
@@ -620,6 +648,7 @@ func (m *Manager) Check(ctx context.Context, in Input, update bool) (Report, err
 		return Report{}, ErrNotFound
 	}
 	r := analyze(in.Compose)
+	m.checkJoins(in.Name, &r)
 	// Ports the other apps already publish.
 	others := map[int]string{}
 	for _, n := range m.Names() {
@@ -753,7 +782,11 @@ func (m *Manager) put(ctx context.Context, in Input, acknowledged, update bool) 
 		if err := m.prepareAppData(p, in.Name); err != nil {
 			return err
 		}
-		return m.compose(ctx, p, in.Name, "up", "-d", "--remove-orphans")
+		if err := m.compose(ctx, p, in.Name, "up", "-d", "--remove-orphans"); err != nil {
+			return err
+		}
+		m.rejoin(ctx, p, in.Name)
+		return nil
 	})
 }
 
@@ -776,7 +809,11 @@ func (m *Manager) SetRunning(ctx context.Context, name string, running bool) err
 			if err := m.prepareAppData(p, name); err != nil {
 				return err
 			}
-			return m.compose(ctx, p, name, "up", "-d", "--remove-orphans")
+			if err := m.compose(ctx, p, name, "up", "-d", "--remove-orphans"); err != nil {
+				return err
+			}
+			m.rejoin(ctx, p, name)
+			return nil
 		}
 		if m.Writable {
 			_ = m.mark(name, "stopped", true)
@@ -802,7 +839,11 @@ func (m *Manager) Restart(_ context.Context, name string) error {
 		if err != nil {
 			return err
 		}
-		return m.compose(ctx, p, name, "restart")
+		if err := m.compose(ctx, p, name, "restart"); err != nil {
+			return err
+		}
+		m.rejoin(ctx, p, name)
+		return nil
 	})
 }
 

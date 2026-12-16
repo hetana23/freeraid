@@ -22,7 +22,7 @@ export interface EnvRow {
 export interface SimpleApp {
 	name: string;
 	image: string;
-	network: string; // '' (its own), 'host', or 'service:<other>' (all traffic through that one)
+	network: string; // '' (its own), 'host', 'service:<other>' (all traffic through that one) or 'container:<name>' (another app's container)
 	dependsOn: string[];
 	ports: PortRow[];
 	folders: FolderRow[];
@@ -77,8 +77,12 @@ export const notWeb = ['21', '22', '25', '53', '1433', '1883', '2222', '3306', '
 // Some apps refuse a port they do not listen on themselves: for these the
 // number inside the app follows the one on the NAS.
 const ownPort = /^(WEBUI_PORT|TORRENTING_PORT|KASM_PORT)$/;
+// joined: the container uses another app's container's network (a VPN):
+// its ports are published there.
+export const joined = (a: { network: string }) => (a.network.startsWith('container:') ? a.network.slice('container:'.length) : '');
+
 function samePorts(a: SimpleApp): SimpleApp {
-	if (a.network === 'host') return a;
+	if (a.network === 'host' || joined(a)) return a;
 	const moved = new Map<string, string>();
 	for (const e of a.env) {
 		const p = ownPort.test(e.name) && a.ports.find((x) => x.proto === 'tcp' && x.container === e.value);
@@ -112,7 +116,7 @@ export function toComposeAll(apps: SimpleApp[]): string {
 	list = list.map((a) => (through(a) ? a : samePorts(a)));
 	const lines = ['services:'];
 	for (const a of list) service(a, lines);
-	const declared = list.filter((a) => a.network === 'host').flatMap((a) => a.ports.filter((p) => p.container.trim()).map((p) => q(p.container.trim() + (p.proto === 'udp' ? '/udp' : ''))));
+	const declared = list.filter((a) => a.network === 'host' || joined(a)).flatMap((a) => a.ports.filter((p) => p.container.trim()).map((p) => q(p.container.trim() + (p.proto === 'udp' ? '/udp' : ''))));
 	if (declared.length || list[0].https) {
 		lines.push('x-freeraid:');
 		if (declared.length) lines.push(`  ports: [${declared.join(', ')}]`);

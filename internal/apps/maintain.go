@@ -195,6 +195,7 @@ func (m *Manager) ApplyUpdate(ctx context.Context, name string) error {
 			m.mu.Lock()
 			delete(m.updates, name)
 			m.mu.Unlock()
+			m.rejoin(ctx, p, name)
 			return nil
 		}
 		for ref, id := range old {
@@ -206,6 +207,7 @@ func (m *Manager) ApplyUpdate(ctx context.Context, name string) error {
 		if rerr := m.compose(ctx, p, name, "up", "-d", "--remove-orphans"); rerr != nil {
 			return fmt.Errorf("업데이트 실패, 이전 버전으로 되돌리기도 실패: %v / %v", err, rerr)
 		}
+		m.rejoin(ctx, p, name)
 		return fmt.Errorf("업데이트한 앱이 시작되지 않아 이전 버전으로 되돌렸습니다: %w", err)
 	})
 }
@@ -357,6 +359,8 @@ func (m *Manager) backupOne(ctx context.Context, p Paths, name, src, dir, stamp 
 		defer func() {
 			if err := m.compose(context.WithoutCancel(ctx), p, name, "start"); err != nil {
 				log(fmt.Sprintf("%s: 다시 시작하지 못함: %v", name, err))
+			} else {
+				m.rejoin(context.WithoutCancel(ctx), p, name) // a VPN the backup stopped
 			}
 		}()
 	}

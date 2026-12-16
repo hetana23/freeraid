@@ -179,7 +179,7 @@
 							{#if a.webPort || a.ports?.length}
 								{#if a.webPort && isOn(a)}<a class="link" href={web(a)} target="_blank" rel="noopener">{a.webPort}</a>{:else}{a.webPort || a.ports![0]}{/if}
 								{@const more = (a.ports?.length ?? 1) - 1}
-								<small class="muted">{a.host ? 'NAS 네트워크' : more > 0 ? `외 ${more}개` : ''}</small>
+								<small class="muted">{a.host ? 'NAS 네트워크' : a.via?.length ? `${a.via.join(', ')} 를 거침` : more > 0 ? `외 ${more}개` : ''}</small>
 							{:else}<span class="muted">—</span>{/if}
 						</td>
 						<td class="c-dir">

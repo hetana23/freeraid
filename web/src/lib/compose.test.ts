@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppForm } from './api.ts';
-import { appName, emptyApp, fromForm, fromForms, imageName, q, through, toCompose, toComposeAll } from './compose.ts';
+import { appName, emptyApp, fromForm, fromForms, imageName, joined, q, through, toCompose, toComposeAll } from './compose.ts';
 
 const form = (f: Partial<AppForm>): AppForm => ({
 	name: 'web', dependsOn: null, image: 'nginx', env: null, ports: null, volumes: null, devices: null, capAdd: null, security: null,
@@ -65,6 +65,19 @@ describe('app form', () => {
 		expect(y).toContain('    network_mode: host\n');
 		expect(y).not.toContain('    ports:');
 		expect(y).toContain('x-freeraid:\n  ports: ["8123"]\n  https: true\n');
+	});
+
+	it("goes through another app's container (an installed VPN)", () => {
+		const qbit = { ...emptyApp(), name: 'qbittorrent', image: 'lscr.io/linuxserver/qbittorrent', network: 'container:gluetun', env: [{ name: 'WEBUI_PORT', value: '8080' }],
+			ports: [{ host: '8081', container: '8080', proto: 'tcp' as const }, { host: '', container: '6881', proto: 'udp' as const }] };
+		const text = toComposeAll([qbit]);
+		expect(text).toContain('network_mode: "container:gluetun"');
+		expect(text).not.toContain('    ports:');
+		// Its ports are published by the VPN: freeRaid is told which they are.
+		expect(text).toContain('x-freeraid:\n  ports: ["8080", "6881/udp"]');
+		expect(text).toContain('"WEBUI_PORT=8080"');
+		expect(joined(qbit)).toBe('gluetun');
+		expect(joined(emptyApp())).toBe('');
 	});
 
 	it('reads its own files back', () => {

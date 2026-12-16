@@ -191,6 +191,8 @@ export interface App {
 	startedAt?: string; // RFC 3339
 	links?: { host: number; app: number; type: string }[];
 	folders?: { app: string; nas: string }[]; // nas "": the app's own folder
+	containers?: string[]; // its containers' names
+	via?: string[]; // apps whose container's network it uses (a VPN)
 }
 
 // Network addressing (docs/ko/design-settings.md §5).
@@ -691,6 +693,7 @@ export const api = {
 	startVM: (name: string) => post(`/vms/${encodeURIComponent(name)}/start`),
 	stopVM: (name: string, force: boolean) => post(`/vms/${encodeURIComponent(name)}/stop${force ? '?force=1' : ''}`),
 	vmDevices: () => get<{ pci: VMDevice[]; usb: VMDevice[]; iommu: boolean }>('/vm-devices'),
+	openAppPorts: (container: string, ports: string[]) => post('/app-ports', { container, ports }),
 	isos: () => get<ISO[]>('/isos'),
 	isoFiles: (root: ISORoot, path: string) => get<ISOFolder>(`/iso-files?root=${root}&path=${encodeURIComponent(path)}`),
 	linkISO: (root: ISORoot, path: string) => post<{ name: string }>('/iso-links', { root, path }),
