@@ -26,6 +26,8 @@ import (
 
 	"github.com/freeraid/freeraid/internal/config"
 	"github.com/freeraid/freeraid/internal/sysexec"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Compose is the Compose v2 binary, run standalone (no docker CLI in the
@@ -391,15 +393,62 @@ func lastLines(s string, n int) string {
 // prepareAppData makes the app's folder, owned by nobody:users.
 func (m *Manager) prepareAppData(p Paths, name string) error {
 	d := filepath.Join(p.AppData, name)
-	if _, err := os.Stat(d); err == nil {
+	if _, err := os.Stat(d); err != nil {
+		if err := os.MkdirAll(d, 0o775); err != nil {
+			return err
+		}
+		_ = os.Chmod(d, 0o775)
+		if m.Chown != nil {
+			if err := m.Chown(d); err != nil {
+				return err
+			}
+		}
+	}
+	return m.prepareBindDirs(d, name)
+}
+
+// prepareBindDirs makes the app's missing relative bind folders (./config,
+// ./incomplete) owned like shared files. Docker would make them as root,
+// and apps that run as an ordinary user (PUID) then cannot write there
+// (seen on the NAS: qBittorrent's ./incomplete, "Permission denied").
+// Existing folders are left as they are.
+func (m *Manager) prepareBindDirs(appdata, name string) error {
+	data, err := os.ReadFile(filepath.Join(m.appDir(name), "compose.yaml"))
+	if err != nil {
 		return nil
 	}
-	if err := os.MkdirAll(d, 0o775); err != nil {
-		return err
+	var f composeFile
+	if yaml.Unmarshal(data, &f) != nil {
+		return nil
 	}
-	_ = os.Chmod(d, 0o775)
-	if m.Chown != nil {
-		return m.Chown(d)
+	for _, svc := range f.Services {
+		for _, v := range svc.Volumes {
+			src := volumeSource(v)
+			if !strings.HasPrefix(src, ".") {
+				continue // absolute, home or a named volume
+			}
+			rel := filepath.Clean(src)
+			if rel == "." || !filepath.IsLocal(rel) || filepath.Ext(rel) != "" {
+				continue // the folder itself, outside it, or a file (./app.conf)
+			}
+			// Make each missing folder on the way, and only those.
+			p := appdata
+			for _, part := range strings.Split(rel, string(filepath.Separator)) {
+				p = filepath.Join(p, part)
+				if _, err := os.Lstat(p); err == nil {
+					continue
+				}
+				if err := os.Mkdir(p, 0o775); err != nil {
+					return err
+				}
+				_ = os.Chmod(p, 0o775)
+				if m.Chown != nil {
+					if err := m.Chown(p); err != nil {
+						return err
+					}
+				}
+			}
+		}
 	}
 	return nil
 }

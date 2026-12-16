@@ -2,6 +2,8 @@ package apps
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -77,5 +79,45 @@ x-freeraid:
 	}
 	if err := e.m.SetPaused(ctx, "nope", true); err != ErrNotFound {
 		t.Errorf("missing app: %v", err)
+	}
+}
+
+// Relative bind folders are made before compose, owned like shared files,
+// so apps running as an ordinary user can write there.
+func TestBindFoldersMadeForTheApp(t *testing.T) {
+	e := newEnv(t)
+	var owned []string
+	e.m.Chown = func(p string) error { owned = append(owned, filepath.Base(p)); return nil }
+	ad := filepath.Join(e.paths.AppData, "qb")
+	os.MkdirAll(filepath.Join(ad, "config"), 0o700) // already there: left alone
+	compose := `services:
+  qb:
+    image: qbittorrent
+    volumes:
+      - ./config:/config
+      - ./work/incomplete:/incomplete
+      - ./app.conf:/app.conf
+      - ../escape:/x
+      - cache:/cache
+      - /mnt/user/data/downloads:/downloads
+`
+	if err := e.m.Create(context.Background(), Input{Name: "qb", Compose: compose}, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"work", "work/incomplete"} {
+		if fi, err := os.Stat(filepath.Join(ad, d)); err != nil || fi.Mode().Perm() != 0o775 {
+			t.Errorf("%s: %v", d, err)
+		}
+	}
+	if fi, _ := os.Stat(filepath.Join(ad, "config")); fi.Mode().Perm() != 0o700 {
+		t.Error("an existing folder changed")
+	}
+	for _, p := range []string{"app.conf", "../escape", "cache"} {
+		if _, err := os.Stat(filepath.Join(ad, p)); err == nil {
+			t.Errorf("%s made", p)
+		}
+	}
+	if strings.Join(owned, ",") != "work,incomplete" {
+		t.Errorf("owned %v", owned)
 	}
 }
