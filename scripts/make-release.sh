@@ -23,5 +23,5 @@ file_json() { # <name>
 cat > "$OUT/index.json" <<JSON
 {"releases":[{"version":"$VERSION","serial":$SERIAL,"date":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","notes":"$NOTES","security":false,"files":{$(file_json vmlinuz),$(file_json initrd.img),$(file_json rootfs.squashfs)}}]}
 JSON
-(cd "$ROOT" && "${GO:-$HOME/.local/go/bin/go}" run ./cmd/frsign sign "$KEY" "$OUT/index.json")
+(cd "$ROOT" && "${GO:-$(command -v go || echo "$HOME/.local/go/bin/go")}" run ./cmd/frsign sign "$KEY" "$OUT/index.json")
 echo "release $VERSION (serial $SERIAL) in $OUT"
