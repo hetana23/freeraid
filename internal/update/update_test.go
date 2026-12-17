@@ -128,6 +128,16 @@ func TestCheckStageBlessRollback(t *testing.T) {
 	if got := strings.Join(f.entryFiles(), " "); got != "openraid-a.conf openraid-b+0-1.conf" {
 		t.Errorf("entries after rollback: %s", got)
 	}
+	// After the reboot into A: B was set aside by the user, not broken.
+	os.WriteFile(f.m.Cmdline, []byte("boot=live live-media-path=/images/a\n"), 0o644)
+	if st := f.m.Status(); st.Other == nil || st.Other.State != "rolledback" {
+		t.Errorf("other after rollback: %+v", st.Other)
+	}
+	// systemd-boot used up every try: that is a failure.
+	os.Rename(filepath.Join(f.boot, "loader/entries/openraid-b+0-1.conf"), filepath.Join(f.boot, "loader/entries/openraid-b+0-3.conf"))
+	if st := f.m.Status(); st.Other == nil || st.Other.State != "bad" {
+		t.Errorf("other after three failed boots: %+v", st.Other)
+	}
 }
 
 func TestTamperedDownloadIsNotBootable(t *testing.T) {

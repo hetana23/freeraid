@@ -65,7 +65,9 @@ type SlotInfo struct {
 	Slot    string `json:"slot"` // a | b
 	Version string `json:"version"`
 	Serial  int64  `json:"serial"`
-	// State: good (confirmed), trying (N boots left), bad (failed), none (no boot entry)
+	// State: good (confirmed), trying (N boots left), bad (did not come up
+	// in bootTries boots: systemd-boot fell back), rolledback (set aside by a
+	// rollback, not broken), none (no boot entry)
 	State     string `json:"state"`
 	TriesLeft int    `json:"triesLeft"`
 }
@@ -127,6 +129,10 @@ func (m *Manager) prefix() string {
 	}
 	return "openraid"
 }
+
+// bootTries is how often a new slot may fail to boot before systemd-boot
+// falls back to the other one.
+const bootTries = 3
 
 func (m *Manager) entriesDir() string { return filepath.Join(m.BootDir, "loader", "entries") }
 func (m *Manager) slotDir(s string) string {
@@ -196,6 +202,10 @@ func (m *Manager) slotInfo(s string) *SlotInfo {
 			si.State = "good"
 		case e.tries > 0:
 			si.State, si.TriesLeft = "trying", e.tries
+		case e.done < bootTries:
+			// Rollback writes +0-1; systemd-boot only reaches +0-<bootTries>
+			// after every try failed.
+			si.State = "rolledback"
 		default:
 			si.State = "bad"
 		}
@@ -486,7 +496,7 @@ func (m *Manager) Stage(ctx context.Context, rel Release, report func(storage.Pr
 	px := m.prefix()
 	ent := fmt.Sprintf("title    OpenRAID %s (%s)\nsort-key %s\nversion  %d\nlinux    /images/%s/vmlinuz\ninitrd   /images/%s/initrd.img\noptions  %s\n",
 		rel.Version, strings.ToUpper(target), px, rel.Serial, target, target, opts)
-	if err := writeSynced(filepath.Join(m.entriesDir(), px+"-"+target+"+3.conf"), []byte(ent)); err != nil {
+	if err := writeSynced(filepath.Join(m.entriesDir(), fmt.Sprintf("%s-%s+%d.conf", px, target, bootTries)), []byte(ent)); err != nil {
 		return err
 	}
 	syncFS(m.BootDir)

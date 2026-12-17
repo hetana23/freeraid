@@ -55,7 +55,7 @@
 		if (!confirm(`이전 버전 ${st?.other?.version} 으로 되돌릴까요? 다시 시작해야 적용됩니다.`)) return;
 		await act(() => api.rollbackUpdate(), '다시 시작하면 이전 버전으로 부팅합니다.');
 	}
-	const stateLabel = { good: '확정', trying: '시험 부팅', bad: '실패', none: '부팅 항목 없음' } as const;
+	const stateLabel = { good: '확정', trying: '시험 부팅', bad: '실패 — 켜지지 않아 자동으로 돌아옴', rolledback: '되돌림', none: '부팅 항목 없음' } as const;
 </script>
 
 {#if rebooting}<PowerDialog what="reboot" onclose={() => (rebooting = false)} />{/if}

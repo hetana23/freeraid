@@ -657,7 +657,7 @@ export interface SlotInfo {
 	slot: 'a' | 'b';
 	version: string;
 	serial: number;
-	state: 'good' | 'trying' | 'bad' | 'none';
+	state: 'good' | 'trying' | 'bad' | 'rolledback' | 'none';
 	triesLeft: number;
 }
 export interface UpdateRelease {
