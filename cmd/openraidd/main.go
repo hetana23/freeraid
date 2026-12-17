@@ -1,4 +1,4 @@
-// Command freeraidd is the freeRaid system daemon: it serves the REST API and
+// Command openraidd is the OpenRAID system daemon: it serves the REST API and
 // the web UI, and (later) orchestrates storage, shares, apps and VMs.
 package main
 
@@ -21,40 +21,41 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/access"
-	"github.com/freeraid/freeraid/internal/api"
-	"github.com/freeraid/freeraid/internal/apps"
-	"github.com/freeraid/freeraid/internal/auth"
-	"github.com/freeraid/freeraid/internal/backup"
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/domain"
-	"github.com/freeraid/freeraid/internal/firewall"
-	"github.com/freeraid/freeraid/internal/inventory"
-	"github.com/freeraid/freeraid/internal/jobs"
-	"github.com/freeraid/freeraid/internal/logkeep"
-	"github.com/freeraid/freeraid/internal/netconf"
-	"github.com/freeraid/freeraid/internal/netinfo"
-	"github.com/freeraid/freeraid/internal/notify"
-	"github.com/freeraid/freeraid/internal/power"
-	"github.com/freeraid/freeraid/internal/replica"
-	"github.com/freeraid/freeraid/internal/schedule"
-	"github.com/freeraid/freeraid/internal/scripts"
-	"github.com/freeraid/freeraid/internal/shares"
-	"github.com/freeraid/freeraid/internal/sshsvc"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/storage/arrayconf"
-	"github.com/freeraid/freeraid/internal/storage/host"
-	"github.com/freeraid/freeraid/internal/storage/mock"
-	"github.com/freeraid/freeraid/internal/storage/snapraid"
-	"github.com/freeraid/freeraid/internal/sysconf"
-	"github.com/freeraid/freeraid/internal/sysexec"
-	"github.com/freeraid/freeraid/internal/sysinfo"
-	"github.com/freeraid/freeraid/internal/tlscert"
-	"github.com/freeraid/freeraid/internal/update"
-	"github.com/freeraid/freeraid/internal/ups"
-	"github.com/freeraid/freeraid/internal/usbcopy"
-	"github.com/freeraid/freeraid/internal/version"
-	"github.com/freeraid/freeraid/internal/vms"
+	"github.com/openraid/openraid/internal/access"
+	"github.com/openraid/openraid/internal/api"
+	"github.com/openraid/openraid/internal/apps"
+	"github.com/openraid/openraid/internal/auth"
+	"github.com/openraid/openraid/internal/backup"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/domain"
+	"github.com/openraid/openraid/internal/firewall"
+	"github.com/openraid/openraid/internal/inventory"
+	"github.com/openraid/openraid/internal/jobs"
+	"github.com/openraid/openraid/internal/logkeep"
+	"github.com/openraid/openraid/internal/netconf"
+	"github.com/openraid/openraid/internal/netinfo"
+	"github.com/openraid/openraid/internal/notify"
+	"github.com/openraid/openraid/internal/power"
+	"github.com/openraid/openraid/internal/replica"
+	"github.com/openraid/openraid/internal/schedule"
+	"github.com/openraid/openraid/internal/scripts"
+	"github.com/openraid/openraid/internal/shares"
+	"github.com/openraid/openraid/internal/sshsvc"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage/arrayconf"
+	"github.com/openraid/openraid/internal/storage/discovery"
+	"github.com/openraid/openraid/internal/storage/host"
+	"github.com/openraid/openraid/internal/storage/mock"
+	"github.com/openraid/openraid/internal/storage/snapraid"
+	"github.com/openraid/openraid/internal/sysconf"
+	"github.com/openraid/openraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/sysinfo"
+	"github.com/openraid/openraid/internal/tlscert"
+	"github.com/openraid/openraid/internal/update"
+	"github.com/openraid/openraid/internal/ups"
+	"github.com/openraid/openraid/internal/usbcopy"
+	"github.com/openraid/openraid/internal/version"
+	"github.com/openraid/openraid/internal/vms"
 )
 
 // errRestart asks systemd to start the daemon again (Restart=on-failure).
@@ -91,13 +92,19 @@ func (l leveled) Write(b []byte) (int, error) {
 }
 
 func run() error {
-	cfgPath := flag.String("config", config.DefaultPath, "path to freeraid.yaml")
+	cfgPath := flag.String("config", config.DefaultPath, "path to openraid.yaml")
 	fallbackPath := flag.String("fallback-config", "", "config to use when -config (and its .bak) is missing or invalid, e.g. the one built into the OS image")
 	listen := flag.String("listen", "", "override server.listen (e.g. :8080)")
 	webDir := flag.String("web", "", "override server.web_dir")
 	debug := flag.Bool("debug", false, "enable debug logging")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
+	// A boot USB from before the rename keeps freeraid.yaml and its default
+	// host name (config.Resolve).
+	if p, legacy := config.Resolve(*cfgPath); legacy {
+		*cfgPath = p
+		sysconf.DefaultHostname = sysconf.LegacyHostname
+	}
 
 	if *showVersion {
 		fmt.Printf("%s %s (%s)\n", version.Name, version.Version, version.Commit)
@@ -173,7 +180,7 @@ func run() error {
 
 	// Sign-ins and warnings are kept on the array, across restarts.
 	logins := auth.NewLogins("")
-	logs := &logkeep.Keeper{RunFile: "/run/freeraid-log.cursor", Run: sysexec.Run}
+	logs := &logkeep.Keeper{RunFile: "/run/openraid-log.cursor", Run: sysexec.Run}
 	if b, ok := store.(*snapraid.Backend); ok {
 		logins = auth.NewLogins(filepath.Join(b.SystemDir(), "logins.json"))
 		logs.Path = filepath.Join(b.SystemDir(), "system.log")
@@ -197,7 +204,7 @@ func run() error {
 			return func() {
 				if b, ok := store.(*snapraid.Backend); ok {
 					logs.Read(context.Background())
-					logs.Save(true) // the array is gone when freeraidd ends
+					logs.Save(true) // the array is gone when openraidd ends
 					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 					if err := b.Stop(ctx, func(storage.Progress) {}); err != nil {
 						slog.Warn("array did not stop cleanly before "+verb, "err", err)
@@ -479,7 +486,7 @@ func run() error {
 	var upsMgr *ups.Manager
 	if *fallbackPath != "" {
 		upsMgr = ups.New(*cfgPath, layout.Writable, cfg.System.UPSMinutes)
-		upsMgr.Test = os.Getenv("FREERAID_UPS_TEST")
+		upsMgr.Test = os.Getenv("OPENRAID_UPS_TEST")
 		upsMgr.Notify = func(title, msg string) { notifier.Notify(notify.LevelWarning, title, msg) }
 		upsMgr.Shutdown = func() {
 			// A running sync or copy is stopped first; both can continue later.
@@ -637,7 +644,7 @@ func run() error {
 		return out
 	})
 
-	slog.Info("freeraidd starting", "backend", store.Name(), "web", cfg.Server.WebDir, "version", version.Version)
+	slog.Info("openraidd starting", "backend", store.Name(), "web", cfg.Server.WebDir, "version", version.Version)
 	if err := web.Open(false, cfg.Server.Listen); err != nil {
 		return err
 	}
@@ -694,7 +701,7 @@ func copySettings(cfgDir string) func() {
 // manual one and is recorded as "refused" when the guard stops it — it
 // never forces), the weekly appdata backup (a job) and the daily image
 // update check (digests only).
-// osUpdateCheck looks for a new freeRaid version once a day and tells once
+// osUpdateCheck looks for a new OpenRAID version once a day and tells once
 // per version (nil without updates: development machines).
 func osUpdateCheck(ctx context.Context, u *update.Manager, n *notify.Manager) *schedule.Entry {
 	if u == nil {
@@ -716,7 +723,7 @@ func osUpdateCheck(ctx context.Context, u *update.Manager, n *notify.Manager) *s
 		if rel.Security {
 			what = "보안 업데이트"
 		}
-		n.Notify(notify.LevelWarning, "freeRaid "+what+" "+rel.Version, "설정 › 업데이트에서 받아 두고 다시 시작하면 적용됩니다.")
+		n.Notify(notify.LevelWarning, "OpenRAID "+what+" "+rel.Version, "설정 › 업데이트에서 받아 두고 다시 시작하면 적용됩니다.")
 	}}
 }
 
@@ -817,7 +824,11 @@ func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manag
 // OS keeps going from RAM, but settings cannot be saved and the next boot
 // fails. The label link disappears with the device.
 func bootUSBProblems() []string {
-	if _, err := os.Stat("/dev/disk/by-label/FREERAID"); err != nil {
+	_, err := os.Stat("/dev/disk/by-label/" + discovery.BootLabel)
+	if err != nil { // a stick from before the rename (udev also links it as OPENRAID)
+		_, err = os.Stat("/dev/disk/by-label/" + discovery.LegacyBootLabel)
+	}
+	if err != nil {
 		return []string{"부팅 USB 를 찾을 수 없습니다 — 설정 변경이 저장되지 않고, 다시 시작하면 부팅되지 않습니다. USB 를 다시 꽂으세요"}
 	}
 	// Plugged back in: systemd does not remount it by itself (seen in the

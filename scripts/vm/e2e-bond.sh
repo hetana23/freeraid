@@ -5,15 +5,15 @@ set -u
 cd "$(dirname "$0")/../.."
 source scripts/vm/vmlib.sh
 source scripts/vm/netlib.sh
-NIC2=freeraid-nic2
+NIC2=openraid-nic2
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-pull_file /boot/config/freeraid.yaml "$T/array.yaml"
+pull_file /boot/config/openraid.yaml "$T/array.yaml"
 grep -q 'backend: snapraid' "$T/array.yaml" || { echo "FAIL: no array config"; exit 1; }
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
 	make image-dev >"$T/build.log" 2>&1 && make usb-img vhdx >/dev/null 2>&1 || { echo "FAIL: build"; tail -5 "$T/build.log"; exit 1; }
 	vm_update_boot
-	push_file "$T/array.yaml" /boot/config/freeraid.yaml
-	con 'systemctl restart freeraidd; sleep 15; echo ok' >/dev/null
+	push_file "$T/array.yaml" /boot/config/openraid.yaml
+	con 'systemctl restart openraidd; sleep 15; echo ok' >/dev/null
 fi
 IP=$(vmip | tr -d '\r')
 nic() { vps "Get-VMNetworkAdapter -VMName $FR_VM | Where-Object Name $1 '$NIC2' | $2" >/dev/null; }
@@ -48,6 +48,6 @@ echo "== apart again"
 apply "{\"mac\":\"$M2\",\"mode\":\"dhcp\"}"
 up "apart"; status "$IP"; state
 echo "== cleanup"
-con 'freeraid console reset-network && echo reset-ok' | tail -1
+con 'openraid console reset-network && echo reset-ok' | tail -1
 nic -eq Remove-VMNetworkAdapter; sleep 10; IP=$(vmip | tr -d '\r'); up "one port"
 echo done

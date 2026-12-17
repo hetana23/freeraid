@@ -21,8 +21,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/firewall"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/firewall"
 )
 
 // Window is how long a new HTTPS port waits for its confirmation.

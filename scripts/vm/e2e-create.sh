@@ -12,8 +12,8 @@ body() { echo "{\"op\":\"create\",\"params\":{\"parity\":[\"$1\"],\"data\":[\"$2
 
 echo "===== 0. boot new image without an array"
 vm_update_boot
-push_file scripts/vm/freeraid-host.yaml /boot/config/freeraid.yaml
-con 'systemctl restart freeraidd; sleep 8; echo ok' >/dev/null
+push_file scripts/vm/openraid-host.yaml /boot/config/openraid.yaml
+con 'systemctl restart openraidd; sleep 8; echo ok' >/dev/null
 api /api/v1/system | python3 -c "import sys,json; print('  backend:', json.load(sys.stdin)['backend'])"
 
 echo "===== 1. refusal: 4 GB parity"

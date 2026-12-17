@@ -7,7 +7,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 // Wake-on-LAN: a network port keeps listening while the machine is off and

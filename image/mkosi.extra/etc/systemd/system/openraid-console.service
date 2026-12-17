@@ -1,13 +1,13 @@
 [Unit]
-Description=freeRaid console: setup and recovery menu on the monitor
+Description=OpenRAID console: setup and recovery menu on the monitor
 # docs/ko/design-settings.md §4: someone at the server can undo network,
 # firewall and port settings that lock them out of the web UI.
-After=systemd-user-sessions.service freeraid-persist.service
+After=systemd-user-sessions.service openraid-persist.service
 Conflicts=getty@tty1.service autovt@tty1.service
 Before=getty.target
 
 [Service]
-ExecStart=/usr/bin/freeraid console
+ExecStart=/usr/bin/openraid console
 StandardInput=tty
 StandardOutput=tty
 TTYPath=/dev/tty1

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a bootable freeRaid disk image from the mkosi root filesystem tarball.
+# Build a bootable OpenRAID disk image from the mkosi root filesystem tarball.
 # docs/ko/design-os-image.md §2 (layout) and §3 (boot).
 #
 #   scripts/make-usb-image.sh <rootfs.tar> <out.img>
@@ -8,7 +8,7 @@
 # partitions a plain file, mkfs.vfat/mtools write the FAT32 partition in place.
 #
 # Result: GPT disk, one EFI system partition formatted FAT32 with label
-# FREERAID, holding systemd-boot, slot A (kernel, initrd, rootfs.squashfs)
+# OPENRAID, holding systemd-boot, slot A (kernel, initrd, rootfs.squashfs)
 # and an empty config/ directory. The same image can be written to a USB stick
 # (dd) or converted to VHDX for Hyper-V.
 set -euo pipefail
@@ -21,7 +21,7 @@ TAR=$1
 OUT=$2
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 VERSION=${VERSION:-$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null || echo dev)}
-LABEL=FREERAID
+LABEL=OPENRAID
 ESP_TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
 
 for tool in tar sqfstar sfdisk mkfs.vfat mmd mcopy sha256sum; do
@@ -48,7 +48,7 @@ mkdir -p "$WORK/x"
 tar -xf "$TAR" -C "$WORK/x" --wildcards \
 	"${prefix}boot/vmlinuz-*" "${prefix}boot/initrd.img-*" \
 	"${prefix}usr/lib/systemd/boot/efi/systemd-bootx64.efi" \
-	"${prefix}usr/lib/freeraid/release.json"
+	"${prefix}usr/lib/openraid/release.json"
 
 pick_one() { # newest match of a glob, error if none
 	local f
@@ -77,14 +77,14 @@ mv "$WORK/rootfs.squashfs" "$WORK/slot/rootfs.squashfs"
 echo "$VERSION" > "$WORK/slot/VERSION"
 # The serial (build time) orders A/B slots: systemd-boot boots the highest
 # "version" first and skips entries whose boot tries ran out.
-SERIAL=$(sed -n 's/.*"serial":\([0-9]*\).*/\1/p' "$WORK/x/usr/lib/freeraid/release.json")
+SERIAL=$(sed -n 's/.*"serial":\([0-9]*\).*/\1/p' "$WORK/x/usr/lib/openraid/release.json")
 [[ -n $SERIAL ]] || { echo "no serial in release.json" >&2; exit 1; }
 echo "$SERIAL" > "$WORK/slot/SERIAL"
 (cd "$WORK/slot" && sha256sum vmlinuz initrd.img rootfs.squashfs > SHA256SUMS)
 
-cat > "$WORK/freeraid-a.conf" <<EOF
-title   freeRaid $VERSION (A)
-sort-key freeraid
+cat > "$WORK/openraid-a.conf" <<EOF
+title   OpenRAID $VERSION (A)
+sort-key openraid
 version $SERIAL
 linux   /images/a/vmlinuz
 initrd  /images/a/initrd.img
@@ -92,7 +92,7 @@ options boot=live toram=rootfs.squashfs live-media=/dev/disk/by-label/$LABEL liv
 EOF
 
 cat > "$WORK/config-README.txt" <<'EOF'
-freeRaid settings live in this folder (freeraid.yaml, network, users, keys).
+OpenRAID settings live in this folder (openraid.yaml, network, users, keys).
 Back it up to restore the server on a new USB stick.
 EOF
 
@@ -122,7 +122,7 @@ mmd -i "$IMG" ::/EFI ::/EFI/BOOT ::/EFI/systemd ::/loader ::/loader/entries ::/i
 mcopy -i "$IMG" "$BOOTEFI" ::/EFI/BOOT/BOOTX64.EFI
 mcopy -i "$IMG" "$BOOTEFI" ::/EFI/systemd/systemd-bootx64.efi
 mcopy -i "$IMG" "$ROOT/image/usb/loader/loader.conf" ::/loader/loader.conf
-mcopy -i "$IMG" "$WORK/freeraid-a.conf" ::/loader/entries/freeraid-a.conf
+mcopy -i "$IMG" "$WORK/openraid-a.conf" ::/loader/entries/openraid-a.conf
 mcopy -i "$IMG" "$WORK/slot/"* ::/images/a/
 mcopy -i "$IMG" "$WORK/config-README.txt" ::/config/README.txt
 

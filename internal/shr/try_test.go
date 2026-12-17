@@ -3,7 +3,7 @@ package shr
 import (
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 func TestDataPartition(t *testing.T) {

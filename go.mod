@@ -1,4 +1,4 @@
-module github.com/freeraid/freeraid
+module github.com/openraid/openraid
 
 go 1.26.0
 

@@ -23,22 +23,22 @@
 
 ## 2. USB 구성
 
-USB 전체를 **FAT32 파티션 하나** (라벨 `FREERAID`)로 쓴다. Windows/macOS에서 꽂아도 바로 열려서, 설정 백업·복구나 이미지 교체를 OS 없이도 할 수 있다.
+USB 전체를 **FAT32 파티션 하나** (라벨 `OPENRAID`)로 쓴다. Windows/macOS에서 꽂아도 바로 열려서, 설정 백업·복구나 이미지 교체를 OS 없이도 할 수 있다.
 
 ```
-FREERAID (FAT32)
+OPENRAID (FAT32)
 ├─ EFI/BOOT/BOOTX64.EFI          systemd-boot
 ├─ loader/
 │  ├─ loader.conf                기본 항목, 대기 시간
 │  └─ entries/
-│     ├─ freeraid-a+3.conf       A 슬롯 (남은 부팅 시도 3회)
-│     └─ freeraid-b.conf         B 슬롯
+│     ├─ openraid-a+3.conf       A 슬롯 (남은 부팅 시도 3회)
+│     └─ openraid-b.conf         B 슬롯
 ├─ images/
 │  ├─ a/  vmlinuz  initrd.img  rootfs.squashfs  VERSION  SHA256SUMS
 │  └─ b/  (이전 또는 다음 버전)
 └─ config/
-   ├─ freeraid.yaml              시스템 설정 원본
-   ├─ freeraid.yaml.bak          직전 버전 (쓰기 실패 대비)
+   ├─ openraid.yaml              시스템 설정 원본
+   ├─ openraid.yaml.bak          직전 버전 (쓰기 실패 대비)
    ├─ network.yaml
    ├─ users.yaml                 비밀번호는 해시만
    ├─ ssh/                       SSH 호스트 키
@@ -61,15 +61,15 @@ FREERAID (FAT32)
 펌웨어(UEFI)
  └▶ systemd-boot: 기본 항목(A 또는 B) 선택, 시도 횟수 1 감소
      └▶ 커널 + initrd
-         ├ 라벨 FREERAID 인 USB 찾기
+         ├ 라벨 OPENRAID 인 USB 찾기
          ├ images/<slot>/rootfs.squashfs 를 RAM(tmpfs)으로 복사   ← toram
          ├ squashfs(읽기 전용) + tmpfs(쓰기) 를 overlayfs 로 합쳐 / 구성
          └ switch_root
              └▶ systemd
-                 1. freeraid-boot-config   USB 를 /boot 에 마운트, config/ 확인
-                 2. freeraid-persist       ssh 키, machine-id, 인증서를 config/ 에서 복원
+                 1. openraid-boot-config   USB 를 /boot 에 마운트, config/ 확인
+                 2. openraid-persist       ssh 키, machine-id, 인증서를 config/ 에서 복원
                  3. network                network.yaml 적용
-                 4. freeraidd              API + 웹 UI 시작 (어레이 없이도 접속 가능)
+                 4. openraidd              API + 웹 UI 시작 (어레이 없이도 접속 가능)
                  5. array (자동 시작 설정 시)  디스크 마운트 → mergerfs 풀
                  6. docker                 ◀ 어레이(또는 캐시 풀)가 올라온 뒤에만
                  7. libvirt / VM           ◀ 마찬가지
@@ -80,7 +80,7 @@ FREERAID (FAT32)
 **Debian `live-boot` 를 사용** 한다. squashfs + overlayfs + `toram` + 라벨로 매체 찾기를 이미 지원하고 오래 검증됐다. 커널 인자는 다음과 같다.
 
 ```
-boot=live toram=rootfs.squashfs live-media=/dev/disk/by-label/FREERAID live-media-path=/images/a quiet
+boot=live toram=rootfs.squashfs live-media=/dev/disk/by-label/OPENRAID live-media-path=/images/a quiet
 ```
 
 직접 만든 initrd(dracut 모듈 등)는 live-boot 로 부족한 점이 확인될 때 다시 검토한다.
@@ -90,7 +90,7 @@ boot=live toram=rootfs.squashfs live-media=/dev/disk/by-label/FREERAID live-medi
 값 없이 `toram` 만 쓰면 live-boot 이 **USB 전체**를 RAM 에 복사한다: 커널·initrd(54 MB)와, 업데이트 뒤에는 쓰지 않는 다른 슬롯까지(약 340 MB 더). 파일 이름을 주면 그것만 올린다. 예전 항목은 업데이트할 때 자동으로 바뀐다.
 
 ### `toram` 이후 USB
-OS 는 RAM에서 돌기 때문에 USB를 빼도 시스템은 계속 동작한다. 다만 설정을 저장할 수 없으므로, freeraidd 가 `/boot` 접근 실패를 감지하면 **헤더에 Error 배지와 "부팅 USB 없음" 알림** 을 띄우고 설정 변경을 막는다.
+OS 는 RAM에서 돌기 때문에 USB를 빼도 시스템은 계속 동작한다. 다만 설정을 저장할 수 없으므로, openraidd 가 `/boot` 접근 실패를 감지하면 **헤더에 Error 배지와 "부팅 USB 없음" 알림** 을 띄우고 설정 변경을 막는다.
 
 ---
 
@@ -99,9 +99,9 @@ OS 는 RAM에서 돌기 때문에 USB를 빼도 시스템은 계속 동작한다
 | 데이터 | 위치 | 재부팅 후 | 비고 |
 |---|---|---|---|
 | OS 파일 (`/usr`, 기본 `/etc`) | RAM (squashfs) | 이미지 그대로 | 실행 중 변경은 사라짐 |
-| 생성된 설정 (`/etc/snapraid.conf`, mount 유닛, samba 설정) | RAM | 매 부팅 재생성 | 원본은 `freeraid.yaml` |
+| 생성된 설정 (`/etc/snapraid.conf`, mount 유닛, samba 설정) | RAM | 매 부팅 재생성 | 원본은 `openraid.yaml` |
 | 시스템 설정 원본 | USB `config/` | 유지 | 변경할 때만 씀 |
-| SSH 호스트 키, TLS 인증서 | USB `config/` | 유지 | 없으면 첫 부팅에 생성해 저장 (`freeraid-persist.service`) |
+| SSH 호스트 키, TLS 인증서 | USB `config/` | 유지 | 없으면 첫 부팅에 생성해 저장 (`openraid-persist.service`) |
 | machine-id | RAM | **매 부팅 새로 생성** | 저장하지 않기로 결정. 대신 DHCP 를 MAC 기준(`ClientIdentifier=mac`)으로 요청해 IP 가 바뀌지 않게 함 |
 | `/var/log`, `/tmp` | RAM | 사라짐 | 중요 로그는 아래로 복사 |
 | 작업 기록, 영구 로그, 설정 자동 백업 | 어레이 디스크 `/mnt/user/system/` | 유지 | 어레이가 시작된 뒤부터 |
@@ -114,8 +114,8 @@ OS 는 RAM에서 돌기 때문에 USB를 빼도 시스템은 계속 동작한다
 - 어레이가 시작돼 있으면 `config/` 전체를 `/mnt/user/system/config-backup/` 에 날짜별로 자동 백업한다 (최근 30개).
 
 ### 이미지를 다시 쓸 때 설정 유지 (`internal/usbcopy`)
-- 이미지 쓰기(balenaEtcher 등)는 USB 앞부분 약 1GB 만 덮어쓴다. `freeraidd` 가 `config/` 전체의 사본을 **USB 끝에서 64MB 앞**(파티션 밖)에 둔다. 1분마다 비교해 바뀌었을 때만, 그리고 종료할 때 쓴다. 칸 2개(4MB)를 번갈아 써서 쓰는 중 전원이 꺼져도 하나는 남는다.
-- 부팅 때 `freeraid.yaml` 이 없으면 네트워크 설정을 읽기 전에 사본에서 되돌린다 (`freeraid-net.service`).
+- 이미지 쓰기(balenaEtcher 등)는 USB 앞부분 약 1GB 만 덮어쓴다. `openraidd` 가 `config/` 전체의 사본을 **USB 끝에서 64MB 앞**(파티션 밖)에 둔다. 1분마다 비교해 바뀌었을 때만, 그리고 종료할 때 쓴다. 칸 2개(4MB)를 번갈아 써서 쓰는 중 전원이 꺼져도 하나는 남는다.
+- 부팅 때 `openraid.yaml` 이 없으면 네트워크 설정을 읽기 전에 사본에서 되돌린다 (`openraid-net.service`).
 - 관리자 계정이 없으면 사본을 만들지 않는다. 모니터 메뉴의 "모든 설정 지우기" 는 사본도 지운다.
 - 파티션 뒤에 자리가 없는 작은 USB 에서는 동작하지 않는다.
 
@@ -146,7 +146,7 @@ FAT32 에는 파일 권한이 없어서 **USB를 손에 넣은 사람은 config/
 | 어레이 | snapraid, mergerfs |
 | 공유 | samba, nfs-kernel-server, avahi-daemon |
 | 앱/VM | docker.io (또는 docker-ce), qemu-system-x86, libvirt-daemon (Phase 3) |
-| freeRaid | freeraidd, freeraid CLI, 웹 UI 빌드 결과, systemd 유닛 |
+| OpenRAID | openraidd, openraid CLI, 웹 UI 빌드 결과, systemd 유닛 |
 
 커널 모듈은 실행 중에 설치할 수 없으므로, NonRAID 모듈·GPU 드라이버처럼 필요한 모듈은 **이미지 빌드 시 포함** 한다.
 
@@ -154,7 +154,7 @@ FAT32 에는 파일 권한이 없어서 **USB를 손에 넣은 사람은 config/
 image/
   mkosi.conf             배포판, 패키지, 출력 형식
   mkosi.extra/           이미지에 그대로 복사할 파일 (systemd 유닛 등)
-  mkosi.postinst         freeraidd/웹 UI 설치, 서비스 활성화
+  mkosi.postinst         openraidd/웹 UI 설치, 서비스 활성화
   usb/                   USB 레이아웃 템플릿 (loader 설정 등)
 scripts/
   create-usb.sh          USB 포맷 + 파일 복사
@@ -169,25 +169,25 @@ scripts/
 1. 업데이트 파일 다운로드 (vmlinuz, initrd, squashfs, SHA256SUMS, 서명)
 2. 서명 검증 (ed25519) → SHA256 검증
 3. 현재 쓰지 않는 슬롯(예: B)에 기록
-4. loader 항목 freeraid-b+3.conf 생성, 기본값을 B 로 → 재부팅
+4. loader 항목 openraid-b+3.conf 생성, 기본값을 B 로 → 재부팅
 5. systemd-boot 가 B 로 부팅하면서 시도 횟수 3 → 2
 6. 부팅 성공 조건을 만족하면 systemd-bless-boot 가 "+2" 를 지움 → B 확정
 7. 3번 연속 실패하면 systemd-boot 가 자동으로 A 로 부팅
 ```
 
-- **부팅 성공 조건:** freeraidd 가 정상 응답하고, 어레이 자동 시작이 켜져 있다면 어레이가 시작됨. 둘 중 하나라도 5분 안에 안 되면 실패로 본다.
+- **부팅 성공 조건:** openraidd 가 정상 응답하고, 어레이 자동 시작이 켜져 있다면 어레이가 시작됨. 둘 중 하나라도 5분 안에 안 되면 실패로 본다.
 - **업데이트 금지 조건:** 스토리지 Job(sync, fix, 교체)이 실행 중일 때.
 - 이전 슬롯은 다음 업데이트 전까지 남겨 두므로, UI에서 **"이전 버전으로 되돌리기"** 를 수동으로도 할 수 있다.
-- 서명 키 (§10 Q4, 2026-12-05 결정): **개발용 키 + 배포용 키** 두 개를 모든 이미지가 믿는다. 공개키는 저장소의 `image/update-keys/{dev,release}.pub`. **개발용 비밀키는 개발자 PC**(`~/.config/freeraid/dev-signing`, `make release-dev`), **배포용 비밀키는 GitHub 에만** (Actions secret `RELEASE_SIGNING_KEY`). 버전 태그(`v…`)를 올리면 `.github/workflows/release.yml` 이 이미지를 만들고 검사한 뒤 서명해 GitHub 릴리스로 낸다. NAS 의 업데이트 주소는 `https://github.com/<owner>/<repo>/releases/latest/download/index.json` (저장소가 공개여야 NAS 가 로그인 없이 받는다). 키 하나를 잃어도 다른 키로 업데이트할 수 있고, 키를 바꿀 때는 새 공개키를 넣은 이미지를 기존 키로 서명해 내보낸다.
+- 서명 키 (§10 Q4, 2026-12-05 결정): **개발용 키 + 배포용 키** 두 개를 모든 이미지가 믿는다. 공개키는 저장소의 `image/update-keys/{dev,release}.pub`. **개발용 비밀키는 개발자 PC**(`~/.config/openraid/dev-signing`, `make release-dev`), **배포용 비밀키는 GitHub 에만** (Actions secret `RELEASE_SIGNING_KEY`). 버전 태그(`v…`)를 올리면 `.github/workflows/release.yml` 이 이미지를 만들고 검사한 뒤 서명해 GitHub 릴리스로 낸다. NAS 의 업데이트 주소는 `https://github.com/<owner>/<repo>/releases/latest/download/index.json` (저장소가 공개여야 NAS 가 로그인 없이 받는다). 키 하나를 잃어도 다른 키로 업데이트할 수 있고, 키를 바꿀 때는 새 공개키를 넣은 이미지를 기존 키로 서명해 내보낸다.
 
 > **구현 (2026-12):**
 > - 업데이트 = 서명된 목록 `index.json` + `index.json.sig`(ed25519). 목록에 슬롯 파일별 SHA-256·크기가 있어 파일 자체는 따로 서명하지 않는다. 출처는 `system.update_url` (https 또는 로컬 디스크의 `file://`)
-> - 이미지가 믿는 공개키: `/usr/share/freeraid/update-keys/*.pub`. 개발·배포 이미지 모두 `image/update-keys/*.pub` (개발용 + 배포용 키)를 믿는다. `scripts/release-img.sh` 는 이미지 안의 키가 정확히 이 두 개인지 확인한다
+> - 이미지가 믿는 공개키: `/usr/share/openraid/update-keys/*.pub`. 개발·배포 이미지 모두 `image/update-keys/*.pub` (개발용 + 배포용 키)를 믿는다. `scripts/release-img.sh` 는 이미지 안의 키가 정확히 이 두 개인지 확인한다
 > - 공간 (2026-12-16): 부팅 파티션에는 이미지 두 개만 들어간다고 본다. 받기 전에 여유 공간을 보고, 모자라면 예비 슬롯의 이전 이미지(이미 부팅 항목을 뺀 것)를 먼저 지운 뒤 받는다. 그래도 모자라면 아무것도 바꾸지 않고 거부한다. 업데이트 카드는 부팅 USB 여유 공간과, 다음 업데이트가 안 들어갈 수 있을 때 경고를 보여 준다. 새로 만드는 USB 이미지의 부팅 파티션은 최소 2 GiB (FAT32 는 나중에 늘릴 수 없고, 이미지는 첫해에 265 → 430 MB 로 커졌다)
-> - 새 것 판단: 빌드마다 늘어나는 `serial`(빌드 시각). 이미지 안 `/usr/lib/freeraid/release.json` 과 슬롯의 `SERIAL`
-> - 부팅 항목에 `sort-key freeraid` + `version <serial>` 를 쓰고 loader.conf 에서 `default` 를 뺐다 → systemd-boot 가 **가장 높은 버전을 먼저**, 시도 횟수가 바닥난(+0) 항목은 맨 뒤로. 새 슬롯은 `freeraid-b+3.conf`
+> - 새 것 판단: 빌드마다 늘어나는 `serial`(빌드 시각). 이미지 안 `/usr/lib/openraid/release.json` 과 슬롯의 `SERIAL`
+> - 부팅 항목에 `sort-key openraid` + `version <serial>` 를 쓰고 loader.conf 에서 `default` 를 뺐다 → systemd-boot 가 **가장 높은 버전을 먼저**, 시도 횟수가 바닥난(+0) 항목은 맨 뒤로. 새 슬롯은 `openraid-b+3.conf`
 > - 받기: 새 슬롯의 부팅 항목을 먼저 지움 → `images/b.new` 에 받으며 크기·SHA-256 확인 → 디렉터리 교체 → 그때 `+3` 항목 작성. 중간에 끊겨도 부팅 가능한 상태가 남는다. 각 단계 뒤 USB 파일시스템 flush
-> - 확정: freeraidd 가 어레이 시작(자동 시작이 꺼져 있으면 데몬 시작) 1분 뒤 실행 중 슬롯 항목의 시도 횟수 표시를 지운다 (`systemd-bless-boot` 대신 직접 — 패키지 추가 없이)
+> - 확정: openraidd 가 어레이 시작(자동 시작이 꺼져 있으면 데몬 시작) 1분 뒤 실행 중 슬롯 항목의 시도 횟수 표시를 지운다 (`systemd-bless-boot` 대신 직접 — 패키지 추가 없이)
 > - **커널 옵션 `panic=30`:** 새 이미지가 깨져 initramfs 에서 멈추면 셸에서 기다리는 대신 30초 뒤 재부팅 → 시도 횟수가 줄어 결국 이전 슬롯으로 돌아간다
 > - 수동 되돌리기: 실행 중 항목을 `+0-1`(실패)로, 다른 슬롯 항목을 확정 상태로 → 재부팅. 받아 둔 업데이트 취소 = 그 항목 삭제
 > - 릴리스 만들기: `make release-dev` (`scripts/make-release.sh` + `cmd/frsign`)
@@ -204,7 +204,7 @@ Debian 보안 공지(DSA) 발표
  └▶ CI 예약 빌드 (매일): 최신 debian-security 스냅샷으로 이미지 재빌드
      └▶ 이전 릴리스와 패키지 목록 비교 → 보안 패치가 들어간 패키지가 있으면
          └▶ 패치 릴리스 발행 (예: 0.4.1 → 0.4.2), 릴리스 노트에 CVE·DSA 번호
-             └▶ 각 NAS 의 freeraidd 가 하루 한 번 업데이트 목록 확인
+             └▶ 각 NAS 의 openraidd 가 하루 한 번 업데이트 목록 확인
                  └▶ 다운로드·서명 검증 → 비어 있는 슬롯에 미리 기록 (스테이징)
                      └▶ 알림: "보안 업데이트 준비됨 — 재부팅하면 적용"
 ```
@@ -213,11 +213,11 @@ Debian 보안 공지(DSA) 발표
 |---|---|
 | 배포 단위 | 전체 이미지. 버전 번호의 마지막 자리(패치)만 올린 **보안 릴리스** 는 기능 변경 없이 패키지 갱신만 담는다 |
 | 빌드 주기 | CI 가 매일 재빌드해 변경된 보안 패키지가 있을 때만 발행. 원격 공격이 가능한 심각 취약점은 Debian 공지 후 **72시간 안** 발행을 목표 |
-| 업데이트 확인 | freeraidd 가 하루 한 번 서명된 업데이트 목록(JSON)을 확인. 끌 수 있음 (오프라인 사용자) |
+| 업데이트 확인 | openraidd 가 하루 한 번 서명된 업데이트 목록(JSON)을 확인. 끌 수 있음 (오프라인 사용자) |
 | 다운로드·기록 | 자동 (기본 켜짐). 비어 있는 슬롯에 미리 써 두므로 재부팅만 하면 적용 |
 | 재부팅 | **기본은 사용자가 직접** — NAS 재부팅은 스트리밍·백업을 끊기 때문. 원하면 "유지보수 시간대 자동 재부팅"(예: 매주 일요일 04:00, 스토리지 Job 이 없을 때만)을 켤 수 있음 |
 | 알림 | 헤더 배지 Warning + 알림 카드. 심각도(Critical/High)와 CVE 목록, 적용 후 바뀌는 패키지 표시 |
-| 투명성 | 릴리스마다 **패키지 목록(SBOM)** 공개, `freeraid version --packages` 로 설치된 버전 확인 |
+| 투명성 | 릴리스마다 **패키지 목록(SBOM)** 공개, `openraid version --packages` 로 설치된 버전 확인 |
 | 컨테이너 | Docker 앱은 OS 와 별개로 앱 업데이트 기능(Phase 3)으로 갱신. OS 보안 업데이트가 앱을 건드리지 않음 |
 | 문제가 생기면 | A/B 롤백 그대로 — 3회 부팅 실패 시 자동 복귀, UI 에서 수동 복귀 |
 
@@ -262,7 +262,7 @@ Debian 13 은 일반 보안 지원 약 3년 + LTS 약 2년이다. 보안 지원�
 
 ## 7. USB 만들기
 
-1. `scripts/create-usb.sh /dev/sdX` — 대상이 이동식 장치인지 확인 → 확인 입력 → FAT32 포맷(라벨 `FREERAID`) → 부트로더·이미지(A 슬롯)·빈 `config/` 복사
+1. `scripts/create-usb.sh /dev/sdX` — 대상이 이동식 장치인지 확인 → 확인 입력 → FAT32 포맷(라벨 `OPENRAID`) → 부트로더·이미지(A 슬롯)·빈 `config/` 복사
 2. 나중에 GUI 설치 도구(Windows/macOS/Linux)로 대체한다.
 3. 첫 부팅: 웹 UI 접속 → 관리자 비밀번호 설정 → 네트워크 확인 → 디스크 할당(또는 가져오기)
 
@@ -292,7 +292,7 @@ QEMU + OVMF(UEFI 펌웨어)로 **USB 이미지 파일을 USB 장치로** 붙여 
 ```
 qemu-system-x86_64 -enable-kvm -m 4G \
   -bios OVMF.fd \
-  -drive if=none,id=usb,format=raw,file=freeraid-usb.img -device usb-ehci -device usb-storage,drive=usb \
+  -drive if=none,id=usb,format=raw,file=openraid-usb.img -device usb-ehci -device usb-storage,drive=usb \
   -drive file=parity.qcow2,if=virtio -drive file=disk1.qcow2,if=virtio ...
 ```
 
@@ -303,7 +303,7 @@ qemu-system-x86_64 -enable-kvm -m 4G \
 | 부팅 순서 | Docker 가 어레이 이후에 시작, 어레이가 없으면 Docker 미시작 + 알림 |
 | 업데이트 | B 슬롯 업데이트 → 정상 부팅 → 확정 |
 | 롤백 | 일부러 깨진 B 이미지 → 3회 실패 후 A 로 자동 복귀 |
-| 설정 파일 손상 | `freeraid.yaml` 을 깨뜨림 → `.bak` 으로 부팅, 알림 |
+| 설정 파일 손상 | `openraid.yaml` 을 깨뜨림 → `.bak` 으로 부팅, 알림 |
 
 `make image`, `make usb-img`, `make test-vm` 으로 묶는다.
 
@@ -379,7 +379,7 @@ VM 에서 통과한 것은 **"VM 에서 확인됨"** 이지 실제 하드웨어�
 |---|---|---|
 | squashfs / initrd / 커널 | 293 / 56 / 12 MiB | Docker·QEMU·UPS·펌웨어 포함. 커널과 initrd 를 squashfs 에서 빼 70 MB 줄임 |
 | 부팅 후 RAM 사용 | 685 MB | 이 중 307 MB 는 toram 으로 RAM 에 복사한 이미지 |
-| 실행 중 프로세스 (RSS) | smbd 26 MB, freeraidd 19 MB, systemd 계열 각 8–15 MB | SMB 공유 있음, Docker·VM 없음 |
+| 실행 중 프로세스 (RSS) | smbd 26 MB, openraidd 19 MB, systemd 계열 각 8–15 MB | SMB 공유 있음, Docker·VM 없음 |
 | 부팅 시간 | 커널 2.2 s + 사용자 공간 3.6 s = 5.8 s | 펌웨어(POST)·USB 읽기 제외. USB 2.0 이면 이미지 복사에 약 10 s 더 |
 
 실제 하드웨어에서 다시 재서 최소 사양을 확정한다 (§9.2).
@@ -391,6 +391,6 @@ VM 에서 통과한 것은 **"VM 에서 확인됨"** 이지 실제 하드웨어�
 3. **영구 설정:** `/boot` 마운트, ssh 키 복원, 설정 fallback(파일 → `.bak` → 내장) — 구현됨, VM 에서 재부팅·손상 시나리오 확인. 안전한 설정 *저장*(§4 쓰기 순서)은 설정 변경 UI 가 생길 때 구현
 4. **부팅 순서:** 어레이 → Docker → VM 의존 관계 (systemd 유닛)
 5. **A/B 업데이트:** 슬롯 기록, 부팅 시도 횟수, bless, 수동 롤백 UI
-6. **보안 업데이트 파이프라인:** CI 매일 재빌드·패키지 비교·패치 릴리스, freeraidd 업데이트 확인·스테이징·알림, 커널 외 패치 재부팅 없이 적용(§6.2), kexec 빠른 재부팅, 방화벽 기본 정책
+6. **보안 업데이트 파이프라인:** CI 매일 재빌드·패키지 비교·패치 릴리스, openraidd 업데이트 확인·스테이징·알림, 커널 외 패치 재부팅 없이 적용(§6.2), kexec 빠른 재부팅, 방화벽 기본 정책
 
 1~2단계가 끝나면 SnapRAID 백엔드 통합 테스트를 이 VM 위에서 진행한다.

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // A well-formed ed25519 public key line (the key itself is made up).
@@ -37,12 +37,12 @@ type fakeSys struct {
 func newTestManager(t *testing.T) (*Manager, *fakeSys) {
 	t.Helper()
 	d := t.TempDir()
-	cfgPath := filepath.Join(d, "freeraid.yaml")
+	cfgPath := filepath.Join(d, "openraid.yaml")
 	if err := config.Save(cfgPath, config.Default()); err != nil {
 		t.Fatal(err)
 	}
 	m := New(config.Default(), cfgPath, true)
-	m.SshdDropIn = filepath.Join(d, "etc/ssh/sshd_config.d/20-freeraid-password.conf")
+	m.SshdDropIn = filepath.Join(d, "etc/ssh/sshd_config.d/20-openraid-password.conf")
 	m.EtcShadow = filepath.Join(d, "etc/shadow")
 	f := &fakeSys{users: map[string]bool{}}
 	run := func(_ context.Context, in []byte, name string, args ...string) (sysexec.Result, error) {

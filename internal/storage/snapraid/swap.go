@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/storage/arrayconf"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage/arrayconf"
 )
 
 // OpParitySwap moves a parity slot to a bigger new disk by copying the
@@ -179,7 +179,7 @@ func (b *Backend) planParitySwap(ctx context.Context, params json.RawMessage) (s
 			{Title: fmt.Sprintf("새 디스크 %s (%s, %s): 파티션 테이블 초기화 → GPT 파티션 1개 → ext4 포맷 (라벨 %s)",
 				s.disk.Name, s.disk.Model, gbs(s.disk.SizeBytes), s.label), Destructive: true},
 			{Title: fmt.Sprintf("%s의 패리티 파일을 새 디스크로 복사 (오래 걸림, 그동안 동기화는 기다림)", s.old.Name)},
-			{Title: fmt.Sprintf("부팅 USB의 freeraid.yaml에서 %s를 새 디스크로 바꿈 (이전 파일은 .bak)", s.old.Name)},
+			{Title: fmt.Sprintf("부팅 USB의 openraid.yaml에서 %s를 새 디스크로 바꿈 (이전 파일은 .bak)", s.old.Name)},
 		},
 		Warnings: []string{fmt.Sprintf("새 디스크 %s(%s)의 모든 데이터가 지워집니다", s.disk.Name, s.disk.Model)},
 		Destroys: []storage.DiskRef{{Slot: s.old.Name, ID: s.disk.ID, Device: s.disk.Device, Model: s.disk.Model,
@@ -193,7 +193,7 @@ func (b *Backend) planParitySwap(ctx context.Context, params json.RawMessage) (s
 	} else {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("옛 패리티 디스크 %s는 그대로 두고 어레이에서만 뺍니다 (미할당)", s.oldDisk.Name))
 	}
-	p.Steps = append(p.Steps, storage.Step{Title: "freeraidd 재시작 → 새 구성으로 마운트"})
+	p.Steps = append(p.Steps, storage.Step{Title: "openraidd 재시작 → 새 구성으로 마운트"})
 	p.Warnings = append(p.Warnings, "복사하는 동안에도 어레이는 계속 보호됩니다 (옛 패리티가 그대로 있음)")
 	return p, nil
 }

@@ -9,12 +9,12 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // Device is the volume of the Synology disk in an array slot, once open.
-func Device(slot string) string { return "/dev/mapper/freeraid-" + slot }
+func Device(slot string) string { return "/dev/mapper/openraid-" + slot }
 
 // Open makes the disk's volume available for reading and writing at
 // Device(slot). It maps just the filesystem: the RAID and LVM data around it
@@ -38,7 +38,7 @@ func Open(ctx context.Context, run sysexec.Runner, d storage.Disk, slot string, 
 	if err != nil {
 		return err
 	}
-	if _, err := t.cmd(ctx, "dmsetup", "create", "--concise", "freeraid-"+slot+",,,rw,"+table); err != nil {
+	if _, err := t.cmd(ctx, "dmsetup", "create", "--concise", "openraid-"+slot+",,,rw,"+table); err != nil {
 		return err
 	}
 	defer func() {
@@ -78,7 +78,7 @@ func Close(ctx context.Context, run sysexec.Runner, slot string) error {
 	if _, err := os.Stat(Device(slot)); err != nil {
 		return nil
 	}
-	_, err := (&trial{run: run}).cmd(ctx, "dmsetup", "remove", "--retry", "freeraid-"+slot)
+	_, err := (&trial{run: run}).cmd(ctx, "dmsetup", "remove", "--retry", "openraid-"+slot)
 	return err
 }
 

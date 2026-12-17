@@ -5,7 +5,7 @@
 // Each script is a folder on the boot USB, config/scripts/<name>/, with
 // "script" (run by bash as root), "schedule" and "description". FAT32 keeps
 // no exec bit, so bash is called directly. Output goes to RAM
-// (/run/freeraid/scripts/<name>.log, the last run, capped).
+// (/run/openraid/scripts/<name>.log, the last run, capped).
 package scripts
 
 import (
@@ -26,7 +26,7 @@ import (
 
 	"github.com/robfig/cron/v3"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 // Schedules besides a cron expression.
@@ -49,7 +49,7 @@ type Script struct {
 	Schedule    string `json:"schedule"`         // cron, off, array-start, array-stop
 	Text        string `json:"script,omitempty"` // Get only
 	Running     bool   `json:"running"`
-	// The last run (since freeraidd started): times RFC 3339, exit code
+	// The last run (since openraidd started): times RFC 3339, exit code
 	// (-1: stopped or failed to start) and what started it.
 	LastStart string `json:"lastStart,omitempty"`
 	LastEnd   string `json:"lastEnd,omitempty"`
@@ -79,7 +79,7 @@ type run struct {
 // Manager keeps the scripts and their runs.
 type Manager struct {
 	Dir      string // /boot/config/scripts
-	LogDir   string // /run/freeraid/scripts
+	LogDir   string // /run/openraid/scripts
 	Writable bool
 	// OnChange is called after a script's schedule may have changed.
 	OnChange func()
@@ -90,7 +90,7 @@ type Manager struct {
 
 // New returns a manager for the scripts in dir.
 func New(dir string, writable bool) *Manager {
-	return &Manager{Dir: dir, LogDir: "/run/freeraid/scripts", Writable: writable, runs: map[string]*run{}}
+	return &Manager{Dir: dir, LogDir: "/run/openraid/scripts", Writable: writable, runs: map[string]*run{}}
 }
 
 func (m *Manager) read(name, file string) string {
@@ -292,7 +292,8 @@ func (m *Manager) start(name, by string) (*run, error) {
 	}
 	cmd := exec.Command("bash", filepath.Join(m.Dir, name, "script"))
 	cmd.Dir = "/tmp"
-	cmd.Env = append(os.Environ(), "HOME=/root", "FREERAID_SCRIPT="+name, "FREERAID_TRIGGER="+by)
+	cmd.Env = append(os.Environ(), "HOME=/root", "OPENRAID_SCRIPT="+name, "OPENRAID_TRIGGER="+by,
+		"FREERAID_SCRIPT="+name, "FREERAID_TRIGGER="+by) // the names scripts written before the rename use
 	w := &capped{w: out, left: logCap}
 	cmd.Stdout, cmd.Stderr = w, w
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // Stop ends its children too

@@ -2,10 +2,10 @@
 # image updates. The OS itself already runs from RAM (live-boot toram).
 # docs/ko/design-os-image.md §3–§4.
 [Unit]
-Description=freeRaid boot USB
+Description=OpenRAID boot USB
 
 [Mount]
-What=/dev/disk/by-label/FREERAID
+What=/dev/disk/by-label/OPENRAID
 Where=/boot
 Type=vfat
 # flush: write out promptly (USB may be pulled); masks: root-only files,

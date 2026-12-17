@@ -107,7 +107,7 @@ func (m *Manager) Test(ctx context.Context, old string, j Job) error {
 		}
 		return nil
 	}
-	probe := filepath.Join(mnt, ".freeraid-write-test")
+	probe := filepath.Join(mnt, ".openraid-write-test")
 	if err := os.WriteFile(probe, []byte("ok"), 0o644); err != nil {
 		return refuse("연결은 되었지만 쓸 수 없습니다 — 그 아이디에 쓰기 권한을 주세요")
 	}

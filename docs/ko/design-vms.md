@@ -22,12 +22,12 @@
 | 항목 | 결정 | 이유 |
 |---|---|---|
 | 하이퍼바이저 | **KVM + QEMU** | 리눅스 표준, 패스스루·성능 기능이 가장 성숙 |
-| 관리 계층 | **QEMU 를 freeraidd 가 직접 실행** (VM 마다 systemd 임시 유닛, QMP 소켓으로 제어). ~~libvirt~~ | libvirt 는 상주 데몬·전용 계정·`/etc` 설정이 따라온다. CPU 고정·hugepages·VFIO·TPM·OVMF 는 모두 QEMU 옵션이라 없어도 된다. VM 이 없으면 도는 것이 없다 |
+| 관리 계층 | **QEMU 를 openraidd 가 직접 실행** (VM 마다 systemd 임시 유닛, QMP 소켓으로 제어). ~~libvirt~~ | libvirt 는 상주 데몬·전용 계정·`/etc` 설정이 따라온다. CPU 고정·hugepages·VFIO·TPM·OVMF 는 모두 QEMU 옵션이라 없어도 된다. VM 이 없으면 도는 것이 없다 |
 | VM 정의 저장 | `/boot/config/vms/<이름>.yaml` | RAM OS. 설정 백업에 VM 정의가 포함. 작고 드물게 바뀜 |
 | VM 영구 상태 | UEFI 변수(NVRAM)·TPM 상태는 **캐시 풀의 `system/libvirt/<VM>/`** | VM 이 켜질 때마다 바뀌는 파일이라 USB(쓰기 최소화)에도, 어레이(패리티)에도 두지 않는다. VM 백업에 같이 들어간다 |
 | 기본 공유 | 캐시를 만들 때 **`domains`**(VM 디스크), **`isos`**(설치 ISO·virtio 드라이버), **`system`** 을 캐시 전용 공유로 (design-cache-pool.md §4) | Unraid 와 같은 이름·구조 — 넘어오는 사람에게 익숙. SMB 로 ISO 를 넣을 수 있다 |
 | NAS 에 있는 ISO | 공유 폴더(`/mnt/user`, HDD)나 SSD 풀(`/mnt/cache`)의 `.iso` 를 골라 `isos` 에 **심볼릭 링크** 로 추가 (2026-12-07). 복사하지 않고, 목록에서 빼면 링크만 지운다. CD 는 읽기 전용 | 몇 GB 를 브라우저로 다시 올리지 않아도 된다. 원본이 옮겨지면 목록에 "파일 없음" |
-| VM 디스크 위치 | ① **디스크·NVMe 통째 패스스루** (최고 성능) ② **`domains` 의 raw 이미지** (기본, 캐시 풀에 직접 — FUSE 우회) ③ qcow2 (스냅샷이 필요할 때만, 느림). VM 마다 위치 바꾸기 가능. **어레이(mergerfs 풀) 금지** | FUSE 위의 VM 디스크는 매우 느리다. Unraid 는 어레이에 둘 수 있되 느릴 뿐이지만, freeRaid 는 SnapRAID 패리티를 망쳐 **다른 디스크의 복구까지** 실패시키므로 아예 막는다 |
+| VM 디스크 위치 | ① **디스크·NVMe 통째 패스스루** (최고 성능) ② **`domains` 의 raw 이미지** (기본, 캐시 풀에 직접 — FUSE 우회) ③ qcow2 (스냅샷이 필요할 때만, 느림). VM 마다 위치 바꾸기 가능. **어레이(mergerfs 풀) 금지** | FUSE 위의 VM 디스크는 매우 느리다. Unraid 는 어레이에 둘 수 있되 느릴 뿐이지만, OpenRAID 는 SnapRAID 패리티를 망쳐 **다른 디스크의 복구까지** 실패시키므로 아예 막는다 |
 | 시작/정지 | 어레이 시작 → (Docker) → VM. 정지는 ACPI 종료 → 기다림(기본 90초) → 강제 종료. VM 별 자동 시작 | 기존 AfterStart/BeforeStop 훅 |
 
 ## 3. 성능 설정
@@ -66,7 +66,7 @@
 - **OVMF(UEFI) + Secure Boot + swtpm(TPM 2.0)** — Windows 11 템플릿 기본값
 - 머신 타입: Q35 기본 (PCIe 패스스루에 유리), i440fx 는 선택
 - virtio-win 드라이버 ISO 를 Windows 템플릿에 자동 연결 (`isos` 공유)
-- 콘솔: GPU 패스스루가 없으면 noVNC(웹 콘솔, freeraidd 가 WebSocket 중계, 비밀번호 선택). 있으면 그 GPU 출력
+- 콘솔: GPU 패스스루가 없으면 noVNC(웹 콘솔, openraidd 가 WebSocket 중계, 비밀번호 선택). 있으면 그 GPU 출력
 - Linux VM 화면: VirtIO-GPU(VirGL, 호스트 GPU 를 여러 Linux VM 이 나눠 씀)·QXL 선택. Intel iGPU SR-IOV 로 iGPU 를 여러 VM 에 나누기 (지원 CPU 에서)
 - **evdev 패스스루:** 호스트 키보드·마우스를 GPU VM 에 넘기고 단축키로 전환 (게임 VM)
 - **게스트 에이전트**(qemu-guest-agent): VM IP 표시, 종료, 백업 전 파일시스템 얼리기
@@ -75,8 +75,8 @@
 
 2026-11 기준 최신 기능 릴리스 Unraid 7.4.0 (VM 기능은 7.0~7.3 에서 추가, QEMU 10.2.2 / libvirt 12.2.0 은 7.3). 출처: docs.unraid.net 릴리스 노트 7.0.0·7.3.0·7.4.0, unraid.net 7.1 공지, VM 설정 안내서.
 
-### Unraid 가 가진 것 — freeRaid 도 갖춘다
-| Unraid 기능 | 도입 | freeRaid |
+### Unraid 가 가진 것 — OpenRAID 도 갖춘다
+| Unraid 기능 | 도입 | OpenRAID |
 |---|---|---|
 | 기본 공유 `system`/`domains`/`isos`, VM 별 저장 위치 지정 | 7.0 | §2 기본 공유·디스크 위치 |
 | VM 복제(clone), 사용자 템플릿(저장·내보내기·가져오기) | 7.0~7.1 | 같음. 복제·템플릿에서 만든 VM 은 **MAC 주소 새로 생성** (Unraid 가 7.3 에서 고친 버그) |
@@ -87,8 +87,8 @@
 | VM IP·사용량을 대시보드에, 자동 시작 전체 끄기 | 7.0 | 같음 (IP 는 게스트 에이전트) |
 | XML 보기, QEMU 명령줄 직접 전달 | 7.0 | XML 편집(검증 통과해야 저장). 명령줄 전달은 고급 모드 |
 
-### Unraid 문서에 없는 것 — freeRaid 의 차별점: "성능 모드"
-Unraid 는 7.1 에서 CPU 고정을 오히려 선택 사항으로 돌렸고, hugepages·코어 격리·NUMA·vhost 멀티큐는 공식 문서에 없다 (사용자가 XML 로 직접). freeRaid 는 VM 만들기에서 **성능 모드** 하나를 켜면 §3 의 설정을 자동으로 적용한다.
+### Unraid 문서에 없는 것 — OpenRAID 의 차별점: "성능 모드"
+Unraid 는 7.1 에서 CPU 고정을 오히려 선택 사항으로 돌렸고, hugepages·코어 격리·NUMA·vhost 멀티큐는 공식 문서에 없다 (사용자가 XML 로 직접). OpenRAID 는 VM 만들기에서 **성능 모드** 하나를 켜면 §3 의 설정을 자동으로 적용한다.
 
 | 성능 모드가 하는 일 | 끄면 |
 |---|---|

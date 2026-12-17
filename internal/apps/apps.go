@@ -24,8 +24,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/sysexec"
 
 	"gopkg.in/yaml.v3"
 )
@@ -111,7 +111,7 @@ type App struct {
 	// Address is its own address on the home network (the LAN network):
 	// the web page is there, not on the NAS.
 	Address string `json:"address,omitempty"`
-	// WebPath follows the port in the web page's address (x-freeraid.webui).
+	// WebPath follows the port in the web page's address (x-openraid.webui).
 	WebPath string `json:"webPath,omitempty"`
 	// Health of its containers with a health check: healthy, unhealthy or
 	// starting ("" without one); Paused: all running ones are paused.
@@ -181,7 +181,7 @@ type Manager struct {
 func New(dir string, writable bool, locate func() (Paths, error), engine Engine) *Manager {
 	return &Manager{
 		Dir: dir, Writable: writable, DaemonJSON: "/etc/docker/daemon.json",
-		EnvDir: "/run/freeraid/apps", Locate: locate, Engine: engine,
+		EnvDir: "/run/openraid/apps", Locate: locate, Engine: engine,
 		TZ:       func() string { return "UTC" },
 		Reserved: map[int]string{22: "SSH", 80: "관리 화면", 443: "관리 화면", 445: "SMB"},
 		Run:      sysexec.Run,
@@ -278,7 +278,7 @@ func (m *Manager) engineUp(ctx context.Context) bool {
 }
 
 // daemonConfig is /etc/docker/daemon.json. No live-restore: containers
-// must really stop before the array unmounts (freeraidd restarts do not
+// must really stop before the array unmounts (openraidd restarts do not
 // touch dockerd anyway; dockerd itself only changes with an OS update).
 func daemonConfig(dataRoot string) []byte {
 	b, _ := json.MarshalIndent(map[string]any{
@@ -789,7 +789,7 @@ func (m *Manager) Check(ctx context.Context, in Input, update bool) (Report, err
 	m.checkNetworks(in.Name, &r)
 	for _, n := range r.After {
 		if n == in.Name || !m.exists(n) {
-			r.Errors = append(r.Errors, fmt.Sprintf("x-freeraid.after: 앱 %s 가 없습니다", n))
+			r.Errors = append(r.Errors, fmt.Sprintf("x-openraid.after: 앱 %s 가 없습니다", n))
 		}
 	}
 	// Ports the other apps already publish.
@@ -828,7 +828,7 @@ func (m *Manager) Check(ctx context.Context, in Input, update bool) (Report, err
 
 // composeConfigCheck runs `docker-compose config -q` on a scratch copy.
 func (m *Manager) composeConfigCheck(ctx context.Context, in Input) error {
-	tmp, err := os.MkdirTemp("", "freeraid-app-")
+	tmp, err := os.MkdirTemp("", "openraid-app-")
 	if err != nil {
 		return err
 	}

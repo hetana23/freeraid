@@ -4,7 +4,7 @@
 
 export type Theme = 'dark' | 'light';
 
-const KEY = 'freeraid.theme';
+const KEY = 'openraid.theme';
 
 function initial(): Theme {
 	if (typeof document === 'undefined') return 'dark';

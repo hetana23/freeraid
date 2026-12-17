@@ -13,7 +13,7 @@ cd "$(dirname "$0")/../.."
 source scripts/vm/vmlib.sh
 SKIP_BUILD=${SKIP_BUILD:-0}
 TMP=${TMPDIR:-/tmp}
-NIC2=freeraid-nic2
+NIC2=openraid-nic2
 source scripts/vm/netlib.sh
 # The VM has two adapters here: follow port 1 (IPv4).
 vmip() { vps "(Get-VMNetworkAdapter -VMName $FR_VM | Where-Object Name -ne '$NIC2').IPAddresses | Where-Object { \$_ -notmatch ':' } | Select-Object -First 1"; }
@@ -21,12 +21,12 @@ token() { python3 -c "import sys,json; t=sys.stdin.read(); print(json.loads(t.sp
 bootinfo() { con 'systemd-analyze | head -1; systemctl show -p ActiveEnterTimestampMonotonic -p InactiveExitTimestampMonotonic systemd-networkd-wait-online.service | tr "\n" " "; echo' | tail -2; }
 
 echo "===== 0. image"
-pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
+pull_file /boot/config/openraid.yaml "$TMP/array.yaml"
 if [ "$SKIP_BUILD" != 1 ]; then
 	make image-dev >"$TMP/build-net2.log" 2>&1 && make usb-img vhdx >/dev/null 2>&1 || { echo "FAIL: build"; exit 1; }
 	vm_update_boot
-	push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
-	con 'systemctl restart freeraidd; sleep 10; echo ok' >/dev/null
+	push_file "$TMP/array.yaml" /boot/config/openraid.yaml
+	con 'systemctl restart openraidd; sleep 10; echo ok' >/dev/null
 fi
 IP=$(vmip | tr -d '\r')
 
@@ -75,7 +75,7 @@ status "$IP"
 bootinfo
 
 echo "===== 6. cleanup"
-con 'freeraid console reset-network && echo reset-ok' | tail -1
+con 'openraid console reset-network && echo reset-ok' | tail -1
 vps "Get-VMNetworkAdapter -VMName $FR_VM | Where-Object Name -eq '$NIC2' | Remove-VMNetworkAdapter" >/dev/null
 for i in $(seq 1 20); do sleep 3; IP=$(vmip | tr -d '\r'); at "$IP" GET /api/v1/health | grep -q 'HTTP 200' && break; done
 status "$IP"

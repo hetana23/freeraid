@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // TTL is how long a plan stays valid (design §6.1: 10 minutes).

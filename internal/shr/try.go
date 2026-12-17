@@ -15,12 +15,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 const (
-	workDir = "/run/freeraid/shr"
+	workDir = "/run/openraid/shr"
 	dmName  = "frshrtry"
 	// Everything written during the trial lands here, in RAM.
 	overlayBytes = 1 << 30
@@ -441,7 +441,7 @@ func writeTest(mnt string, folders []string) error {
 		dirs = append(dirs, filepath.Join(mnt, folders[0]))
 	}
 	for _, d := range dirs {
-		f, err := os.CreateTemp(d, ".freeraid-test-")
+		f, err := os.CreateTemp(d, ".openraid-test-")
 		if err != nil {
 			return err
 		}

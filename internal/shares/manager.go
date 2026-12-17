@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // Share is a share as the API shows it.
@@ -70,14 +70,14 @@ func (e *RefusedError) Error() string { return e.Reason }
 var ErrNotFound = errors.New("not found")
 
 // Manager owns smb.conf, the share users' accounts and the shares section
-// of freeraid.yaml.
+// of openraid.yaml.
 type Manager struct {
-	ConfigPath  string // the boot USB's freeraid.yaml
+	ConfigPath  string // the boot USB's openraid.yaml
 	Writable    bool   // false when running on the built-in config
 	Pool        string // pool mount, e.g. /mnt/user
 	SmbConf     string // /etc/samba/smb.conf
 	AdiskFile   string // /etc/avahi/services/timemachine.service
-	ExportsFile string // /etc/exports.d/freeraid.exports ("" no NFS)
+	ExportsFile string // /etc/exports.d/openraid.exports ("" no NFS)
 	// DataDisks lists the array's data disks and the mounted ones' folders
 	// (placement rules, placement.go); nil: none.
 	DataDisks func() (names []string, dirs map[string]string)
@@ -93,7 +93,7 @@ type Manager struct {
 	// FixTree makes an existing folder usable through SMB (nobody:users,
 	// 775/664). Runs in the background for big trees; nil skips it.
 	FixTree func(dir string)
-	// OwnAccount: the Linux account was made by freeRaid for a share user
+	// OwnAccount: the Linux account was made by OpenRAID for a share user
 	// (no home, group users), so its name may be reused.
 	OwnAccount func(name string) bool
 	Root       string              // prefix for Pool paths (tests)
@@ -111,7 +111,7 @@ type Manager struct {
 func New(cfg config.Config, configPath string, writable bool, pool string) *Manager {
 	return &Manager{
 		ConfigPath: configPath, Writable: writable, Pool: pool,
-		SmbConf: "/etc/samba/smb.conf", Passdb: "/boot/config/samba/smbpasswd", AdiskFile: "/etc/avahi/services/timemachine.service", ExportsFile: "/etc/exports.d/freeraid.exports",
+		SmbConf: "/etc/samba/smb.conf", Passdb: "/boot/config/samba/smbpasswd", AdiskFile: "/etc/avahi/services/timemachine.service", ExportsFile: "/etc/exports.d/openraid.exports",
 		Run: sysexec.Run, RunInput: sysexec.RunInput, Now: time.Now,
 		PoolUp: func() bool {
 			fi, err := os.Stat(pool)

@@ -41,7 +41,7 @@ fi
 vps "Add-VMHardDiskDrive -VMName $FR_VM -Path '$SRC'; Start-Sleep 35" 
 ID=$(api /api/v1/disks | python3 -c "import sys,json; print([d['id'] for d in json.load(sys.stdin) if d['role']=='unassigned' and not d['system'] and d['sizeBytes']<2e9][0])")
 echo "  source disk: $ID"
-con "D=/dev/disk/by-id/$ID; $FORMAT && mkdir -p /root/src && mount -t $KFS \${D}-part1 /root/src && mkdir -p '/root/src/사진/2024' /root/src/RECYCLER && printf '안녕 freeRaid\n' > '/root/src/사진/2024/메모.txt' && head -c 60M /dev/urandom > /root/src/big.bin && echo junk > /root/src/RECYCLER/junk && md5sum /root/src/big.bin | cut -d' ' -f1 > /boot/src.md5 && umount /root/src && echo '  source ready, md5' \$(cat /boot/src.md5)" | tail -1
+con "D=/dev/disk/by-id/$ID; $FORMAT && mkdir -p /root/src && mount -t $KFS \${D}-part1 /root/src && mkdir -p '/root/src/사진/2024' /root/src/RECYCLER && printf '안녕 OpenRAID\n' > '/root/src/사진/2024/메모.txt' && head -c 60M /dev/urandom > /root/src/big.bin && echo junk > /root/src/RECYCLER/junk && md5sum /root/src/big.bin | cut -d' ' -f1 > /boot/src.md5 && umount /root/src && echo '  source ready, md5' \$(cat /boot/src.md5)" | tail -1
 sleep 35 # disk discovery is cached for 30 s
 PART=$(api /api/v1/disks | python3 -c "
 import sys,json

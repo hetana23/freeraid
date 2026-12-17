@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 type env struct {
@@ -49,7 +49,7 @@ func newEnv(t *testing.T) *env {
 		defer e.mu.Unlock()
 		e.calls = append(e.calls, c)
 		if name == "systemctl" && args[0] == "stop" {
-			e.up[strings.TrimSuffix(strings.TrimPrefix(args[1], "freeraid-vm-"), ".service")] = false
+			e.up[strings.TrimSuffix(strings.TrimPrefix(args[1], "openraid-vm-"), ".service")] = false
 		}
 		return sysexec.Result{}, nil
 	}
@@ -166,7 +166,7 @@ func TestStopAll(t *testing.T) {
 	if err := e.m.StopAll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if e.up["ubuntu"] || e.up["stuck"] || !slices.ContainsFunc(e.calls, func(c string) bool { return c == "systemctl stop freeraid-vm-stuck.service" }) {
+	if e.up["ubuntu"] || e.up["stuck"] || !slices.ContainsFunc(e.calls, func(c string) bool { return c == "systemctl stop openraid-vm-stuck.service" }) {
 		t.Errorf("a VM that ignores the button is cut off: %v %v", e.up, e.calls)
 	}
 }

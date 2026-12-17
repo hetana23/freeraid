@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 func TestFormOf(t *testing.T) {
@@ -62,7 +62,7 @@ func TestSubFoldersStayInside(t *testing.T) {
 func TestDockerOff(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	e.m.SetConfig(config.AppsConfig{}, filepath.Join(t.TempDir(), "freeraid.yaml"))
+	e.m.SetConfig(config.AppsConfig{}, filepath.Join(t.TempDir(), "openraid.yaml"))
 	e.m.Create(ctx, Input{Name: "a", Compose: whoami}, false)
 	e.m.mu.Lock()
 	e.m.cfg.Disabled = true

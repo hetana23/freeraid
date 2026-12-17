@@ -10,12 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/auth"
+	"github.com/openraid/openraid/internal/auth"
 )
 
 // Web UI login — docs/ko/design-auth.md.
 
-const sessionCookie = "freeraid_session"
+const sessionCookie = "openraid_session"
 
 // publicAPI may be called without a session.
 var publicAPI = map[string]bool{

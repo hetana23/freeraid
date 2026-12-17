@@ -48,9 +48,9 @@
 		<p class="caption warn intro">이 어레이에는 패리티 디스크가 없습니다. 가장 큰 데이터 디스크 이상인 디스크를 패리티로 추가하면 보호가 시작됩니다.</p>
 	{/if}
 	{#if applied === 'add'}
-		<p class="notice" role="status">디스크를 포맷하고 새 구성을 저장했습니다. freeraidd가 재시작합니다 — 패리티를 추가했다면 이어서 동기화를 실행하세요.</p>
+		<p class="notice" role="status">디스크를 포맷하고 새 구성을 저장했습니다. openraidd가 재시작합니다 — 패리티를 추가했다면 이어서 동기화를 실행하세요.</p>
 	{:else if applied === 'swap'}
-		<p class="notice" role="status">패리티를 새 디스크로 옮기는 중입니다 (하단 상태 바). 복사가 끝나면 freeraidd가 재시작합니다. 옮기는 동안에도 어레이는 보호됩니다.</p>
+		<p class="notice" role="status">패리티를 새 디스크로 옮기는 중입니다 (하단 상태 바). 복사가 끝나면 openraidd가 재시작합니다. 옮기는 동안에도 어레이는 보호됩니다.</p>
 	{/if}
 	{#if candidates.length === 0}
 		<p class="muted">추가할 수 있는 디스크가 없습니다. 새 디스크를 연결하면 여기에 나타납니다.</p>

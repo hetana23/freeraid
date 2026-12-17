@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"regexp"
 
 	"gopkg.in/yaml.v3"
@@ -14,9 +15,28 @@ import (
 
 // DefaultPath is where the config lives on an installed system
 // (the persistent partition of the boot USB).
-const DefaultPath = "/boot/config/freeraid.yaml"
+const DefaultPath = "/boot/config/openraid.yaml"
 
-// Config is the root of freeraid.yaml.
+// LegacyName is the settings file of installs made before the rename to
+// OpenRAID (freeRaid, 2026-12). Such a stick keeps its file name: an older
+// version in the other A/B slot must still find its settings after a
+// rollback, so nothing is renamed on the stick.
+const LegacyName = "freeraid.yaml"
+
+// Resolve returns the settings file to use for path: the legacy file next to
+// it when only that one exists. legacy says the stick predates the rename.
+func Resolve(path string) (string, bool) {
+	if _, err := os.Stat(path); err == nil || filepath.Base(path) != "openraid.yaml" {
+		return path, false
+	}
+	old := filepath.Join(filepath.Dir(path), LegacyName)
+	if _, err := os.Stat(old); err == nil {
+		return old, true
+	}
+	return path, false
+}
+
+// Config is the root of openraid.yaml.
 type Config struct {
 	Server  ServerConfig  `yaml:"server"`
 	Storage StorageConfig `yaml:"storage"`
@@ -46,7 +66,7 @@ type SSHConfig struct {
 // SystemConfig controls host metrics.
 type SystemConfig struct {
 	Metrics string `yaml:"metrics"` // host (read /proc) | mock (fixed sample values)
-	// Hostname shown on the network (SMB, Bonjour, DHCP). Default freeraid.
+	// Hostname shown on the network (SMB, Bonjour, DHCP). Default openraid.
 	Hostname string `yaml:"hostname,omitempty"`
 	// Timezone, e.g. Asia/Seoul. Default UTC. Schedules follow it.
 	Timezone string `yaml:"timezone,omitempty"`
@@ -95,7 +115,7 @@ type ServerConfig struct {
 	// this machine itself. Empty: HTTP only.
 	TLSListen string `yaml:"tls_listen,omitempty"`
 	// Firewall: "lan" (default) lets only the local network reach the NAS;
-	// "off" removes freeRaid's rules. Applied on the installed OS only.
+	// "off" removes OpenRAID's rules. Applied on the installed OS only.
 	Firewall string `yaml:"firewall,omitempty"`
 	// FirewallAllow replaces the default private ranges, e.g. for a LAN that
 	// uses public addresses. CIDR networks.
@@ -137,7 +157,7 @@ func Load(path string, allowMissing bool) (Config, error) {
 		}
 		return cfg, fmt.Errorf("read config: %w", err)
 	}
-	// An empty file is damage (seen once in the VM: a 0-byte freeraid.yaml
+	// An empty file is damage (seen once in the VM: a 0-byte openraid.yaml
 	// after a hard reset), not "use the defaults": the defaults are the
 	// development mock backend. Report it so the caller falls back to .bak.
 	if len(bytes.TrimSpace(data)) == 0 {

@@ -17,10 +17,10 @@
 	}
 
 	function download() {
-		const text = `freeRaid 관리자 복구 키\n\n아이디: ${username}\n복구 키: ${key}\n\n관리자 비밀번호를 잊었을 때 로그인 화면의 "비밀번호를 잊었어요" 에서 씁니다.\n한 번 쓰면 새 복구 키가 발급됩니다. 다른 사람에게 보여주지 마세요.\n`;
+		const text = `OpenRAID 관리자 복구 키\n\n아이디: ${username}\n복구 키: ${key}\n\n관리자 비밀번호를 잊었을 때 로그인 화면의 "비밀번호를 잊었어요" 에서 씁니다.\n한 번 쓰면 새 복구 키가 발급됩니다. 다른 사람에게 보여주지 마세요.\n`;
 		const a = document.createElement('a');
 		a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
-		a.download = 'freeraid-recovery-key.txt';
+		a.download = 'openraid-recovery-key.txt';
 		a.click();
 		URL.revokeObjectURL(a.href);
 	}

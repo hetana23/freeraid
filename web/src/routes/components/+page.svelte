@@ -39,7 +39,7 @@
 	];
 </script>
 
-<svelte:head><title>컴포넌트 · freeRaid</title></svelte:head>
+<svelte:head><title>컴포넌트 · OpenRAID</title></svelte:head>
 
 <div class="page">
 	<header class="head">

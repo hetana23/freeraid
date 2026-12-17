@@ -14,8 +14,8 @@ last_job() { api /api/v1/jobs | python3 -c "import sys,json; l=json.load(sys.std
 
 echo "===== 0. boot with a 1 parity + 3 data array"
 vm_update_boot
-push_file scripts/vm/freeraid-test-array.yaml /boot/config/freeraid.yaml
-con 'systemctl restart freeraidd; sleep 10; echo ok' >/dev/null
+push_file scripts/vm/openraid-test-array.yaml /boot/config/openraid.yaml
+con 'systemctl restart openraidd; sleep 10; echo ok' >/dev/null
 echo "  mounts: $(mounts)"
 
 echo "===== 1. files on disk2, sync"
@@ -45,7 +45,7 @@ apijson "/api/v1/storage/plans/$id/apply" '{"acknowledged":true}' >/dev/null
 vm_wait_job
 sleep 25 # restart into the new layout
 echo "  pending after restart: $(api /api/v1/array | python3 -c "import sys,json; print(json.load(sys.stdin).get('rebuildPending'))")"
-con 'grep -A3 "rebuild:" /boot/config/freeraid.yaml; grep What= /run/systemd/system/mnt-user.mount'
+con 'grep -A3 "rebuild:" /boot/config/openraid.yaml; grep What= /run/systemd/system/mnt-user.mount'
 
 echo "===== 5. automatic rebuild job"
 for i in $(seq 1 150); do
@@ -55,7 +55,7 @@ for i in $(seq 1 150); do
 done
 echo "  job: $j"
 api /api/v1/jobs | python3 -c "import sys,json; [print('   log:', l) for l in (json.load(sys.stdin)[0].get('log') or [])[-12:]]"
-con 'cd /mnt/disk2 && md5sum -c --quiet /boot/disk2.md5 && echo "  all files restored and identical"; stat -c "  d1.txt mtime %y" /mnt/disk2/docs/d1.txt; ls /mnt/user/docs | wc -l; grep What= /run/systemd/system/mnt-user.mount; grep -c "rebuild:" /boot/config/freeraid.yaml'
+con 'cd /mnt/disk2 && md5sum -c --quiet /boot/disk2.md5 && echo "  all files restored and identical"; stat -c "  d1.txt mtime %y" /mnt/disk2/docs/d1.txt; ls /mnt/user/docs | wc -l; grep What= /run/systemd/system/mnt-user.mount; grep -c "rebuild:" /boot/config/openraid.yaml'
 arr
 
 echo "===== 6. sync after the rebuild"

@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/freeraid/freeraid/internal/sysconf"
+	"github.com/openraid/openraid/internal/sysconf"
 )
 
 func (s *Server) routeSysconf() {

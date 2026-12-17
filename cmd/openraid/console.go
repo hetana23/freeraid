@@ -23,11 +23,11 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/freeraid/freeraid/internal/auth"
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/netconf"
-	"github.com/freeraid/freeraid/internal/sshsvc"
-	"github.com/freeraid/freeraid/internal/usbcopy"
+	"github.com/openraid/openraid/internal/auth"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/netconf"
+	"github.com/openraid/openraid/internal/sshsvc"
+	"github.com/openraid/openraid/internal/usbcopy"
 )
 
 const eraseMark = usbcopy.EraseMark
@@ -44,7 +44,7 @@ func eraseSettings(dir string) bool {
 		err = os.Rename(dir, old)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "freeraid: settings not erased:", err)
+		fmt.Fprintln(os.Stderr, "openraid: settings not erased:", err)
 		return true
 	}
 	_ = os.Remove(filepath.Join(old, eraseMark))
@@ -63,11 +63,11 @@ func restoreSettings(dir string, erased bool) {
 	} else {
 		var did bool
 		if did, err = a.Restore(dir); did {
-			fmt.Fprintln(os.Stderr, "freeraid: settings restored from the copy on this USB")
+			fmt.Fprintln(os.Stderr, "openraid: settings restored from the copy on this USB")
 		}
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "freeraid: settings copy on the USB:", err)
+		fmt.Fprintln(os.Stderr, "openraid: settings copy on the USB:", err)
 	}
 }
 
@@ -125,7 +125,7 @@ func (m *menu) store() (*auth.Store, error) {
 	return auth.New(filepath.Join(dir, "admin.hash"), filepath.Join(dir, "session.key"))
 }
 
-// daemon calls freeraidd on this machine (no login needed from here).
+// daemon calls openraidd on this machine (no login needed from here).
 func (m *menu) daemon(method, path string, out any) (int, error) {
 	cfg, err := config.Load(m.cfgPath, true)
 	if err != nil {
@@ -155,7 +155,7 @@ var errBusy = errors.New("A job (sync, copy, ...) is running. Try again when it 
 func (m *menu) busy() error {
 	var jobs []struct{ State string }
 	if _, err := m.daemon("GET", "/api/v1/jobs", &jobs); err != nil {
-		return nil // freeraidd is down: nothing to interrupt
+		return nil // openraidd is down: nothing to interrupt
 	}
 	for _, j := range jobs {
 		if j.State == "running" {
@@ -165,7 +165,7 @@ func (m *menu) busy() error {
 	return nil
 }
 
-// power goes through freeraidd, which stops the array in order first.
+// power goes through openraidd, which stops the array in order first.
 func (m *menu) power(verb, systemctl string) error {
 	code, err := m.daemon("POST", "/api/v1/system/"+verb, nil)
 	switch {
@@ -174,7 +174,7 @@ func (m *menu) power(verb, systemctl string) error {
 	case code == http.StatusConflict:
 		return errBusy
 	case code >= 300:
-		return fmt.Errorf("freeraidd answered %d", code)
+		return fmt.Errorf("openraidd answered %d", code)
 	}
 	return nil
 }
@@ -359,7 +359,7 @@ func screen(w io.Writer, cfgPath, msg string) {
 		}
 	}
 	fmt.Fprint(w, "\033[H\033[2J") // clear
-	fmt.Fprintf(w, "\n  \033[1mfreeRaid  %s\033[0m - open this address in a browser on another PC:\n\n", host)
+	fmt.Fprintf(w, "\n  \033[1mOpenRAID  %s\033[0m - open this address in a browser on another PC:\n\n", host)
 	shown := false
 	for _, l := range netconf.SystemLinks() {
 		mode := "automatic"
@@ -408,6 +408,7 @@ func screen(w io.Writer, cfgPath, msg string) {
 // console runs the menu on the terminal it is given (tty1). Physical access
 // is the authorization, except that a shell needs the admin password.
 func console(cfgPath string, in io.Reader, out io.Writer) error {
+	cfgPath, _ = config.Resolve(cfgPath)
 	m := &menu{cfgPath: cfgPath, out: out, want: make(chan struct{}, 1), lines: make(chan string),
 		shell: func() error {
 			c := exec.Command("/bin/bash", "--login")

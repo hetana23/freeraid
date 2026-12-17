@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/backup"
+	"github.com/openraid/openraid/internal/backup"
 )
 
 // Settings backup and restore — docs/ko/design-settings.md §9. The upload
@@ -34,7 +34,7 @@ func (s *Server) routeBackup() {
 		}
 		w.Header().Set("Content-Type", "application/gzip")
 		w.Header().Set("Cache-Control", "no-store") // it holds secrets
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="freeraid-config-%s-%s.tar.gz"`, host, now.Format("20060102-1504")))
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="openraid-config-%s-%s.tar.gz"`, host, now.Format("20060102-1504")))
 		_, _ = w.Write(b.Bytes())
 	}))
 	s.mux.HandleFunc("POST /api/v1/system/config-restore", with(func(w http.ResponseWriter, r *http.Request) {

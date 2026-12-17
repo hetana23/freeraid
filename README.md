@@ -1,4 +1,4 @@
-# freeRaid (working title)
+# OpenRAID (working title)
 
 An open-source NAS operating system for mixed-size disks with parity protection,
 Docker apps and VMs — managed from a web browser.
@@ -42,14 +42,14 @@ Docker apps and VMs — managed from a web browser.
 - **Safe by default.** Every destructive action shows a preview of exactly what
   will change (which disks are erased) and asks you to confirm it.
 - **Config as code.** All settings live in one YAML file you can version and move.
-- **API first.** The web UI, the `freeraid` CLI and your scripts use the same REST API.
+- **API first.** The web UI, the `openraid` CLI and your scripts use the same REST API.
 - **Truly free.** AGPL-3.0. No accounts, no subscriptions, no feature gates.
 
 ## Repository layout
 
 ```
-cmd/freeraidd/      system daemon: REST API + serves the web UI
-cmd/freeraid/       command-line client
+cmd/openraidd/      system daemon: REST API + serves the web UI
+cmd/openraid/       command-line client
 cmd/frsign/         update signing keys and signatures
 internal/api/       HTTP handlers (/api/v1/...)
 internal/storage/   storage backends: snapraid/, host/ (no array), mock/
@@ -70,8 +70,8 @@ Requires Go 1.26+ and Node.js 22+. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md
 ```bash
 make run          # build UI + binaries, start daemon with mock disks
 # open http://localhost:8080
-./bin/freeraid status
-./bin/freeraid disks
+./bin/openraid status
+./bin/openraid disks
 ```
 
 ## License

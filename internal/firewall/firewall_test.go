@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 func TestRenderDefault(t *testing.T) {
@@ -14,7 +14,7 @@ func TestRenderDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"add table inet freeraid\ndelete table inet freeraid\ntable inet freeraid {",
+		"add table inet openraid\ndelete table inet openraid\ntable inet openraid {",
 		"policy drop;",
 		"elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }",
 		"elements = { fc00::/7, fe80::/10 }",
@@ -54,7 +54,7 @@ func TestApply(t *testing.T) {
 	if err := Apply(context.Background(), run, true, nil, Ports{TCP: []int{443}}); err != nil || !strings.HasPrefix(got, "nft -f -\nadd table") || !strings.Contains(got, "policy drop") {
 		t.Errorf("enable: %v %q", err, got)
 	}
-	if err := Apply(context.Background(), run, false, nil, Ports{TCP: []int{443}}); err != nil || strings.Contains(got, "policy drop") || !strings.Contains(got, "delete table inet freeraid") {
+	if err := Apply(context.Background(), run, false, nil, Ports{TCP: []int{443}}); err != nil || strings.Contains(got, "policy drop") || !strings.Contains(got, "delete table inet openraid") {
 		t.Errorf("disable: %v %q", err, got)
 	}
 }

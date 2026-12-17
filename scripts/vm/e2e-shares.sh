@@ -19,11 +19,11 @@ smb() { # <share> <user|-> <password|-> <powershell using X:>: map the share, ru
 }
 
 echo "===== 0. new image, same array config"
-pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
+pull_file /boot/config/openraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: could not read the array config"; exit 1; }
 vm_update_boot
-push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
-con 'systemctl restart freeraidd; sleep 12; echo ok' >/dev/null
+push_file "$TMP/array.yaml" /boot/config/openraid.yaml
+con 'systemctl restart openraidd; sleep 12; echo ok' >/dev/null
 con 'systemctl is-active smbd wsdd2 avahi-daemon | tr "\n" " "; echo "(all inactive: no shares yet)"'
 
 echo "===== 1. user and private share (over folders that already exist, owned by root)"

@@ -3,7 +3,7 @@
 set -eu
 
 # Service on/off defaults live in
-# mkosi.extra/usr/lib/systemd/system-preset/00-freeraid.preset (mkosi runs
+# mkosi.extra/usr/lib/systemd/system-preset/00-openraid.preset (mkosi runs
 # preset-all after this script, which would undo systemctl calls made here).
 
 # Networking: resolved stub for DNS (DHCP config in mkosi.extra).
@@ -40,7 +40,7 @@ update-initramfs -u -k all || update-initramfs -c -k all
 rm -rf /usr/lib/firmware/intel-ucode /usr/lib/firmware/amd-ucode
 
 # Never ship SSH host keys inside the image: every install would share them.
-# freeraid-persist generates per-machine keys on first boot.
+# openraid-persist generates per-machine keys on first boot.
 rm -f /etc/ssh/ssh_host_*
 
 # Reproducible builds: drop files that differ from build to build and are
@@ -63,5 +63,5 @@ case " ${PROFILES:-} " in *" dev "*) keep="$keep dummy-ups" ;; esac
 for f in /usr/lib/nut/*; do
 	case " $keep " in *" ${f##*/} "*) ;; *) rm -f "$f" ;; esac
 done
-# NUT's own shutdown hook and the parts freeRaid does not start.
+# NUT's own shutdown hook and the parts OpenRAID does not start.
 rm -f /usr/lib/systemd/system-shutdown/nutshutdown /usr/share/nut/driver.list /usr/bin/nut-scanner

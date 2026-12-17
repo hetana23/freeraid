@@ -4,7 +4,7 @@
 //	frsign sign <key> <file>     writes <file>.sig (base64 ed25519 signature)
 //
 // The private key never goes into the repository or an image; images carry
-// only *.pub files (/usr/share/freeraid/update-keys). docs/ko/design-os-image.md §6.
+// only *.pub files (/usr/share/openraid/update-keys). docs/ko/design-os-image.md §6.
 package main
 
 import (

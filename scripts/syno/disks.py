@@ -206,7 +206,7 @@ def initrd_base():
         shutil.rmtree(base, ignore_errors=True)
         base.mkdir(parents=True)
         skip = re.compile(r'^(\./)?(boot|var|usr/(share|include|src)|usr/lib/(modules|firmware|python3|debug|grub)|usr/lib/x86_64-linux-gnu/(perl|dri|gconv))/')
-        with tarfile.open(REPO / 'image/mkosi.output/freeraid-rootfs.tar') as t:
+        with tarfile.open(REPO / 'image/mkosi.output/openraid-rootfs.tar') as t:
             keep = [m for m in t if not skip.match(m.name) and (m.isdir() or m.isreg() and m.size < 20 << 20 or m.issym() or m.islnk())]
             for m in keep:
                 m.mode |= 0o700 if m.isdir() else 0o400

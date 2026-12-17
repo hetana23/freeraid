@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 func newEnv(t *testing.T) (*Manager, chan bool) {

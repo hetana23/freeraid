@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // copyEnv adds a Windows disk sdh with an NTFS partition "DATA".

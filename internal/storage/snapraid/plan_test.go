@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 func TestPlanStopAndApply(t *testing.T) {

@@ -1,4 +1,4 @@
-// Command freeraid is the command-line client. It talks to freeraidd over the
+// Command openraid is the command-line client. It talks to openraidd over the
 // same REST API the web UI uses.
 package main
 
@@ -9,15 +9,16 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"text/tabwriter"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/api"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/version"
+	"github.com/openraid/openraid/internal/api"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/version"
 )
 
-const usage = `Usage: freeraid [-server URL] <command>
+const usage = `Usage: openraid [-server URL] <command>
 
 Commands:
   status    show system and array summary
@@ -30,7 +31,7 @@ Local (on the NAS itself, no API):
 `
 
 func main() {
-	server := flag.String("server", envOr("FREERAID_SERVER", "http://localhost:8080"), "freeraidd base URL")
+	server := flag.String("server", envOr("OPENRAID_SERVER", "http://localhost:8080"), "openraidd base URL")
 	flag.Usage = func() { fmt.Fprint(os.Stderr, usage); flag.PrintDefaults() }
 	flag.Parse()
 
@@ -44,12 +45,12 @@ func main() {
 			flag.Usage()
 			os.Exit(2)
 		}
-		exit(networkRender(envOr("FREERAID_CONFIG", usbConfig)))
+		exit(networkRender(envOr("OPENRAID_CONFIG", usbConfig)))
 	case "console":
 		if flag.NArg() > 1 {
-			exit(consoleAction(envOr("FREERAID_CONFIG", usbConfig), flag.Arg(1)))
+			exit(consoleAction(envOr("OPENRAID_CONFIG", usbConfig), flag.Arg(1)))
 		}
-		exit(console(envOr("FREERAID_CONFIG", usbConfig), os.Stdin, os.Stdout))
+		exit(console(envOr("OPENRAID_CONFIG", usbConfig), os.Stdin, os.Stdout))
 	}
 	if flag.NArg() != 1 {
 		flag.Usage()
@@ -160,9 +161,12 @@ func humanBytes(b uint64) string {
 	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "kMGTPE"[exp])
 }
 
+// envOr reads OPENRAID_<key>, or FREERAID_<key> as set before the rename.
 func envOr(key, def string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
+	for _, k := range []string{key, strings.Replace(key, "OPENRAID_", "FREERAID_", 1)} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
 	}
 	return def
 }

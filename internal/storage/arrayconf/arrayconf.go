@@ -1,5 +1,5 @@
 // Package arrayconf commits a changed array layout: it writes the storage
-// section to the boot USB's freeraid.yaml (safely, keeping a .bak) and asks
+// section to the boot USB's openraid.yaml (safely, keeping a .bak) and asks
 // the daemon to restart so the new layout is mounted. Used by import,
 // create and add-disk.
 package arrayconf
@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // Options wires layout changes to the running daemon.
 type Options struct {
-	ConfigPath string        // the boot USB's freeraid.yaml
+	ConfigPath string        // the boot USB's openraid.yaml
 	Writable   bool          // false when running on the built-in config (no USB)
 	Base       config.Config // current config; only storage is replaced
 	Restart    func()        // ask the daemon to restart into the new layout
@@ -47,7 +47,7 @@ func (o Options) Commit(sc config.SnapRAIDConfig, report func(storage.Progress))
 	if err := o.Save(sc, report); err != nil {
 		return err
 	}
-	report(storage.Progress{Indefinite: true, Message: "freeraidd 재시작 예약", LogLine: "restart into the new array layout"})
+	report(storage.Progress{Indefinite: true, Message: "openraidd 재시작 예약", LogLine: "restart into the new array layout"})
 	if o.Restart != nil {
 		delay := o.RestartDelay
 		if delay == 0 {

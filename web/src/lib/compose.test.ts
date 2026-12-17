@@ -64,7 +64,7 @@ describe('app form', () => {
 		const y = toCompose({ ...emptyApp(), name: 'ha', image: 'ha', network: 'host', https: true, ports: [{ host: '', container: '8123', proto: 'tcp' }] });
 		expect(y).toContain('    network_mode: host\n');
 		expect(y).not.toContain('    ports:');
-		expect(y).toContain('x-freeraid:\n  ports: ["8123"]\n  https: true\n');
+		expect(y).toContain('x-openraid:\n  ports: ["8123"]\n  https: true\n');
 	});
 
 	it("goes through another app's container (an installed VPN)", () => {
@@ -73,8 +73,8 @@ describe('app form', () => {
 		const text = toComposeAll([qbit]);
 		expect(text).toContain('network_mode: "container:gluetun"');
 		expect(text).not.toContain('    ports:');
-		// Its ports are published by the VPN: freeRaid is told which they are.
-		expect(text).toContain('x-freeraid:\n  ports: ["8080", "6881/udp"]');
+		// Its ports are published by the VPN: OpenRAID is told which they are.
+		expect(text).toContain('x-openraid:\n  ports: ["8080", "6881/udp"]');
 		expect(text).toContain('"WEBUI_PORT=8080"');
 		expect(joined(qbit)).toBe('gluetun');
 		expect(joined(emptyApp())).toBe('');
@@ -91,8 +91,8 @@ describe('app form', () => {
 		expect(toComposeAll([{ ...home, ip: '' }])).toContain('      lan: {}');
 		const proxy = { ...emptyApp(), name: 'proxy', image: 'jc21/nginx-proxy-manager', shared: true, ports: [{ host: '8181', container: '81', proto: 'tcp' as const }] };
 		text = toComposeAll([proxy]);
-		expect(text).toContain('    networks:\n      - "default"\n      - "freeraid"');
-		expect(text).toContain('networks:\n  freeraid:\n    external: true');
+		expect(text).toContain('    networks:\n      - "default"\n      - "openraid"');
+		expect(text).toContain('networks:\n  openraid:\n    external: true');
 		expect(text).toContain('"8181:81"');
 		// The VPN's network has no networks of its own.
 		expect(toComposeAll([{ ...proxy, network: 'container:gluetun' }])).not.toContain('networks:');
@@ -106,8 +106,8 @@ describe('app form', () => {
 		const app = { ...emptyApp(), name: 'web', image: 'traefik/whoami', cpuset: '0-1', memLimit: '512m', webui: 'http://[IP]:[PORT:80]/admin', after: ['db'], delay: 10 };
 		const text = toComposeAll([app]);
 		expect(text).toContain('    cpuset: "0-1"\n    mem_limit: "512m"');
-		expect(text).toContain('x-freeraid:\n  webui: "http://[IP]:[PORT:80]/admin"\n  after: ["db"]\n  delay: 10');
-		expect(toComposeAll([emptyApp()])).not.toContain('x-freeraid');
+		expect(text).toContain('x-openraid:\n  webui: "http://[IP]:[PORT:80]/admin"\n  after: ["db"]\n  delay: 10');
+		expect(toComposeAll([emptyApp()])).not.toContain('x-openraid');
 	});
 
 	it('reads its own files back', () => {

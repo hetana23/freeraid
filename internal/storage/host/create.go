@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/storage/arrayconf"
-	"github.com/freeraid/freeraid/internal/storage/diskprep"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage/arrayconf"
+	"github.com/openraid/openraid/internal/storage/diskprep"
 )
 
 // OpCreate partitions and formats the selected disks and sets them up as a
@@ -142,8 +142,8 @@ func planCreate(cp CreateParams, disks []storage.Disk) (config.SnapRAIDConfig, [
 		}
 	}
 	plan.Steps = append(plan.Steps,
-		storage.Step{Title: "부팅 USB의 freeraid.yaml에 어레이 설정 저장 (이전 파일은 .bak)"},
-		storage.Step{Title: "freeraidd 재시작 → SnapRAID 백엔드로 전환, 빈 어레이 마운트"},
+		storage.Step{Title: "부팅 USB의 openraid.yaml에 어레이 설정 저장 (이전 파일은 .bak)"},
+		storage.Step{Title: "openraidd 재시작 → SnapRAID 백엔드로 전환, 빈 어레이 마운트"},
 	)
 	plan.Warnings = []string{fmt.Sprintf("선택한 디스크 %d개의 모든 데이터가 영구히 지워집니다. 되돌릴 수 없습니다", len(targets))}
 	if len(sc.Parity) == 0 {

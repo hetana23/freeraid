@@ -29,7 +29,7 @@ waitboot() { # wait for the API after a reboot
 }
 
 echo "===== 0. build and boot v1"
-pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
+pull_file "$(echo /boot/config/openraid.yaml)" "$TMP/array.yaml" 2>/dev/null; grep -q "backend: snapraid" "$TMP/array.yaml" || pull_file /boot/config/freeraid.yaml "$TMP/array.yaml" # a VM from before the rename
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: could not read the array config"; exit 1; }
 grep -v 'update_url' "$TMP/array.yaml" | sed 's/^system:$/system:\n    update_url: file:\/\/\/mnt\/update\/index.json/' > "$TMP/array-upd.yaml"
 if [ "$SKIP_BUILD" != 1 ]; then
@@ -39,8 +39,8 @@ if [ "$SKIP_BUILD" != 1 ]; then
 else
 	V1="(booted)"
 fi
-push_file "$TMP/array-upd.yaml" /boot/config/freeraid.yaml
-con 'systemctl restart freeraidd; sleep 10; cat /boot/loader/entries/*.conf | grep -E "^(version|options)"; cat /boot/loader/loader.conf | grep -v "^#"' | tail -4
+push_file "$TMP/array-upd.yaml" /boot/config/openraid.yaml
+con 'systemctl restart openraidd; sleep 10; cat /boot/loader/entries/*.conf | grep -E "^(version|options)"; cat /boot/loader/loader.conf | grep -v "^#"' | tail -4
 ok "v1 = $V1"
 
 echo "===== 1. notifications and network"
@@ -92,7 +92,7 @@ expect a
 
 echo "===== 5. a broken slot falls back on its own"
 echo "  break slot B (truncate its squashfs) and make it the next boot with 3 tries"
-con 'cd /boot/loader/entries && for f in freeraid-b*.conf; do mv "$f" freeraid-b+3.conf; done; truncate -s 1M /boot/images/b/rootfs.squashfs; sync; ls' | tail -1
+con 'cd /boot/loader/entries && for f in openraid-b*.conf; do mv "$f" openraid-b+3.conf; done; truncate -s 1M /boot/images/b/rootfs.squashfs; sync; ls' | tail -1
 vps "Restart-VM $FR_VM -Force" >/dev/null
 echo "  waiting for three failed boots (panic=30) and the fallback to A..."
 sleep 240; waitboot
@@ -101,13 +101,13 @@ st
 expect a
 
 echo "===== 6. boot USB pulled out (device removed in the VM)"
-con 'echo 1 > /sys/block/$(lsblk -no PKNAME /dev/disk/by-label/FREERAID)/device/delete; sleep 3; ls /dev/disk/by-label/ | grep -c FREERAID' | tail -1
+con 'echo 1 > /sys/block/$(lsblk -no PKNAME /dev/disk/by-label/OPENRAID)/device/delete; sleep 3; ls /dev/disk/by-label/ | grep -c OPENRAID' | tail -1
 sleep 5
 api /api/v1/system | python3 -c "import sys,json; print('  warnings:', json.load(sys.stdin).get('configWarnings'))"
 echo "  (waiting for the problem watcher)"; sleep 130
 api /api/v1/notifications | python3 -c "import sys,json; n=[e for e in json.load(sys.stdin) if '부팅 USB' in e['message']]; print('  notification recorded:', bool(n), (n[0]['title'] + ' — ' + n[0]['message'][:60]) if n else '')"
 echo "  bring it back"
-con 'for h in /sys/class/scsi_host/host*/scan; do echo "- - -" > $h; done; sleep 5; ls /dev/disk/by-label/ | grep FREERAID' | tail -1
+con 'for h in /sys/class/scsi_host/host*/scan; do echo "- - -" > $h; done; sleep 5; ls /dev/disk/by-label/ | grep OPENRAID' | tail -1
 api /api/v1/system >/dev/null # the warning check remounts /boot
 sleep 3
 con 'findmnt -n -o SOURCE,TARGET /boot || echo "  FAIL: /boot not mounted again"; ls /boot/config | head -3' | tail -4

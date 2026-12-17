@@ -22,7 +22,7 @@ func TestAppExtras(t *testing.T) {
     ports:
       - "8081:80"
     restart: unless-stopped
-x-freeraid:
+x-openraid:
   webui: "http://[IP]:[PORT:80]/admin"
   after: ["zdb"]
   delay: 0
@@ -119,5 +119,28 @@ func TestBindFoldersMadeForTheApp(t *testing.T) {
 	}
 	if strings.Join(owned, ",") != "work,incomplete" {
 		t.Errorf("owned %v", owned)
+	}
+}
+
+// Apps made before the rename keep x-freeraid in their compose file: its
+// ports, web page and start order still count, in the form too.
+func TestLegacyComposeExtension(t *testing.T) {
+	text := `services:
+  web:
+    image: x
+    network_mode: host
+    restart: unless-stopped
+x-freeraid:
+  ports: [8030]
+  webui: http://[IP]:[PORT:8030]/
+  delay: 5
+`
+	r := analyze(text)
+	if r.WebUI != "http://[IP]:[PORT:8030]/" || r.Delay != 5 || len(r.Errors) != 0 {
+		t.Errorf("report %+v", r)
+	}
+	forms, err := ReadForm("", text)
+	if err != nil || forms[0].Delay != 5 || strings.Join(forms[0].HostPorts, ",") != "8030" {
+		t.Fatalf("form %+v %v", forms, err)
 	}
 }

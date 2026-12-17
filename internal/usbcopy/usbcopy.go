@@ -20,15 +20,19 @@ import (
 )
 
 const (
-	magic    = "FREERAID-CONFIG1"
-	headLen  = 16 + 8 + 8 + sha256.Size
-	slotSize = 4 << 20
+	magic = "OPENRAID-CONFIG1"
+	// legacyMagic: copies written before the rename (freeRaid), still read.
+	legacyMagic = "FREERAID-CONFIG1"
+	headLen     = 16 + 8 + 8 + sha256.Size
+	slotSize    = 4 << 20
 	// Distance from the end of the stick. Tools that write images also clear
 	// the last megabyte or so (the second partition table).
 	fromEnd = 64 << 20
 
-	settingsFile = "freeraid.yaml"
-	accountFile  = "admin.hash"
+	settingsFile = "openraid.yaml"
+	// legacySettings: a stick from before the rename keeps this name.
+	legacySettings = "freeraid.yaml"
+	accountFile    = "admin.hash"
 	// EraseMark in the settings folder: start without settings at the next boot.
 	EraseMark = ".erase-settings"
 )
@@ -108,7 +112,7 @@ func read(f io.ReaderAt, off int64) (slot, error) {
 		return slot{}, err
 	}
 	n := binary.LittleEndian.Uint64(h[24:])
-	if string(h[:16]) != magic || n > slotSize-headLen {
+	if (string(h[:16]) != magic && string(h[:16]) != legacyMagic) || n > slotSize-headLen {
 		return slot{}, nil
 	}
 	data := make([]byte, n)
@@ -143,10 +147,11 @@ func newest(f io.ReaderAt, off int64) (slot, int64, error) {
 // an admin account there is nothing worth keeping yet, and an older copy is
 // not replaced.
 func (a Area) Save(dir string) (bool, error) {
-	for _, name := range []string{settingsFile, accountFile} {
-		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-			return false, nil
-		}
+	if !hasSettings(dir) {
+		return false, nil
+	}
+	if _, err := os.Stat(filepath.Join(dir, accountFile)); err != nil {
+		return false, nil
 	}
 	if _, err := os.Stat(filepath.Join(dir, EraseMark)); err == nil {
 		return false, nil
@@ -184,8 +189,10 @@ func (a Area) Save(dir string) (bool, error) {
 // Restore brings the copy back when the folder has no settings (a freshly
 // written stick). The folder is replaced in one step.
 func (a Area) Restore(dir string) (bool, error) {
-	if _, err := os.Stat(filepath.Join(dir, settingsFile)); !errors.Is(err, fs.ErrNotExist) {
-		return false, err
+	for _, name := range []string{settingsFile, legacySettings} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
 	}
 	f, err := os.Open(a.Dev)
 	if err != nil {
@@ -284,4 +291,14 @@ func unpack(data []byte, dir string) error {
 			return err
 		}
 	}
+}
+
+// hasSettings: the folder has a settings file (either name).
+func hasSettings(dir string) bool {
+	for _, name := range []string{settingsFile, legacySettings} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return true
+		}
+	}
+	return false
 }

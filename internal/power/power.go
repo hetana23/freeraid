@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 // Status is GET /system/power-schedule.

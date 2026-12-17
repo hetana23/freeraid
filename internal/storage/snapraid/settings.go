@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/storage/arrayconf"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage/arrayconf"
 )
 
 // Settings implements storage.SettingsStore.

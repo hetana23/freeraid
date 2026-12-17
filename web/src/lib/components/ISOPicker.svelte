@@ -14,7 +14,7 @@
 		{ id: 'user', label: '공유 폴더 (HDD)', base: '/mnt/user' },
 		{ id: 'cache', label: 'SSD 풀', base: '/mnt/cache' }
 	];
-	// freeRaid's own folders at the top of each root.
+	// OpenRAID's own folders at the top of each root.
 	const reserved: Record<ISORoot, string[]> = { user: ['system'], cache: ['appdata', 'system', 'domains', 'isos'] };
 	let root = $state<ISORoot>('user');
 	let path = $state('');

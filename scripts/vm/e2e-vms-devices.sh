@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # VM end-to-end test of giving real devices to a VM: scripts/vm/rig.py boots
-# a second freeRaid inside the test VM, in an emulated PC with an IOMMU.
+# a second OpenRAID inside the test VM, in an emulated PC with an IOMMU.
 # Emulated devices only — a real GPU has to be tried on real hardware.
 set -u
 cd "$(dirname "$0")/../.."
@@ -9,14 +9,14 @@ source scripts/vm/netlib.sh
 TMP=${TMPDIR:-/tmp}
 SKIP_BUILD=${SKIP_BUILD:-0}
 ISO=$(ls dist/iso/alpine-virt-*.iso | tail -1)
-pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
+pull_file /boot/config/openraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: no array config"; exit 1; }
 vps "Stop-VM $FR_VM -TurnOff -Force; Set-VMProcessor $FR_VM -Count 4 -ExposeVirtualizationExtensions \$true; Set-VMMemory $FR_VM -StartupBytes 6GB" >/dev/null
 if [ "$SKIP_BUILD" != 1 ]; then
 	make image-dev >"$TMP/build-dev.log" 2>&1 && make usb-img vhdx >/dev/null 2>&1 || { echo "FAIL: build"; exit 1; }
 	vm_update_boot
-	push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
-	con 'systemctl restart freeraidd; sleep 15; echo ok' >/dev/null
+	push_file "$TMP/array.yaml" /boot/config/openraid.yaml
+	con 'systemctl restart openraidd; sleep 15; echo ok' >/dev/null
 else
 	vps "Start-VM $FR_VM; Start-Sleep 60" >/dev/null
 fi

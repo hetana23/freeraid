@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # VM end-to-end test of settings phase 1 (docs/ko/design-settings.md §11):
 #  1. storage settings: defaults, spin down timer set at start (hdparm),
-#     save → freeraidd restarts → new values; defaults not written; a bad
+#     save → openraidd restarts → new values; defaults not written; a bad
 #     value is refused
 #  2. app settings: save → restart → new values
 #  4. shutdown: the array stops in order, the VM powers off; started again
@@ -20,19 +20,19 @@ restarted() { sleep 8; for i in $(seq 1 30); do api /api/v1/health 2>/dev/null |
 show() { api "$1" | python3 -c "import sys,json; print('  ', json.dumps(json.load(sys.stdin), ensure_ascii=False))"; }
 
 echo "===== 0. new image, same array config"
-pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
+pull_file /boot/config/openraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: could not read the array config"; exit 1; }
 grep -q 'tls_listen' "$TMP/array.yaml" && export FR_SCHEME=https
 if [ "$SKIP_BUILD" != 1 ]; then
 	make image-dev >"$TMP/build-settings.log" 2>&1 && make usb-img vhdx >/dev/null 2>&1 || { echo "FAIL: build (see $TMP/build-settings.log)"; exit 1; }
 	vm_update_boot
-	push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
-	con 'systemctl restart freeraidd; sleep 12; echo ok' >/dev/null
+	push_file "$TMP/array.yaml" /boot/config/openraid.yaml
+	con 'systemctl restart openraidd; sleep 12; echo ok' >/dev/null
 fi
 
 echo "===== 1. storage settings"
 show /api/v1/storage/settings
-con 'journalctl -u freeraidd -b --no-pager | grep -c "spin down timer"; for d in $(lsblk -dno NAME,ROTA | awk "\$2==1{print \$1}"); do echo "$d $(hdparm -C /dev/$d 2>/dev/null | tail -1 | tr -s " ")"; done' | tail -8
+con 'journalctl -u openraidd -b --no-pager | grep -c "spin down timer"; for d in $(lsblk -dno NAME,ROTA | awk "\$2==1{print \$1}"); do echo "$d $(hdparm -C /dev/$d 2>/dev/null | tail -1 | tr -s " ")"; done' | tail -8
 echo "  (warnings above = hdparm failed on that disk; 0 = all accepted)"
 NEW=$(api /api/v1/storage/settings | python3 -c "
 import sys,json; s=json.load(sys.stdin)
@@ -41,7 +41,7 @@ print(json.dumps(s))")
 api_call PUT /api/v1/storage/settings "$NEW" | cut -c1-120
 restarted
 show /api/v1/storage/settings
-con 'sed -n "/snapraid:/,/^[a-z]/p" /boot/config/freeraid.yaml | grep -E "schedule|sync:|scrub|spindown|create_policy|min_free" ; journalctl -u freeraidd -n 200 --no-pager | grep -c "hdparm\|spin down"' | tail -6
+con 'sed -n "/snapraid:/,/^[a-z]/p" /boot/config/openraid.yaml | grep -E "schedule|sync:|scrub|spindown|create_policy|min_free" ; journalctl -u openraidd -n 200 --no-pager | grep -c "hdparm\|spin down"' | tail -6
 BAD=$(echo "$NEW" | python3 -c "import sys,json; s=json.load(sys.stdin); s['sync']='every day'; print(json.dumps(s))")
 api_call PUT /api/v1/storage/settings "$BAD" | cut -c1-160
 # Back to the defaults (nothing written).
@@ -51,7 +51,7 @@ s.update(sync='0 3 * * *', spindownMinutes=30, scrubPercent=8)
 print(json.dumps(s))")
 api_call PUT /api/v1/storage/settings "$DEF" | cut -c1-60
 restarted
-con 'grep -cE "spindown|scrub_percent|sync:" /boot/config/freeraid.yaml' | tail -1
+con 'grep -cE "spindown|scrub_percent|sync:" /boot/config/openraid.yaml' | tail -1
 
 echo "===== 2. app settings"
 show /api/v1/apps/settings
@@ -62,7 +62,7 @@ api_call PUT /api/v1/apps/settings '{"backup":"0 4 * * 1","keep":4}' | cut -c1-6
 restarted
 
 echo "===== 3. settings apply without a restart"
-pid() { con 'systemctl show -p MainPID --value freeraidd' | tail -1 | tr -d '\r'; }
+pid() { con 'systemctl show -p MainPID --value openraidd' | tail -1 | tr -d '\r'; }
 P0=$(pid)
 ORIG=$(api /api/v1/storage/settings)
 LIVE=$(echo "$ORIG" | python3 -c "
@@ -71,12 +71,12 @@ s.update(sync='30 2 * * 1', createPolicy='mfs', minFree='2G', spindownMinutes=10
 print(json.dumps(s))")
 api_call PUT /api/v1/storage/settings "$LIVE" | cut -c1-90
 sleep 2
-con 'python3 -c "import os; print(\"  pool now:\", os.getxattr(\"/mnt/user/.mergerfs\",\"user.mergerfs.category.create\").decode(), os.getxattr(\"/mnt/user/.mergerfs\",\"user.mergerfs.minfreespace\").decode())"; grep -o "category.create=[a-z]*,minfreespace=[0-9A-Z]*" /run/systemd/system/mnt-user.mount; journalctl -u freeraidd -n 30 --no-pager | grep "task=sync" | tail -1 | sed "s/.*msg=//"' | tail -3
+con 'python3 -c "import os; print(\"  pool now:\", os.getxattr(\"/mnt/user/.mergerfs\",\"user.mergerfs.category.create\").decode(), os.getxattr(\"/mnt/user/.mergerfs\",\"user.mergerfs.minfreespace\").decode())"; grep -o "category.create=[a-z]*,minfreespace=[0-9A-Z]*" /run/systemd/system/mnt-user.mount; journalctl -u openraidd -n 30 --no-pager | grep "task=sync" | tail -1 | sed "s/.*msg=//"' | tail -3
 api_call PUT /api/v1/apps/settings '{"backup":"0 6 * * 2","keep":3}' | cut -c1-40
 api_call PUT /api/v1/storage/settings "$ORIG" | cut -c1-40
 api_call PUT /api/v1/apps/settings '{"backup":"0 4 * * 1","keep":4}' | cut -c1-40
 P1=$(pid)
-echo "  freeraidd pid before $P0, after $P1 ($( [ "$P0" = "$P1" ] && echo 'no restart' || echo 'RESTARTED' ))"
+echo "  openraidd pid before $P0, after $P1 ($( [ "$P0" = "$P1" ] && echo 'no restart' || echo 'RESTARTED' ))"
 
 echo "===== 3b. HTTPS: the user's own certificate"
 CT=${TMPDIR:-/tmp}/own-cert
@@ -98,7 +98,7 @@ print(\"  served certificate is the uploaded one:\", ssl.PEM_cert_to_DER_cert(se
 api_call DELETE /api/v1/system/tls | python3 -c "
 import sys,json; t=sys.stdin.read(); c=json.loads(t.split(' ',2)[2])['certificate']; print('   back:', 'custom' if c['custom'] else 'self-signed', 'same as before' if c['fingerprint']=='$SELF' else 'DIFFERENT')"
 P2=$(pid)
-echo "  freeraidd pid $P2 ($( [ "$P0" = "$P2" ] && echo 'no restart' || echo 'RESTARTED' ))"
+echo "  openraidd pid $P2 ($( [ "$P0" = "$P2" ] && echo 'no restart' || echo 'RESTARTED' ))"
 
 echo "===== 4. shutdown, then power on again"
 api_call POST /api/v1/system/shutdown | cut -c1-80
@@ -116,6 +116,6 @@ api /api/v1/array | python3 -c "import sys,json; a=json.load(sys.stdin); print('
 con 'n=$(journalctl -k -b --no-pager | grep -c "Starting recovery"); echo "  XFS log recoveries at boot: $n (0 = disks were unmounted cleanly)"' | tail -1
 
 echo "===== cleanup: put the original config back"
-push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
-con 'systemctl restart freeraidd; sleep 10; echo ok' >/dev/null
+push_file "$TMP/array.yaml" /boot/config/openraid.yaml
+con 'systemctl restart openraidd; sleep 10; echo ok' >/dev/null
 echo done

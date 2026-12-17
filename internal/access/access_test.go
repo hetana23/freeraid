@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/firewall"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/firewall"
 )
 
 type web struct {
@@ -61,7 +61,7 @@ var lan = net.ParseIP("192.168.0.12")
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{w: &web{open: []string{"http :80", "https :443"}}, present: true, path: filepath.Join(t.TempDir(), "freeraid.yaml")}
+	e := &env{w: &web{open: []string{"http :80", "https :443"}}, present: true, path: filepath.Join(t.TempDir(), "openraid.yaml")}
 	cfg := config.Default()
 	cfg.Server.Listen, cfg.Server.TLSListen = ":80", ":443"
 	if err := config.Save(e.path, cfg); err != nil {

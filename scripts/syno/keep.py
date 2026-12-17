@@ -1,6 +1,6 @@
 """Keeps using one-disk Synology volumes without formatting, in the Hyper-V VM.
 
-Uses the disk in freeRaid, writes to it, cuts the power, and then opens it the
+Uses the disk in OpenRAID, writes to it, cuts the power, and then opens it the
 way DSM does (RAID and LVM, in the VM of disks.py) to see that DSM would still
 find every file.
   python3 scripts/syno/keep.py [layout...]      replaces the VM's array config
@@ -14,7 +14,7 @@ KEEP = {'basic-ext4': True, 'basic-btrfs': True, 'shr-1disk': True, 'two-volumes
 HOST = '''server:
   listen: ":80"
   tls_listen: ":443"
-  web_dir: /usr/share/freeraid/web
+  web_dir: /usr/share/openraid/web
   allow_remote_changes: true
 storage:
   backend: host
@@ -50,8 +50,8 @@ def no_array():
         api('POST', f"/api/v1/storage/plans/{p['id']}/apply", {})
         time.sleep(12)
     (WORK / 'host.yaml').write_text(HOST)
-    sh(f'push_file {WORK}/host.yaml /boot/config/freeraid.yaml')
-    con('systemctl restart freeraidd; sleep 8; echo ok')
+    sh(f'push_file {WORK}/host.yaml /boot/config/openraid.yaml')
+    con('systemctl restart openraidd; sleep 8; echo ok')
     vm_ready()
 
 
@@ -109,9 +109,9 @@ def keep(layout):
         got = vm_digest(f'/mnt/disk1/{s}')
         check(got == exp[s], f'{s}: {got}')
     # Use it, with a power cut in the middle of writing.
-    con("cd /mnt/disk1/photo && mkdir -m 777 -p /mnt/disk1/photo/freeraid && head -c 20000000 /dev/zero | tr '\\0' x > freeraid/new.bin && echo hi > freeraid/hello.txt && sync && rm same.txt && sync")
+    con("cd /mnt/disk1/photo && mkdir -m 777 -p /mnt/disk1/photo/openraid && head -c 20000000 /dev/zero | tr '\\0' x > openraid/new.bin && echo hi > openraid/hello.txt && sync && rm same.txt && sync")
     vm = os.environ.get('FR_VM', 'freeraid-dev')
-    con('systemd-run --collect bash -c "while :; do head -c 5000000 /dev/urandom > /mnt/disk1/photo/freeraid/busy.\\$RANDOM; done"; sleep 4; ls /mnt/disk1/photo/freeraid | head -3')
+    con('systemd-run --collect bash -c "while :; do head -c 5000000 /dev/urandom > /mnt/disk1/photo/openraid/busy.\\$RANDOM; done"; sleep 4; ls /mnt/disk1/photo/openraid | head -3')
     sh(f"vps 'Stop-VM {vm} -TurnOff -Force; Start-Sleep 2; Start-VM {vm}; Start-Sleep 45'")
     vm_ready()
     time.sleep(20)
@@ -120,11 +120,11 @@ def keep(layout):
     for s in ('video', 'homes'):
         got = vm_digest(f'/mnt/disk1/{s}')
         check(got == exp[s], f'{s} after a power cut: {got}')
-    check(con('cat /mnt/disk1/photo/freeraid/hello.txt').strip() == 'hi', 'the file written before is there')
+    check(con('cat /mnt/disk1/photo/openraid/hello.txt').strip() == 'hi', 'the file written before is there')
     _, p = api('POST', '/api/v1/storage/plans', {'op': 'stop'})
     api('POST', f"/api/v1/storage/plans/{p['id']}/apply", {})
     time.sleep(15)
-    check(not con('dmsetup ls | grep freeraid').strip(), 'closed')
+    check(not con('dmsetup ls | grep openraid').strip(), 'closed')
     detach()
     raw, v = WORK / 'kept.raw', WSL / f'{layout}-0.vhdx'
     run('qemu-img', 'convert', '-f', 'vhdx', '-O', 'raw', v, raw)
@@ -135,7 +135,7 @@ def keep(layout):
         for s in ('video', 'homes'):
             got = digest(listing(str(to / s)))
             check(got == exp[s], f'DSM side {s}: {got}')
-        check((to / 'photo/freeraid/hello.txt').read_text() == 'hi\n', 'DSM side: the new file')
+        check((to / 'photo/openraid/hello.txt').read_text() == 'hi\n', 'DSM side: the new file')
         check(not (to / 'photo/same.txt').exists(), 'DSM side: the deleted file is gone')
     return fails
 
@@ -146,7 +146,7 @@ def files_of(layout):
 
 if __name__ == '__main__':
     old = WORK / 'array.yaml'
-    sh(f'pull_file /boot/config/freeraid.yaml {old}')
+    sh(f'pull_file /boot/config/openraid.yaml {old}')
     sh(f'push_file {WORK}/list.py /run/list.py')
     for n in sys.argv[1:] or KEEP:
         print(f'== {n}', flush=True)
@@ -157,5 +157,5 @@ if __name__ == '__main__':
             print('FAIL', n, repr(e)[:600], flush=True)
             detach()
     no_array()
-    sh(f'push_file {old} /boot/config/freeraid.yaml')
-    con('systemctl restart freeraidd; sleep 12; echo ok')
+    sh(f'push_file {old} /boot/config/openraid.yaml')
+    con('systemctl restart openraidd; sleep 12; echo ok')

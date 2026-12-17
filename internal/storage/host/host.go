@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/storage/discovery"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage/discovery"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // Lister is satisfied by *discovery.Discoverer.

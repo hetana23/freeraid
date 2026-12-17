@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
-// newMenu has its own settings folder and a freeraidd that answers h.
+// newMenu has its own settings folder and a openraidd that answers h.
 func newMenu(t *testing.T, h http.HandlerFunc) (*menu, *bytes.Buffer, *int) {
 	t.Helper()
 	srv := httptest.NewServer(h)
@@ -21,7 +21,7 @@ func newMenu(t *testing.T, h http.HandlerFunc) (*menu, *bytes.Buffer, *int) {
 	c := config.Default()
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
 	c.Server.Listen, c.Server.TLSListen = ":"+port, ":8443"
-	cfg := filepath.Join(t.TempDir(), "config", "freeraid.yaml")
+	cfg := filepath.Join(t.TempDir(), "config", "openraid.yaml")
 	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -97,10 +97,10 @@ func TestEraseSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(filepath.Join(dir, "freeraid.yaml"))
+	write(filepath.Join(dir, "openraid.yaml"))
 	write(filepath.Join(dir+".old", "older"))
 	eraseSettings(dir) // not asked for: nothing happens
-	if _, err := os.Stat(filepath.Join(dir, "freeraid.yaml")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "openraid.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	write(filepath.Join(dir, eraseMark))
@@ -109,12 +109,12 @@ func TestEraseSettings(t *testing.T) {
 		t.Error("settings still there")
 	}
 	old, _ := os.ReadDir(dir + ".old")
-	if len(old) != 1 || old[0].Name() != "freeraid.yaml" {
+	if len(old) != 1 || old[0].Name() != "openraid.yaml" {
 		t.Error(old)
 	}
 }
 
-// A password set at the monitor ends the sessions of the running freeraidd.
+// A password set at the monitor ends the sessions of the running openraidd.
 func TestPasswordEndsSessions(t *testing.T) {
 	m, _, _ := newMenu(t, func(http.ResponseWriter, *http.Request) {})
 	daemon, _ := m.store()

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 func newManager(t *testing.T) (*Manager, *[]string, *string, *int) {
@@ -27,7 +27,7 @@ func newManager(t *testing.T) (*Manager, *[]string, *string, *int) {
 		}
 		os.WriteFile(filepath.Join(root, "usr/share/zoneinfo", tz), b, 0o644)
 	}
-	cfgPath := filepath.Join(root, "freeraid.yaml")
+	cfgPath := filepath.Join(root, "openraid.yaml")
 	if err := config.Save(cfgPath, config.Default()); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestApplyDefaults(t *testing.T) {
 	if err := m.Apply(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if *host != "freeraid" || time.Local.String() != "UTC" {
+	if *host != "openraid" || time.Local.String() != "UTC" {
 		t.Errorf("host=%q loc=%s", *host, time.Local)
 	}
 	if l, _ := os.Readlink(filepath.Join(m.Root, "etc/localtime")); l != "/usr/share/zoneinfo/UTC" {
@@ -79,7 +79,7 @@ func TestSet(t *testing.T) {
 	if *host != "mynas" || renamed != "mynas" || time.Local.String() != "Asia/Seoul" || *restarts != 1 {
 		t.Errorf("host=%q renamed=%q loc=%s restarts=%d", *host, renamed, time.Local, *restarts)
 	}
-	conf, _ := os.ReadFile(filepath.Join(m.Root, "etc/systemd/timesyncd.conf.d/freeraid.conf"))
+	conf, _ := os.ReadFile(filepath.Join(m.Root, "etc/systemd/timesyncd.conf.d/openraid.conf"))
 	if !strings.Contains(string(conf), "NTP=time.example.kr") {
 		t.Errorf("timesyncd drop-in: %q", conf)
 	}

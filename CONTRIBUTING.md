@@ -1,6 +1,6 @@
-# Contributing to freeRaid
+# Contributing to OpenRAID
 
-Thanks for helping. freeRaid stores people's data, so a few rules matter more
+Thanks for helping. OpenRAID stores people's data, so a few rules matter more
 than usual. Please read them before sending a change.
 
 ## Ground rules
@@ -59,4 +59,4 @@ make test         # go vet, go test, svelte-check
 
 When something goes wrong on a real machine, the most useful report has the
 hardware (board, disks, USB stick), what you did, what you expected, the
-dashboard's problem list, and `journalctl -u freeraidd -b`.
+dashboard's problem list, and `journalctl -u openraidd -b`.

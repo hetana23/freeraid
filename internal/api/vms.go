@@ -12,7 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/freeraid/freeraid/internal/vms"
+	"github.com/openraid/openraid/internal/vms"
 )
 
 // Virtual machines — docs/ko/design-vms.md. Without a manager (development

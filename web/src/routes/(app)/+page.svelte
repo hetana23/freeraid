@@ -100,7 +100,7 @@
 
 {#if array.error}
 	<p class="banner" role="alert">
-		<StatusBadge status="danger" label="오류" /> freeraidd에 연결할 수 없습니다 ({array.error})
+		<StatusBadge status="danger" label="오류" /> openraidd에 연결할 수 없습니다 ({array.error})
 	</p>
 {/if}
 

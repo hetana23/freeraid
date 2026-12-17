@@ -1,17 +1,17 @@
 <#
 .SYNOPSIS
-  Create (or recreate) a Hyper-V test VM that boots the freeRaid disk image.
+  Create (or recreate) a Hyper-V test VM that boots the OpenRAID disk image.
 
 .DESCRIPTION
   Generation 2 (UEFI) VM, Secure Boot off (systemd-boot is unsigned), the
-  FREERAID boot disk plus several empty data disks of different sizes, and
-  COM1 on a named pipe so the boot log can be captured (Get-FreeraidSerial.ps1).
+  OPENRAID boot disk plus several empty data disks of different sizes, and
+  COM1 on a named pipe so the boot log can be captured (Get-OpenraidSerial.ps1).
   See docs/ko/design-os-image.md §9.
 
   Requires membership in "Hyper-V Administrators" (no elevation needed).
 
 .EXAMPLE
-  .\New-FreeraidVM.ps1 -BootVhdx C:\freeraid-dev\freeraid-usb.vhdx -Force -Start
+  .\New-OpenraidVM.ps1 -BootVhdx C:\freeraid-dev\openraid-usb.vhdx -Force -Start
 #>
 [CmdletBinding()]
 param(
@@ -51,7 +51,7 @@ Set-VMComPort -VM $vm -Number 1 -Path $pipe
 
 $bootDrive = Add-VMHardDiskDrive -VM $vm -Path $boot -Passthru
 
-# Data disks: mixed sizes, like a real freeRaid array.
+# Data disks: mixed sizes, like a real OpenRAID array.
 $i = 1
 foreach ($gb in $DataDiskGB) {
     $vhd = Join-Path $vmDir ("data{0}-{1}G.vhdx" -f $i, $gb)

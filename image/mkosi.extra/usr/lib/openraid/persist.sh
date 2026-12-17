@@ -11,10 +11,11 @@ if ! mountpoint -q /boot; then
 fi
 mkdir -p "$CONF/ssh"
 
-# First boot: seed the settings file from the image's defaults.
-if [ ! -e "$CONF/freeraid.yaml" ]; then
-	cp /usr/share/freeraid/freeraid.yaml "$CONF/freeraid.yaml"
-	echo "created $CONF/freeraid.yaml from built-in defaults"
+# First boot: seed the settings file from the image's defaults. A stick from
+# before the rename has freeraid.yaml instead and keeps using it.
+if [ ! -e "$CONF/openraid.yaml" ] && [ ! -e "$CONF/freeraid.yaml" ]; then
+	cp /usr/share/openraid/openraid.yaml "$CONF/openraid.yaml"
+	echo "created $CONF/openraid.yaml from built-in defaults"
 fi
 
 # SSH host keys: keep them stable across reboots and image updates, so

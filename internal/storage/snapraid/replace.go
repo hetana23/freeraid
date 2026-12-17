@@ -10,15 +10,15 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/storage/arrayconf"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage/arrayconf"
 )
 
 // Disk replacement (design §7.2) happens in two parts:
 //
 //  1. OpReplace formats the new disk, binds it to the failed disk's slot,
-//     marks the slot for rebuild in freeraid.yaml and restarts the daemon.
+//     marks the slot for rebuild in openraid.yaml and restarts the daemon.
 //  2. The rebuild job (OpRebuild, started automatically after the restart)
 //     runs `snapraid fix -d SLOT` and, for data disks, `snapraid check -d
 //     SLOT`, then clears the mark and puts the disk back into the pool.
@@ -250,8 +250,8 @@ func (b *Backend) planReplace(ctx context.Context, params json.RawMessage) (stor
 		Steps: []storage.Step{
 			{Title: fmt.Sprintf("새 디스크 %s (%s, %s): 파티션 테이블 초기화 → GPT 파티션 1개 → %s 포맷 (라벨 %s)",
 				r.disk.Name, r.disk.Model, gbs(r.disk.SizeBytes), r.fs, r.label), Destructive: true},
-			{Title: fmt.Sprintf("부팅 USB의 freeraid.yaml에서 %s를 새 디스크로 바꾸고 '복구 필요' 표시 (이전 파일은 .bak)", r.slot.Name)},
-			{Title: "freeraidd 재시작 → 새 디스크 마운트"},
+			{Title: fmt.Sprintf("부팅 USB의 openraid.yaml에서 %s를 새 디스크로 바꾸고 '복구 필요' 표시 (이전 파일은 .bak)", r.slot.Name)},
+			{Title: "openraidd 재시작 → 새 디스크 마운트"},
 			{Title: fmt.Sprintf("자동으로 이어서: snapraid fix -d %s — 패리티로 %s (오래 걸림, 중단돼도 다시 시작하면 이어서 진행)", snapraidName(r.slot.Name), restore)},
 		},
 		Warnings: []string{fmt.Sprintf("새 디스크 %s(%s)의 모든 데이터가 지워집니다", r.disk.Name, r.disk.Model)},

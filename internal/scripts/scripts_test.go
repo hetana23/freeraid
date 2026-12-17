@@ -32,7 +32,7 @@ func TestScripts(t *testing.T) {
 	m := newManager(t)
 	changes := 0
 	m.OnChange = func() { changes++ }
-	if err := m.Save("", Script{Name: "hello", Description: "인사", Schedule: "0 3 * * *", Text: "echo hi $FREERAID_TRIGGER\r\nexit 3"}); err != nil {
+	if err := m.Save("", Script{Name: "hello", Description: "인사", Schedule: "0 3 * * *", Text: "echo hi $OPENRAID_TRIGGER\r\nexit 3"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range []Script{

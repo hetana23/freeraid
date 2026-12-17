@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 const mac = "00:15:5d:01:02:03"
@@ -22,13 +22,13 @@ func TestRender(t *testing.T) {
 		{MAC: "00:15:5D:01:02:03", Mode: "static", Address: "192.168.0.50/24", Gateway: "192.168.0.1", DNS: []string{"192.168.0.1", "1.1.1.1"}, MTU: 9000},
 		{MAC: "00:15:5d:aa:bb:cc", Mode: "dhcp", DNS: []string{"9.9.9.9"}},
 	}})
-	s := f["10-freeraid-00155d010203.network"]
+	s := f["10-openraid-00155d010203.network"]
 	for _, want := range []string{"MACAddress=00:15:5d:01:02:03", "MTUBytes=9000", "Address=192.168.0.50/24", "Gateway=192.168.0.1", "DNS=192.168.0.1\nDNS=1.1.1.1"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("static: missing %q in\n%s", want, s)
 		}
 	}
-	d := f["10-freeraid-00155daabbcc.network"]
+	d := f["10-openraid-00155daabbcc.network"]
 	for _, want := range []string{"DHCP=yes", "DNS=9.9.9.9", "ClientIdentifier=mac", "UseDNS=no"} {
 		if !strings.Contains(d, want) {
 			t.Errorf("dhcp: missing %q in\n%s", want, d)
@@ -59,7 +59,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{cfg: filepath.Join(t.TempDir(), "freeraid.yaml")}
+	e := &env{cfg: filepath.Join(t.TempDir(), "openraid.yaml")}
 	if err := config.Save(e.cfg, config.Default()); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestBridge(t *testing.T) {
 	if len(f) != 3 || !strings.Contains(f[FileName(mac)], "Bridge="+br) || !strings.Contains(f[FileName(mac)], "Type=ether") {
 		t.Fatalf("%v", f)
 	}
-	b := f["10-freeraid-00155d010203-bridge.network"]
+	b := f["10-openraid-00155d010203-bridge.network"]
 	if !strings.Contains(b, "Name="+br) || !strings.Contains(b, "Address=192.168.0.50/24") || strings.Contains(f[FileName(mac)], "192.168") {
 		t.Errorf("the address moves to the bridge: %v", f)
 	}
@@ -333,10 +333,10 @@ func TestBond(t *testing.T) {
 		t.Fatal(err)
 	}
 	for file, want := range map[string]string{
-		"10-freeraid-00155d010203-bond.netdev":  "MACAddress=" + mac,
-		"10-freeraid-00155d010203-bond.network": "DHCP=yes",
-		"10-freeraid-00155d010203.network":      "PrimarySlave=yes",
-		"10-freeraid-00155d010204.network":      "PermanentMACAddress=" + mac2,
+		"10-openraid-00155d010203-bond.netdev":  "MACAddress=" + mac,
+		"10-openraid-00155d010203-bond.network": "DHCP=yes",
+		"10-openraid-00155d010203.network":      "PrimarySlave=yes",
+		"10-openraid-00155d010204.network":      "PermanentMACAddress=" + mac2,
 	} {
 		if s, _ := os.ReadFile(filepath.Join(e.m.Dir, file)); !strings.Contains(string(s), want) {
 			t.Errorf("%s: no %q in\n%s", file, want, s)

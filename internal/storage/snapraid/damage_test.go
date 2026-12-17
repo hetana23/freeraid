@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // Damage must be reported whether rsync sees it or the kernel hides it, and

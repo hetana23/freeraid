@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 func TestHdparmStandby(t *testing.T) {

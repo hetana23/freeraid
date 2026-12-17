@@ -30,7 +30,7 @@
 	{:else}
 		<p class="muted">{net.data ? '네트워크 인터페이스가 없습니다' : '네트워크 정보를 불러오는 중…'}</p>
 	{/each}
-	<p class="caption muted">네트워크 설정은 설치된 freeRaid 에서만 바꿀 수 있습니다.</p>
+	<p class="caption muted">네트워크 설정은 설치된 OpenRAID 에서만 바꿀 수 있습니다.</p>
 </Card>
 
 <style>

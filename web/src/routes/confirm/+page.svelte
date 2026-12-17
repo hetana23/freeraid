@@ -59,7 +59,7 @@
 	const C = 2 * Math.PI * R;
 </script>
 
-<svelte:head><title>새 설정 확인 · freeRaid</title></svelte:head>
+<svelte:head><title>새 설정 확인 · OpenRAID</title></svelte:head>
 
 <main>
 	<section class="card">

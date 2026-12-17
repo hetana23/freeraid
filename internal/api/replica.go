@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/freeraid/freeraid/internal/replica"
+	"github.com/openraid/openraid/internal/replica"
 )
 
 // Backup jobs: copies of pool folders on another NAS — internal/replica.

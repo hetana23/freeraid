@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // Copy-in from foreign RAID disks — docs/ko/design-migration.md §4.
@@ -480,7 +480,7 @@ func (b *Backend) applyCopyInRAID(ctx context.Context, cp CopyInParams, report f
 		}
 		undo = append(undo, done)
 		unit := File{Path: path.Join(UnitDir, MountUnitName(v.mount)), Content: header + fmt.Sprintf(`[Unit]
-Description=freeRaid import source %s/%s (read-only)
+Description=OpenRAID import source %s/%s (read-only)
 DefaultDependencies=no
 
 [Mount]

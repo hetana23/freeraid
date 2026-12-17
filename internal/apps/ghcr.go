@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 // Private images on GitHub's registry need a login. It is kept the way
@@ -71,7 +71,7 @@ func (m *Manager) GitHubLogin(ctx context.Context, token string) error {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", "freeraid")
+	req.Header.Set("User-Agent", "openraid")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return &RefusedError{Reason: "GitHub 에 연결하지 못했습니다. 인터넷 연결을 확인하세요"}

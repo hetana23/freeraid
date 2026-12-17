@@ -14,8 +14,8 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			// Build a static SPA that freeraidd serves directly (no Node.js on the NAS).
-			// 200.html is the fallback freeraidd returns for client-side routes.
+			// Build a static SPA that openraidd serves directly (no Node.js on the NAS).
+			// 200.html is the fallback openraidd returns for client-side routes.
 			adapter: adapter({ fallback: '200.html' }),
 			// The app version defaults to the build time; reproducible builds
 			// (make image with SOURCE_DATE_EPOCH) need a fixed one.
@@ -23,7 +23,7 @@ export default defineConfig({
 		})
 	],
 	server: {
-		// During `npm run dev`, forward API calls to a locally running freeraidd.
+		// During `npm run dev`, forward API calls to a locally running openraidd.
 		proxy: { '/api': 'http://localhost:8080' }
 	}
 });

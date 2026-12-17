@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // JBOD makes a read-only device of a DSM JBOD: an md "linear" array, whose

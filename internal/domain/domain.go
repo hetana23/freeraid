@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/acme"
 	"gopkg.in/yaml.v3"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 // Settings name the domain and who runs its DNS.
@@ -294,7 +294,7 @@ func (m *Manager) obtain(ctx context.Context, s Settings) error {
 	if err != nil {
 		return err
 	}
-	c := &acme.Client{Key: key, DirectoryURL: m.Directory, UserAgent: "freeraid", HTTPClient: m.ACME}
+	c := &acme.Client{Key: key, DirectoryURL: m.Directory, UserAgent: "openraid", HTTPClient: m.ACME}
 	if _, err := c.Register(ctx, &acme.Account{}, acme.AcceptTOS); err != nil && !errors.Is(err, acme.ErrAccountAlreadyExists) {
 		return fmt.Errorf("Let's Encrypt 에 연결할 수 없습니다: %w", err)
 	}

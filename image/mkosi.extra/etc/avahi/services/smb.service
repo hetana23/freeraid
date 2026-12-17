@@ -1,6 +1,6 @@
 <?xml version="1.0" standalone='no'?>
 <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
-<!-- freeRaid: show the NAS in the macOS Finder sidebar (SMB shares). -->
+<!-- OpenRAID: show the NAS in the macOS Finder sidebar (SMB shares). -->
 <service-group>
   <name replace-wildcards="yes">%h</name>
   <service>

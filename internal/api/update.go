@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 func (s *Server) routeUpdate() {

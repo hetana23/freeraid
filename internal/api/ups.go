@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/freeraid/freeraid/internal/ups"
+	"github.com/openraid/openraid/internal/ups"
 )
 
 func (s *Server) routeUPS() {

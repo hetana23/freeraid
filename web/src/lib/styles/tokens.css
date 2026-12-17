@@ -1,5 +1,5 @@
 /*
- * freeRaid design tokens — DESIGN_GUIDE.md §1.
+ * OpenRAID design tokens — DESIGN_GUIDE.md §1.
  * Every color, font size, spacing, radius and fixed size used by the UI lives
  * here (R1). Components must not hard-code hex or px values (1px borders aside).
  */

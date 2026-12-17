@@ -26,21 +26,21 @@ state() { at "$IP" GET /api/v1/array | sed 's/^HTTP 200 //' | python3 -c "import
 	at "$IP" GET /api/v1/shares | sed 's/^HTTP 200 //' | python3 -c "import sys,json; print('   shares:', [s['name'] for s in json.load(sys.stdin)])"; }
 up() { sleep 15; for i in $(seq 1 30); do at "$IP" GET /api/v1/health | grep -q 'HTTP 200' && break; sleep 3; done; sleep 8; }
 wipe() { # a fresh boot USB: no settings (the test needs remote access without login and HTTPS)
-	con 'mkdir -p /root/keep && rm -rf /root/keep/config && cp -r /boot/config /root/keep/ && systemctl stop freeraidd && systemctl stop mnt-user.mount $(systemctl list-units --plain --no-legend "mnt-*.mount" | cut -d" " -f1); find /boot/config -type f -not -path "*/ssh/*" -delete; sed "s/^server:/server:\n  allow_remote_changes: true/" /usr/share/freeraid/freeraid.yaml > /boot/config/freeraid.yaml; systemctl start freeraidd; sleep 8; findmnt -rn | grep -c /mnt/' | tail -1; }
+	con 'mkdir -p /root/keep && rm -rf /root/keep/config && cp -r /boot/config /root/keep/ && systemctl stop openraidd && systemctl stop mnt-user.mount $(systemctl list-units --plain --no-legend "mnt-*.mount" | cut -d" " -f1); find /boot/config -type f -not -path "*/ssh/*" -delete; sed "s/^server:/server:\n  allow_remote_changes: true/" /usr/share/openraid/openraid.yaml > /boot/config/openraid.yaml; systemctl start openraidd; sleep 8; findmnt -rn | grep -c /mnt/' | tail -1; }
 
 echo "===== 0. image"
-pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
+pull_file /boot/config/openraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: no array config"; exit 1; }
 # The test talks HTTPS, as an installed NAS does; create leaves the VM on HTTP only.
 if scripts/vm/tls-on.py "$TMP/array.yaml" | grep -q on; then
-	push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
-	[ "$SKIP_BUILD" = 1 ] && con 'systemctl restart freeraidd; sleep 15; echo ok' >/dev/null
+	push_file "$TMP/array.yaml" /boot/config/openraid.yaml
+	[ "$SKIP_BUILD" = 1 ] && con 'systemctl restart openraidd; sleep 15; echo ok' >/dev/null
 fi
 if [ "$SKIP_BUILD" != 1 ]; then
 	make image-dev >"$TMP/build-bak.log" 2>&1 && make usb-img vhdx >/dev/null 2>&1 || { echo "FAIL: build"; exit 1; }
 	vm_update_boot
-	push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
-	con 'systemctl restart freeraidd; sleep 15; echo ok' >/dev/null
+	push_file "$TMP/array.yaml" /boot/config/openraid.yaml
+	con 'systemctl restart openraidd; sleep 15; echo ok' >/dev/null
 fi
 IP=$(vmip | tr -d '\r')
 at "$IP" POST /api/v1/share-users '{"name":"bob","password":"Correct-Horse-9"}' | cut -c1-80; echo
@@ -68,7 +68,7 @@ echo "  mounts after the wipe: $(wipe)"
 state
 restore ""
 restore "?apply=1" >/dev/null; up; state
-con 'cat /mnt/user/restoretest/file.txt; findmnt -rn -o TARGET | grep /mnt/ | sort | tr "\n" " "; echo; grep -c allow_remote /boot/config/freeraid.yaml' | tail -3
+con 'cat /mnt/user/restoretest/file.txt; findmnt -rn -o TARGET | grep /mnt/ | sort | tr "\n" " "; echo; grep -c allow_remote /boot/config/openraid.yaml' | tail -3
 
 echo "===== 4. new boot USB, one data disk missing"
 echo "  mounts after the wipe: $(wipe)"
@@ -83,7 +83,7 @@ echo "$r" | grep -q "restores: 어레이" && echo "  FAIL: it would restore the 
 
 echo "===== cleanup: reboot with the original settings"
 con 'rm -rf /boot/config/* && cp -r /root/keep/config/* /boot/config/; sync; echo restored' | tail -1
-push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
+push_file "$TMP/array.yaml" /boot/config/openraid.yaml
 vps "Restart-VM $FR_VM -Force; Start-Sleep 70" >/dev/null
 IP=$(vmip | tr -d '\r'); up; state
 rm -f "$FR_WSL_DIR/settings-backup.tar.gz"

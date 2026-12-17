@@ -42,7 +42,7 @@ type Event struct {
 }
 
 // Settings is /boot/config/notifications.yaml. It is kept apart from
-// freeraid.yaml because it holds secrets (tokens, SMTP password).
+// openraid.yaml because it holds secrets (tokens, SMTP password).
 type Settings struct {
 	MinLevel Level     `yaml:"min_level" json:"minLevel"` // send this level and above (default warning)
 	Channels []Channel `yaml:"channels" json:"channels"`
@@ -227,7 +227,7 @@ func (m *Manager) SetSettings(s Settings) error {
 	if err != nil {
 		return err
 	}
-	if err := writeSecret(m.SettingsPath, append([]byte("# freeRaid notifications — written by freeraidd; holds secrets, keep private.\n"), b...)); err != nil {
+	if err := writeSecret(m.SettingsPath, append([]byte("# OpenRAID notifications — written by openraidd; holds secrets, keep private.\n"), b...)); err != nil {
 		return err
 	}
 	m.mu.Lock()
@@ -247,7 +247,7 @@ func (m *Manager) Test(c Channel) error {
 	if err := c.Validate(); err != nil {
 		return &RefusedError{Reason: err.Error()}
 	}
-	return m.deliver(c, Event{Level: LevelInfo, Title: "테스트 알림", Message: "freeRaid 알림이 이 채널로 잘 도착합니다.", Time: m.Now()})
+	return m.deliver(c, Event{Level: LevelInfo, Title: "테스트 알림", Message: "OpenRAID 알림이 이 채널로 잘 도착합니다.", Time: m.Now()})
 }
 
 // Observe compares the current problems with the last ones and notifies

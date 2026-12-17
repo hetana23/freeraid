@@ -5,7 +5,7 @@
 // A job copies <pool>/<source> into a shared folder of another computer
 // (SMB), mounted only while it runs — or, with Direction "pull", the other
 // way: the other NAS's folder (mounted read-only) into <pool>/<source>,
-// freeRaid being the backup. Two ways:
+// OpenRAID being the backup. Two ways:
 //
 //   - mirror: the target becomes the same as the source (deletions too)
 //   - versions: the same, but every file that is changed or deleted on the
@@ -34,8 +34,8 @@ import (
 	"github.com/robfig/cron/v3"
 	"gopkg.in/yaml.v3"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // Directions.
@@ -47,7 +47,7 @@ const (
 // Marker marks a pool folder as a pull job's copy: a pull only replaces
 // the contents of an empty folder or one with its marker, never a folder
 // with other files (a wrong choice would delete them).
-const Marker = ".freeraid-backup"
+const Marker = ".openraid-backup"
 
 // Modes.
 const (
@@ -140,8 +140,8 @@ type Manager struct {
 	Writable  bool
 	Pool      string // /mnt/user
 	MountRoot string // /mnt/backup-target: targets are mounted here while a job runs
-	CredDir   string // /run/freeraid/backup-jobs: cifs credentials while mounted
-	LogDir    string // /run/freeraid/backup-jobs: the last run's log
+	CredDir   string // /run/openraid/backup-jobs: cifs credentials while mounted
+	LogDir    string // /run/openraid/backup-jobs: the last run's log
 	PoolUp    func() bool
 	Run       sysexec.Runner
 	Stream    func(ctx context.Context, onLine func(string), name string, args ...string) (sysexec.Result, error)
@@ -160,7 +160,7 @@ type Manager struct {
 // New returns a manager for the jobs in dir.
 func New(dir string, writable bool, pool string) *Manager {
 	return &Manager{Dir: dir, Writable: writable, Pool: pool, MountRoot: "/mnt/backup-target",
-		CredDir: "/run/freeraid/backup-jobs", LogDir: "/run/freeraid/backup-jobs",
+		CredDir: "/run/openraid/backup-jobs", LogDir: "/run/openraid/backup-jobs",
 		PoolUp: func() bool { return true }, Run: sysexec.Run, Stream: sysexec.Stream, Now: time.Now,
 		runs: map[string]*running{}}
 }
@@ -490,7 +490,7 @@ func (m *Manager) StopAll() {
 	}
 }
 
-// Log is the last run's log (since freeraidd started).
+// Log is the last run's log (since openraidd started).
 func (m *Manager) Log(name string) (string, error) {
 	if _, err := m.load(name); err != nil {
 		return "", err
@@ -670,7 +670,7 @@ func (m *Manager) pullTarget(local, job string) error {
 	return nil
 }
 
-// isEmpty: a folder with nothing in it but freeRaid's own bookkeeping.
+// isEmpty: a folder with nothing in it but OpenRAID's own bookkeeping.
 func isEmpty(dir string) bool {
 	es, err := os.ReadDir(dir)
 	if err != nil {

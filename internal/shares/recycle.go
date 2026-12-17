@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 // The recycle bins (docs/ko/design-shares.md): Samba moves files deleted

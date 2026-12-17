@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/storage/arrayconf"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage/arrayconf"
 )
 
 // OpImport registers disks that already hold a filesystem as a SnapRAID
@@ -176,8 +176,8 @@ func (b *Backend) planImport(ip ImportParams, disks []storage.Disk) (config.Snap
 	plan := storage.Plan{
 		Title: "기존 디스크 가져오기",
 		Steps: []storage.Step{
-			{Title: "부팅 USB의 freeraid.yaml에 어레이 설정 저장 (이전 파일은 freeraid.yaml.bak으로 보관)"},
-			{Title: "freeraidd 재시작 → SnapRAID 백엔드로 전환"},
+			{Title: "부팅 USB의 openraid.yaml에 어레이 설정 저장 (이전 파일은 openraid.yaml.bak으로 보관)"},
+			{Title: "openraidd 재시작 → SnapRAID 백엔드로 전환"},
 			{Title: "디스크 마운트, 포맷하지 않음: " + names(parity, "parity") + "; " + names(data, "disk")},
 			{Title: "이후 할 일: 첫 패리티 동기화 실행 (대시보드의 \"동기화\")"},
 		},

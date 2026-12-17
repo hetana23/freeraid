@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/auth"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/auth"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 const (
@@ -65,7 +65,7 @@ func (e entry) text() string {
 
 const stamp = "2006-01-02T15:04:05-07:00"
 
-// reOwn is what freeraidd puts before its messages and the line says already.
+// reOwn is what openraidd puts before its messages and the line says already.
 var reOwn = regexp.MustCompile(`^time=\S+ level=\S+ (msg=)?`)
 
 func (e entry) at() time.Time {
@@ -82,7 +82,7 @@ func (e entry) line() string {
 		level = "경고"
 	}
 	msg := e.text()
-	if e.Ident == "freeraidd" {
+	if e.Ident == "openraidd" {
 		msg = reOwn.ReplaceAllString(msg, "")
 	}
 	return fmt.Sprintf("%s %s %s: %s", e.at().Format(stamp), level, e.Ident, strings.ReplaceAll(msg, "\n", " | "))
@@ -119,9 +119,9 @@ var (
 func (k *Keeper) Start(ctx context.Context) {
 	k.saved = time.Now()
 	if b, err := os.ReadFile(k.RunFile); err == nil {
-		k.cursor = string(b) // freeraidd was restarted, not the machine
+		k.cursor = string(b) // openraidd was restarted, not the machine
 	} else {
-		k.lines = append(k.lines, time.Now().Format(stamp)+" 정보 freeraid: 서버가 켜졌습니다")
+		k.lines = append(k.lines, time.Now().Format(stamp)+" 정보 openraid: 서버가 켜졌습니다")
 	}
 	t := time.NewTicker(every)
 	defer t.Stop()

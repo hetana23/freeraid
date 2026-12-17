@@ -4,12 +4,12 @@
   data disks (and the array on them).
 
 .DESCRIPTION
-  New-FreeraidVM.ps1 -Force recreates everything, including empty data disks.
+  New-OpenraidVM.ps1 -Force recreates everything, including empty data disks.
   Use this script instead once an array exists. The boot USB's config/ folder
   is replaced too, so settings must be written again after booting.
 
 .EXAMPLE
-  .\Update-FreeraidBoot.ps1 -BootVhdx C:\freeraid-dev\freeraid-usb.vhdx -Start
+  .\Update-OpenraidBoot.ps1 -BootVhdx C:\freeraid-dev\openraid-usb.vhdx -Start
 #>
 [CmdletBinding()]
 param(

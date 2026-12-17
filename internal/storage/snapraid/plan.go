@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/shr"
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/shr"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // Planned operations of this backend (design §6.2). Destructive ones

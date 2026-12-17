@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/shares"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/shares"
 )
 
 // SMB shares and users — docs/ko/design-shares.md. Without a share manager

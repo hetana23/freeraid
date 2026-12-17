@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 func TestRecycleBin(t *testing.T) {
@@ -105,7 +105,7 @@ func TestShareUsage(t *testing.T) {
 
 func TestNFS(t *testing.T) {
 	m, f := newManager(t)
-	m.ExportsFile = filepath.Join(m.Root, "etc/exports.d/freeraid.exports")
+	m.ExportsFile = filepath.Join(m.Root, "etc/exports.d/openraid.exports")
 	ctx := context.Background()
 	if err := m.CreateShare(ctx, config.Share{Name: "media", Access: config.AccessPublic, NFS: "ro"}); err != nil {
 		t.Fatal(err)

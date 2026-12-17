@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/freeraid/freeraid/internal/domain"
+	"github.com/openraid/openraid/internal/domain"
 )
 
 // The NAS's domain name and its Let's Encrypt certificate. The DNS token is

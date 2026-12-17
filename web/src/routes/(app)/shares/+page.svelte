@@ -35,7 +35,7 @@
 		'public-read': '누구나 비밀번호 없이 읽을 수 있고, 고른 사용자만 쓸 수 있습니다',
 		public: '같은 네트워크의 누구나 비밀번호 없이 읽고 쓸 수 있습니다'
 	};
-	let host = $derived(typeof location === 'undefined' ? 'freeraid' : location.hostname);
+	let host = $derived(typeof location === 'undefined' ? 'openraid' : location.hostname);
 
 	let error = $state('');
 	let notice = $state('');

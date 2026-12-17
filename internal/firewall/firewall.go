@@ -1,5 +1,5 @@
 // Package firewall keeps the NAS reachable from the local network only —
-// docs/ko/design-auth.md §6. freeraidd loads one nftables table at start
+// docs/ko/design-auth.md §6. openraidd loads one nftables table at start
 // and after changes; the services also limit themselves (Samba hosts allow,
 // sshd Match Address), so this is the second line.
 package firewall
@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // DefaultLAN are the private address ranges allowed by default.
@@ -33,8 +33,8 @@ type Ports struct {
 // dockerBridges matches the interfaces of Docker's networks.
 const dockerBridges = `iifname { "docker0", "br-*" } `
 
-// Table is the nftables table freeRaid owns.
-const Table = "freeraid"
+// Table is the nftables table OpenRAID owns.
+const Table = "openraid"
 
 // Validate checks allow-list entries (CIDR networks).
 func Validate(allow []string) error {
@@ -46,7 +46,7 @@ func Validate(allow []string) error {
 	return nil
 }
 
-// Render returns the nft script that replaces the freeraid table.
+// Render returns the nft script that replaces the openraid table.
 func Render(allow []string, ports Ports) (string, error) {
 	if len(allow) == 0 {
 		allow = DefaultLAN

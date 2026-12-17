@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/freeraid/freeraid/internal/scripts"
+	"github.com/openraid/openraid/internal/scripts"
 )
 
 // User scripts — internal/scripts.

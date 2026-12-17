@@ -2,7 +2,7 @@ package snapraid
 
 import (
 	"context"
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 type fakeLister struct{ disks []storage.Disk }
@@ -296,7 +296,7 @@ func TestRefreshUsesGeneratedConfig(t *testing.T) {
 func TestParseMountinfo(t *testing.T) {
 	m := parseMountinfo(`25 1 0:23 / / rw,relatime shared:1 - overlay overlay rw
 90 25 8:17 / /mnt/disk1 rw,noatime shared:40 - xfs /dev/sdb1 rw
-91 25 0:50 / /mnt/my\040pool rw - fuse.mergerfs freeraid-pool rw
+91 25 0:50 / /mnt/my\040pool rw - fuse.mergerfs openraid-pool rw
 `)
 	if m["/mnt/disk1"].FSType != "xfs" || m["/mnt/disk1"].Source != "/dev/sdb1" {
 		t.Errorf("disk1: %+v", m["/mnt/disk1"])

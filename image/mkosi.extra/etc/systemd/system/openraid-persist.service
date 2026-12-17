@@ -1,0 +1,13 @@
+[Unit]
+Description=Restore OpenRAID settings from the boot USB
+# openraid-net: "erase all settings" happens there, first thing at boot.
+After=boot.mount openraid-net.service
+Before=openraidd.service ssh.service sshd-keygen.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/openraid/persist.sh
+
+[Install]
+WantedBy=multi-user.target

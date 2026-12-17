@@ -57,7 +57,7 @@
 
 <Card title="SSD 풀">
 	{#if applied === 'create'}
-		<p class="notice" role="status">SSD를 포맷하고 SSD 풀을 저장했습니다. freeraidd가 재시작하면 /mnt/cache에 연결됩니다.</p>
+		<p class="notice" role="status">SSD를 포맷하고 SSD 풀을 저장했습니다. openraidd가 재시작하면 /mnt/cache에 연결됩니다.</p>
 	{:else if applied === 'remove'}
 		<p class="notice" role="status">SSD 풀을 해제했습니다. SSD의 파일은 지우지 않았습니다.</p>
 	{/if}

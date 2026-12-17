@@ -16,13 +16,13 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/shr"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/storage/arrayconf"
-	"github.com/freeraid/freeraid/internal/storage/discovery"
-	"github.com/freeraid/freeraid/internal/storage/diskprep"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/shr"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage/arrayconf"
+	"github.com/openraid/openraid/internal/storage/discovery"
+	"github.com/openraid/openraid/internal/storage/diskprep"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // Lister is satisfied by *discovery.Discoverer.
@@ -34,12 +34,12 @@ type Lister interface {
 //
 // This is step 1 of the design (§11): it starts an array that is already
 // partitioned and formatted — generating snapraid.conf and systemd mount
-// units from freeraid.yaml on every (RAM) boot — and reports its state.
+// units from openraid.yaml on every (RAM) boot — and reports its state.
 // It never partitions, formats or syncs.
 type Backend struct {
 	layout Layout
 	cfg    config.SnapRAIDConfig // with defaults applied
-	raw    config.SnapRAIDConfig // as written in freeraid.yaml (saved back without filled-in defaults)
+	raw    config.SnapRAIDConfig // as written in openraid.yaml (saved back without filled-in defaults)
 
 	// Replaceable for tests.
 	lister    Lister
@@ -357,7 +357,7 @@ func (b *Backend) editable() config.SnapRAIDConfig {
 // Protected reports whether the array has parity (it may start without).
 func (b *Backend) Protected() bool { return len(b.layout.Parity) > 0 }
 
-// SystemDir is where freeRaid keeps its own data on the array.
+// SystemDir is where OpenRAID keeps its own data on the array.
 // With a cache pool it lives there: it changes after every job, and on the
 // cache it neither wakes array disks nor touches parity.
 func (b *Backend) SystemDir() string {

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // Preparer formats disks addressed by their /dev/disk/by-id name.

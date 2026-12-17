@@ -13,7 +13,7 @@
 1. 크기가 다른 디스크를 섞어 **SnapRAID 패리티(스냅샷 방식)** 로 보호하고, **mergerfs** 로 하나의 폴더(`/mnt/user`)처럼 보이게 한다.
 2. 디스크 할당·포맷·교체처럼 **되돌릴 수 없는 작업은 전부 계획 → 미리보기 → 확인 → 실행** 순서를 거친다.
 3. 패리티 동기화(sync)·검사(scrub)·복구(fix)는 **백그라운드 작업(Job)** 으로 돌고, 진행률이 UI 하단 상태 바에 나온다.
-4. 설정의 원본은 `freeraid.yaml` 하나다. `snapraid.conf` 와 마운트 설정은 **여기서 생성되는 결과물** 이고 손으로 고치지 않는다.
+4. 설정의 원본은 `openraid.yaml` 하나다. `snapraid.conf` 와 마운트 설정은 **여기서 생성되는 결과물** 이고 손으로 고치지 않는다.
 
 ### 하지 않는 것 (이 설계 범위 밖)
 - 실시간 패리티 (NonRAID 백엔드에서 다룸)
@@ -72,14 +72,14 @@ OS 는 USB 에서 RAM 으로 올라가 실행되므로 ([design-os-image.md](des
 | 항목 | 결과 |
 |---|---|
 | OS 전용 디스크 | 없음. 내부 디스크는 전부 할당 가능하고, 시스템 디스크로 걸러지는 것은 `/boot` 에 마운트된 부팅 USB 뿐 (discovery 가 이미 처리) |
-| 생성 파일 | `snapraid.conf`, mount 유닛은 RAM 의 `/etc` 에 **매 부팅마다** `freeraid.yaml` 에서 다시 생성 — "설정 원본은 하나" 원칙과 일치 |
+| 생성 파일 | `snapraid.conf`, mount 유닛은 RAM 의 `/etc` 에 **매 부팅마다** `openraid.yaml` 에서 다시 생성 — "설정 원본은 하나" 원칙과 일치 |
 | 시스템 데이터 | 작업 기록·영구 로그·설정 백업은 USB 가 아니라 `/mnt/user/system/` 에 저장 (어레이 시작 이후) |
 | Docker / VM | `/var/lib/docker`, appdata, VM 디스크가 RAM 이면 재부팅 때 사라지므로 캐시 풀이나 어레이에 둔다. 그래서 **어레이가 시작된 뒤에만** Docker·libvirt 를 시작한다 |
 | 어레이 중지 | Docker·VM 이 어레이 경로를 쓰고 있으므로 `stop` 은 이들을 먼저 멈춘다 (§6.2) |
 
 ---
 
-## 4. 설정 (`freeraid.yaml`)
+## 4. 설정 (`openraid.yaml`)
 
 ```yaml
 storage:
@@ -255,7 +255,7 @@ type Job struct {
 > - 복구 Job (`rebuild`): 재시작 후 어레이가 올라오면 **자동으로** 시작. `snapraid fix -d <이름>` (패리티는 SnapRAID 이름 `parity`, `2-parity` …) → 데이터면 `check -d` → 표시 해제(USB 저장) → 풀에 다시 연결. 실패·취소·전원 차단이면 표시가 USB 에 남아 다음 시작 때 이어서 실행 (fix 는 이미 맞는 파일을 건너뜀). 대시보드에 "복구 다시 시작" 버튼.
 > - 복구가 끝날 때까지: 데이터 디스크는 **풀에서 뺌** (반쯤 복구된 파일을 보여주거나 새 파일이 섞이지 않게), 동기화·검사는 **강제 동기화까지 거부** (빈 디스크를 패리티에 써서 복구 수단을 잃는 사고 방지), 디스크 추가 거부.
 > - **VM 에서 배운 것:**
->   - 첫 시도에서 300 MB 파일 하나가 "unrecoverable" 이었다. 원인은 freeRaid 자신의 `system/jobs.json`: 다른 디스크에 있고 sync Job 이 끝날 때 다시 쓰여, 같은 패리티 블록을 쓰는 disk2 파일을 되살릴 수 없게 됐다 → `snapraid.conf` 에 항상 `exclude /system/` (SnapRAID 패리티는 파일 단위라 제외한 파일은 패리티에 영향 없음). 같은 이유로 **동기화 이후에 바뀐 파일은 다른 디스크의 복구도 망칠 수 있다** — 사용자 안내에 넣을 것
+>   - 첫 시도에서 300 MB 파일 하나가 "unrecoverable" 이었다. 원인은 OpenRAID 자신의 `system/jobs.json`: 다른 디스크에 있고 sync Job 이 끝날 때 다시 쓰여, 같은 패리티 블록을 쓰는 disk2 파일을 되살릴 수 없게 됐다 → `snapraid.conf` 에 항상 `exclude /system/` (SnapRAID 패리티는 파일 단위라 제외한 파일은 패리티에 영향 없음). 같은 이유로 **동기화 이후에 바뀐 파일은 다른 디스크의 복구도 망칠 수 있다** — 사용자 안내에 넣을 것
 >   - fix 는 일부 파일을 되살리지 못하면 exit 1 ("unrecoverable 파일" 줄). 다시 해도 같으므로 표시를 지우고 마무리하며, 잃은 파일 목록을 Job 오류로 보여준다
 >   - 교체 후 diff/status 가 "UUID is changed for disks: 'disk2'" 를 `WARNING!` 으로 낸다 → 안내일 뿐이므로 보호장치에서 제외 (안 그러면 복구 뒤 sync 가 막힘)
 >   - fix 는 파일 시각(mtime)까지 되살린다. 복구 직후 diff 에 변경 39개가 보였고 이어진 sync 로 정리됨
@@ -264,7 +264,7 @@ type Job struct {
 ### 7.3 부팅 시 시작
 전체 부팅 순서는 [design-os-image.md §3](design-os-image.md) 참고. 어레이 부분은 다음과 같다.
 
-1. USB 의 `freeraid.yaml` 검증 (깨졌으면 `.bak` 사용, 알림)
+1. USB 의 `openraid.yaml` 검증 (깨졌으면 `.bak` 사용, 알림)
 2. 디스크 탐색 결과와 by-id 대조
 3. 누락 디스크가 있으면 어레이를 **degraded** 로 시작하고 알림
 4. RAM 의 `/etc` 에 `snapraid.conf`, mount 유닛 생성
@@ -282,7 +282,7 @@ internal/storage/
   discovery/              (기존) lsblk + smartctl
   snapraid/
     backend.go            Backend 구현: Disks/Array = discovery + 설정 + 캐시된 status
-    config.go             freeraid.yaml 의 storage.snapraid 섹션, 검증
+    config.go             openraid.yaml 의 storage.snapraid 섹션, 검증
     render.go             snapraid.conf / mount 유닛 생성 (순수 함수)
     planner.go            Op → Plan, 안전 규칙
     apply.go              Plan → 명령 순서
@@ -345,7 +345,7 @@ type Planner interface {
    - **구현됨 (VM 에서 확인):** 설정 검증, `snapraid.conf`·마운트 유닛 생성, 부팅 시 자동 시작(마운트만, 포맷·sync 없음), 빠진 디스크는 건너뛰고 degraded, status/diff 파싱, 마지막 동기화(content 파일 시각), 갱신 API. 명령은 `internal/sysexec` 허용 목록(`snapraid`, `systemctl`)으로만 실행
    - **VM 에서 배운 것:**
      - mergerfs 를 셸에서 띄우면 그 세션이 끝날 때 함께 종료된다 → 풀은 반드시 systemd mount 유닛
-     - SnapRAID 자체도 위험한 sync 를 막는다: 디스크의 기존 파일이 전부 사라졌으면 `diff` 가 경고하고 `sync` 는 `--force-empty` 없이는 거부한다. freeRaid 는 이 경고를 문제 목록에 올리고 "보호 중" 표시를 끈다
+     - SnapRAID 자체도 위험한 sync 를 막는다: 디스크의 기존 파일이 전부 사라졌으면 `diff` 가 경고하고 `sync` 는 `--force-empty` 없이는 거부한다. OpenRAID 는 이 경고를 문제 목록에 올리고 "보호 중" 표시를 끈다
      - 데이터 디스크가 빠져도 `snapraid status` 는 동작하고(content 파일만 읽음) 빠진 디스크의 파일 수까지 알려 준다. `diff` 만 실패한다(exit 1, "Error accessing 'disk' ...") → status 는 항상 저장, 디스크가 빠졌으면 diff 를 건너뛰고 "확인 불가" 사유 표시, 빠진 디스크 안내에 "파일 N개, 교체하면 복구 가능" 추가 (구현됨, VM 확인)
 2. **Job:** sync / scrub 실행·진행률·취소, 하단 상태 바 연동, 자동 sync 보호 장치
    - **구현됨 (VM 에서 확인):** `internal/jobs`(한 번에 하나, 기록 50개를 `/mnt/user/system/jobs.json` 에), `sysexec.Stream`(줄 단위 출력, 취소 시 SIGINT), cron 스케줄(기본 매일 03:00 sync, 일요일 05:00 scrub 8%), sync 보호장치(SnapRAID 경고·status 경고·삭제 50개 초과 시 거부, 확인 후 `--force-empty`), 변경 API 는 로그인 전까지 localhost 전용(`server.allow_remote_changes` 로 해제)

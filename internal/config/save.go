@@ -10,8 +10,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const savedHeader = "# freeraid.yaml — written by freeraidd. Edits are kept, comments are not.\n" +
-	"# The previous version is kept next to it as freeraid.yaml.bak.\n"
+const savedHeader = "# openraid.yaml — written by openraidd. Edits are kept, comments are not.\n" +
+	"# The previous version is kept next to it as openraid.yaml.bak.\n"
 
 // Save writes cfg to path so that a power loss at any moment leaves either
 // the old file or the new one readable (design-os-image.md §4): write

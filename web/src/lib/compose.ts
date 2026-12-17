@@ -24,7 +24,7 @@ export interface SimpleApp {
 	image: string;
 	network: string; // '' (its own), 'host', 'lan' (an address of its own on the home network), 'service:<other>' (all traffic through that one) or 'container:<name>' (another app's container)
 	ip: string; // its address with network 'lan'
-	shared: boolean; // also in the freeraid network, where apps find each other by name
+	shared: boolean; // also in the openraid network, where apps find each other by name
 	dependsOn: string[];
 	ports: PortRow[];
 	folders: FolderRow[];
@@ -38,7 +38,7 @@ export interface SimpleApp {
 	https: boolean; // the web page speaks HTTPS
 	cpuset: string; // the CPUs it may use, "0-3" ('' all)
 	memLimit: string; // "2g" ('' no limit)
-	// The app's own one only (x-freeraid): the web page's address as in
+	// The app's own one only (x-openraid): the web page's address as in
 	// Unraid's templates, the apps to start first, seconds to wait after.
 	webui: string;
 	after: string[];
@@ -125,14 +125,14 @@ export function toComposeAll(apps: SimpleApp[]): string {
 	list = list.map((a) => (through(a) ? a : samePorts(a)));
 	const lines = ['services:'];
 	for (const a of list) service(a, lines);
-	// The networks made by freeRaid (Docker settings) that the services use.
-	const nets = [...(list.some((a) => a.network === 'lan') ? ['lan'] : []), ...(list.some(sharing) ? ['freeraid'] : [])];
+	// The networks made by OpenRAID (Docker settings) that the services use.
+	const nets = [...(list.some((a) => a.network === 'lan') ? ['lan'] : []), ...(list.some(sharing) ? ['openraid'] : [])];
 	if (nets.length) lines.push('networks:', ...nets.flatMap((n) => [`  ${n}:`, '    external: true']));
 	const declared = list.filter((a) => a.network === 'host' || a.network === 'lan' || joined(a)).flatMap((a) => a.ports.filter((p) => p.container.trim()).map((p) => q(p.container.trim() + (p.proto === 'udp' ? '/udp' : ''))));
 	const own = list[0];
 	const after = own.after.filter((x) => x.trim());
 	if (declared.length || own.https || own.webui.trim() || after.length || own.delay > 0) {
-		lines.push('x-freeraid:');
+		lines.push('x-openraid:');
 		if (declared.length) lines.push(`  ports: [${declared.join(', ')}]`);
 		if (own.https) lines.push('  https: true');
 		if (own.webui.trim()) lines.push(`  webui: ${q(own.webui.trim())}`);
@@ -154,8 +154,8 @@ function service(a: SimpleApp, lines: string[]) {
 	if (a.network && a.network !== 'lan') lines.push(`    network_mode: ${a.network === 'host' ? 'host' : q(a.network)}`);
 	if (a.network === 'lan') {
 		lines.push('    networks:', a.ip.trim() ? `      lan:\n        ipv4_address: ${q(a.ip.trim())}` : '      lan: {}');
-		if (a.shared) lines.push('      freeraid: {}');
-	} else if (sharing(a)) lines.push('    networks:', '      - "default"', '      - "freeraid"');
+		if (a.shared) lines.push('      openraid: {}');
+	} else if (sharing(a)) lines.push('    networks:', '      - "default"', '      - "openraid"');
 	list('depends_on', a.dependsOn);
 	if (a.shmSize.trim()) lines.push(`    shm_size: ${q(a.shmSize.trim())}`);
 	if (a.cpuset.trim()) lines.push(`    cpuset: ${q(a.cpuset.trim())}`);
@@ -169,7 +169,7 @@ function service(a: SimpleApp, lines: string[]) {
 	lines.push('    restart: unless-stopped');
 }
 
-// sharing: in the freeraid network too (only a network of its own can be).
+// sharing: in the openraid network too (only a network of its own can be).
 const sharing = (a: SimpleApp) => a.shared && (a.network === '' || a.network === 'lan');
 
 // fromForm: an existing app back in the form; null when the form would

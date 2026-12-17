@@ -47,7 +47,7 @@
 	let testing = $state<'' | 'busy' | 'ok' | string>('');
 	function add() {
 		testing = '';
-		editing = { old: '', direction: 'push', name: '', description: '', share: shares[0]?.name ?? '', sub: '', host: '', tshare: '', path: 'freeraid', user: '', password: '', hasPassword: false, mode: 'versions', keepDays: 30, schedule: '0 3 * * *' };
+		editing = { old: '', direction: 'push', name: '', description: '', share: shares[0]?.name ?? '', sub: '', host: '', tshare: '', path: 'openraid', user: '', password: '', hasPassword: false, mode: 'versions', keepDays: 30, schedule: '0 3 * * *' };
 	}
 	function edit(j: BackupJob) {
 		testing = '';
@@ -98,7 +98,7 @@
 		f.direction = d;
 		testing = '';
 		if (d === 'pull' && !f.sub.trim()) f.sub = f.host.trim() ? `${f.host.trim()}-${f.tshare.trim() || 'backup'}` : '다른NAS백업';
-		if (d === 'pull' && f.path === 'freeraid') f.path = '';
+		if (d === 'pull' && f.path === 'openraid') f.path = '';
 	}
 </script>
 
@@ -186,7 +186,7 @@
 				<div class="row">
 					<label class="grow"><span class="caption muted">대상 NAS 주소</span><input bind:value={editing.host} placeholder="192.168.0.10" spellcheck="false" /></label>
 					<label class="grow"><span class="caption muted">공유 폴더</span><input bind:value={editing.tshare} placeholder="backup" spellcheck="false" /></label>
-					<label class="grow"><span class="caption muted">{editing.direction === 'pull' ? '그 안의 폴더 (비우면 공유 전체)' : '그 안의 폴더 (없으면 만듦)'}</span><input bind:value={editing.path} placeholder={editing.direction === 'pull' ? 'photo' : 'freeraid'} spellcheck="false" /></label>
+					<label class="grow"><span class="caption muted">{editing.direction === 'pull' ? '그 안의 폴더 (비우면 공유 전체)' : '그 안의 폴더 (없으면 만듦)'}</span><input bind:value={editing.path} placeholder={editing.direction === 'pull' ? 'photo' : 'openraid'} spellcheck="false" /></label>
 				</div>
 				<div class="row">
 					<label class="grow"><span class="caption muted">아이디</span><input bind:value={editing.user} autocomplete="off" spellcheck="false" /></label>

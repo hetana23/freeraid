@@ -34,7 +34,7 @@ type Report struct {
 	Warnings []string `json:"warnings"`
 	Services []string `json:"services"`
 	Ports    []int    `json:"ports"` // published host ports
-	// Ports a host-network service listens on, from x-freeraid.ports: a
+	// Ports a host-network service listens on, from x-openraid.ports: a
 	// container in the host's network publishes nothing, so the firewall
 	// cannot know them otherwise.
 	HostTCP []int `json:"hostTCP,omitempty"`
@@ -43,10 +43,10 @@ type Report struct {
 	HTTPS   bool  `json:"-"`
 	// Containers of other apps this one shares the network of
 	// (network_mode: "container:<name>", such as a VPN), and the ports it
-	// listens on there (x-freeraid.ports): that app publishes them.
+	// listens on there (x-openraid.ports): that app publishes them.
 	Joins  []string `json:"joins,omitempty"`
 	Inside []int    `json:"-"`
-	// x-freeraid.webui, after and delay.
+	// x-openraid.webui, after and delay.
 	WebUI string   `json:"-"`
 	After []string `json:"-"`
 	Delay int      `json:"-"`
@@ -97,23 +97,40 @@ func (s service) networkNames() map[string]string {
 
 type composeFile struct {
 	Services map[string]service `yaml:"services"`
-	// Compose ignores x- keys; this one is freeRaid's.
-	Ext struct {
-		Ports []any `yaml:"ports"` // 8123 or "1900/udp"
-		HTTPS bool  `yaml:"https"` // the web page speaks HTTPS
-		// WebUI is the web page's address, as in Unraid's templates:
-		// http://[IP]:[PORT:8080]/admin (the port inside the container).
-		WebUI string `yaml:"webui"`
-		// After are apps to start first; Delay the seconds to wait after
-		// starting this one before the next (Unraid's start order).
-		After []string `yaml:"after"`
-		Delay int      `yaml:"delay"`
-	} `yaml:"x-freeraid"`
+	// Compose ignores x- keys; this one is OpenRAID's. Apps made before the
+	// rename have x-freeraid (Legacy), read the same way.
+	Ext    composeExt `yaml:"x-openraid"`
+	Legacy composeExt `yaml:"x-freeraid"`
+}
+
+// composeExt is the x-openraid section of a compose file.
+type composeExt struct {
+	Ports []any `yaml:"ports"` // 8123 or "1900/udp"
+	HTTPS bool  `yaml:"https"` // the web page speaks HTTPS
+	// WebUI is the web page's address, as in Unraid's templates:
+	// http://[IP]:[PORT:8080]/admin (the port inside the container).
+	WebUI string `yaml:"webui"`
+	// After are apps to start first; Delay the seconds to wait after
+	// starting this one before the next (Unraid's start order).
+	After []string `yaml:"after"`
+	Delay int      `yaml:"delay"`
+}
+
+func (e composeExt) empty() bool {
+	return len(e.Ports) == 0 && !e.HTTPS && e.WebUI == "" && len(e.After) == 0 && e.Delay == 0
+}
+
+// ext is the app's x-openraid section, or x-freeraid from before the rename.
+func (f *composeFile) ext() *composeExt {
+	if f.Ext.empty() && !f.Legacy.empty() {
+		return &f.Legacy
+	}
+	return &f.Ext
 }
 
 var webUIRE = regexp.MustCompile(`^(https?)://\[IP\](?::\[PORT:(\d{1,5})\]|:(\d{1,5}))?(/[^\s]*)?$`)
 
-// webUI reads x-freeraid.webui: the scheme, the port inside the container
+// webUI reads x-openraid.webui: the scheme, the port inside the container
 // (0: the usual web port) and the path.
 func webUI(s string) (tls bool, port int, path string, ok bool) {
 	m := webUIRE.FindStringSubmatch(strings.TrimSpace(s))
@@ -128,13 +145,13 @@ func webUI(s string) (tls bool, port int, path string, ok bool) {
 	return m[1] == "https", port, m[4], port <= 65535
 }
 
-// hostPorts reads x-freeraid.ports.
+// hostPorts reads x-openraid.ports.
 func (f composeFile) hostPorts() (tcp, udp []int, err error) {
-	for _, v := range f.Ext.Ports {
+	for _, v := range f.ext().Ports {
 		num, proto, _ := strings.Cut(fmt.Sprint(v), "/")
 		n, cerr := strconv.Atoi(num)
 		if cerr != nil || n < 1 || n > 65535 || (proto != "" && proto != "tcp" && proto != "udp") {
-			return nil, nil, fmt.Errorf("x-freeraid.ports: %v 는 포트가 아닙니다 (예: 8123, \"1900/udp\")", v)
+			return nil, nil, fmt.Errorf("x-openraid.ports: %v 는 포트가 아닙니다 (예: 8123, \"1900/udp\")", v)
 		}
 		if proto == "udp" {
 			udp = append(udp, n)
@@ -145,7 +162,7 @@ func (f composeFile) hostPorts() (tcp, udp []int, err error) {
 	return tcp, udp, nil
 }
 
-// analyze reads a compose file for the things freeRaid checks itself:
+// analyze reads a compose file for the things OpenRAID checks itself:
 // published ports (conflicts) and settings that reach outside the
 // container (warnings). Compose validates the rest (config -q).
 func analyze(text string) Report {
@@ -163,13 +180,14 @@ func analyze(text string) Report {
 		r.Services = append(r.Services, name)
 	}
 	sort.Strings(r.Services)
-	r.HTTPS = f.Ext.HTTPS
-	r.WebUI, r.After, r.Delay = f.Ext.WebUI, f.Ext.After, f.Ext.Delay
+	x := f.ext()
+	r.HTTPS = x.HTTPS
+	r.WebUI, r.After, r.Delay = x.WebUI, x.After, x.Delay
 	if _, _, _, ok := webUI(r.WebUI); r.WebUI != "" && !ok {
-		r.Errors = append(r.Errors, fmt.Sprintf("x-freeraid.webui %q: http://[IP]:[PORT:8080]/경로 처럼 적으세요", r.WebUI))
+		r.Errors = append(r.Errors, fmt.Sprintf("x-openraid.webui %q: http://[IP]:[PORT:8080]/경로 처럼 적으세요", r.WebUI))
 	}
 	if r.Delay < 0 || r.Delay > 600 {
-		r.Errors = append(r.Errors, "x-freeraid.delay 는 0~600 초입니다")
+		r.Errors = append(r.Errors, "x-openraid.delay 는 0~600 초입니다")
 	}
 	seen := map[int]string{}
 	host := false
@@ -262,7 +280,7 @@ func analyze(text string) Report {
 		case err != nil:
 			r.Errors = append(r.Errors, err.Error())
 		case len(tcp)+len(udp) == 0:
-			r.Warnings = append(r.Warnings, "host 네트워크 앱의 포트를 알 수 없어 방화벽이 막습니다 — 파일 끝에 x-freeraid: { ports: [8123] } 처럼 적으면 LAN 에 열립니다")
+			r.Warnings = append(r.Warnings, "host 네트워크 앱의 포트를 알 수 없어 방화벽이 막습니다 — 파일 끝에 x-openraid: { ports: [8123] } 처럼 적으면 LAN 에 열립니다")
 		}
 		r.HostTCP, r.HostUDP = tcp, udp
 		if r.Web == 0 && len(tcp) > 0 {

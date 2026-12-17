@@ -4,8 +4,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/power"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/power"
 )
 
 func (s *Server) routePowerSchedule() {

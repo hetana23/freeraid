@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 const tb = uint64(1_000_000_000_000)

@@ -2,14 +2,15 @@
 #
 #   source scripts/vm/vmlib.sh
 #   con 'uname -a' 'findmnt /'       # log in on the serial console, run commands
-#   api /api/v1/array                # GET from the VM's freeraidd (via Windows)
+#   api /api/v1/array                # GET from the VM's openraidd (via Windows)
 #   apipost /api/v1/storage/sync '{}'
-#   push_file local.yaml /boot/config/freeraid.yaml
+#   push_file local.yaml /boot/config/openraid.yaml
 #
 # The VM is only reachable from Windows (Hyper-V "Default Switch"), so
 # everything goes through powershell.exe. The PowerShell scripts in
 # scripts/hyperv/ must be copied to $FR_WIN_DIR first (vm_sync_scripts).
-# Development images only: the console login is root/freeraid.
+# Development images only: the console login is root/openraid (FR_CON_PW=freeraid
+# for an image from before the rename).
 
 FR_VM=${FR_VM:-freeraid-dev}
 FR_WIN_DIR=${FR_WIN_DIR:-C:\\freeraid-dev}
@@ -29,7 +30,7 @@ vm_sync_scripts() { mkdir -p "$FR_WSL_DIR" && cp "$FR_REPO"/scripts/hyperv/*.ps1
 con() {
 	local args="" c
 	for c in "$@"; do args+="'${c//\'/\'\'}',"; done
-	vps "& '$FR_WIN_DIR\\Invoke-FreeraidConsole.ps1' -Name $FR_VM -MaxSeconds 280 -WaitSeconds 60 -Commands ${args%,}" | grep -v '^#$'
+	vps "& '$FR_WIN_DIR\\Invoke-OpenraidConsole.ps1' -Name $FR_VM -Password '${FR_CON_PW:-openraid}' -MaxSeconds 280 -WaitSeconds 60 -Commands ${args%,}" | grep -v '^#$'
 }
 
 vmip() { vps "(Get-VMNetworkAdapter $FR_VM).IPAddresses[0]"; }
@@ -76,10 +77,10 @@ pull_file() {
 	con "base64 -w0 $1; echo" | grep -v '^###' | tr -d '\r\n ' | base64 -d > "$2"
 }
 
-# vm_update_boot: replace only the boot disk with dist/freeraid-usb.vhdx and boot.
+# vm_update_boot: replace only the boot disk with dist/openraid-usb.vhdx and boot.
 vm_update_boot() {
-	cp "$FR_REPO/dist/freeraid-usb.vhdx" "$FR_WSL_DIR"/ && vm_sync_scripts &&
-		vps "& '$FR_WIN_DIR\\Update-FreeraidBoot.ps1' -Name $FR_VM -BootVhdx '$FR_WIN_DIR\\freeraid-usb.vhdx' -Start; Start-Sleep 50"
+	cp "$FR_REPO/dist/openraid-usb.vhdx" "$FR_WSL_DIR"/ && vm_sync_scripts &&
+		vps "& '$FR_WIN_DIR\\Update-OpenraidBoot.ps1' -Name $FR_VM -BootVhdx '$FR_WIN_DIR\\openraid-usb.vhdx' -Start; Start-Sleep 50"
 }
 
 # apijson <path> <json>: POST and print the response body; on HTTP errors

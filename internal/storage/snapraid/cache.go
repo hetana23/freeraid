@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/storage/arrayconf"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage/arrayconf"
 )
 
 // SSD cache pool — docs/ko/design-cache-pool.md. Mounted at /mnt/cache with
@@ -30,7 +30,7 @@ const (
 const cacheLabel = "FR-CACHE"
 
 // CacheFolders are made on a new cache: Unraid-style names for app data,
-// VM disks, ISO images and freeRaid's own system data.
+// VM disks, ISO images and OpenRAID's own system data.
 var CacheFolders = []string{"appdata", "domains", "isos", "system"}
 
 // CacheLayout is the configured cache pool.
@@ -71,7 +71,7 @@ func (c *CacheLayout) Unit() File {
 	}
 	opts = append(opts, "x-systemd.device-timeout=20s")
 	content := header + fmt.Sprintf(`[Unit]
-Description=freeRaid cache pool (%s)
+Description=OpenRAID cache pool (%s)
 DefaultDependencies=no
 After=local-fs-pre.target
 Before=umount.target
@@ -89,7 +89,7 @@ Where=%s
 // (nobody:users, like everything written through SMB).
 func (b *Backend) SetFolderOwner(chown func(path string) error) { b.chownShare = chown }
 
-// inUse lists every disk freeRaid owns: array members and cache devices.
+// inUse lists every disk OpenRAID owns: array members and cache devices.
 func (b *Backend) inUse() []Disk {
 	out := b.members()
 	if b.layout.Cache != nil {
@@ -140,7 +140,7 @@ func (b *Backend) startCache(ctx context.Context) error {
 	return nil
 }
 
-// prepareCache makes the default folders and moves freeRaid's system data
+// prepareCache makes the default folders and moves OpenRAID's system data
 // (job and notification history) from the pool to the cache once.
 func (b *Backend) prepareCache() {
 	root := b.root + b.layout.Cache.Dir
@@ -353,9 +353,9 @@ func (b *Backend) planCacheCreate(ctx context.Context, params json.RawMessage) (
 	}
 	p.Steps = []storage.Step{
 		{Title: fmt.Sprintf("%s: 파티션 테이블 초기화 → %s (라벨 %s)", strings.Join(names, ", "), how, cacheLabel), Destructive: true},
-		{Title: "부팅 USB의 freeraid.yaml에 SSD 풀 저장 (이전 파일은 .bak)"},
-		{Title: fmt.Sprintf("freeraidd 재시작 → %s 에 마운트, 기본 폴더 %s 만들기", config.CacheMount, strings.Join(CacheFolders, "·"))},
-		{Title: "freeRaid 의 시스템 데이터(작업·알림 기록)를 SSD 풀로 옮김 — 어레이 디스크를 덜 깨움"},
+		{Title: "부팅 USB의 openraid.yaml에 SSD 풀 저장 (이전 파일은 .bak)"},
+		{Title: fmt.Sprintf("openraidd 재시작 → %s 에 마운트, 기본 폴더 %s 만들기", config.CacheMount, strings.Join(CacheFolders, "·"))},
+		{Title: "OpenRAID 의 시스템 데이터(작업·알림 기록)를 SSD 풀로 옮김 — 어레이 디스크를 덜 깨움"},
 	}
 	p.Warnings = append([]string{fmt.Sprintf("고른 디스크의 모든 데이터가 지워집니다: %s", strings.Join(names, ", ")),
 		"SSD 풀은 패리티로 보호되지 않습니다 — 앱·VM 데이터는 정기 백업(어레이로 복사)으로 지킵니다"}, c.warnings...)
@@ -415,10 +415,10 @@ func (b *Backend) planCacheRemove() (storage.Plan, error) {
 		Title: "SSD 풀 떼어내기",
 		Steps: []storage.Step{
 			{Title: "SSD 풀 마운트 해제, 설정에서 빼기 (포맷하지 않음)"},
-			{Title: "freeraidd 재시작"},
+			{Title: "openraidd 재시작"},
 		},
 		Warnings: []string{"SSD 의 파일은 지워지지 않고 그대로 남습니다. 다시 쓰려면 디스크 화면에서 미할당 디스크로 보입니다",
-			"freeRaid 의 작업·알림 기록은 다시 어레이에 쌓입니다"},
+			"OpenRAID 의 작업·알림 기록은 다시 어레이에 쌓입니다"},
 	}, nil
 }
 
@@ -428,7 +428,7 @@ func (b *Backend) applyCacheRemove(ctx context.Context, report func(storage.Prog
 	}
 	report(storage.Progress{Indefinite: true, Message: "SSD 풀 마운트 해제", LogLine: "stop cache"})
 	// An open SMB session can keep a folder on the cache busy even after
-	// its share was deleted. Shares come back when freeraidd restarts.
+	// its share was deleted. Shares come back when openraidd restarts.
 	if b.BeforeStop != nil {
 		if err := b.BeforeStop(ctx); err != nil {
 			return err

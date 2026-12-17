@@ -1,4 +1,4 @@
-"""Moves the disks of disks.py into freeRaid in the Hyper-V test VM.
+"""Moves the disks of disks.py into OpenRAID in the Hyper-V test VM.
 
 For each case: attach the disks, copy them in through the API, compare every
 file, and check that the disks have not changed by a single byte.
@@ -35,7 +35,7 @@ CASES |= {n: (n, (), 'copy') for n in LAYOUTS if n.startswith('x-')} | {
     'old-format': ('old-format', (), 'copy'),
     'damaged-file': ('damaged-file', (), 'part: movie 2.mkv'),
     # Interrupted in the middle, then done again: all files, nothing left behind.
-    'killed': ('raid5', (), 'again: systemctl kill -s KILL freeraidd'),
+    'killed': ('raid5', (), 'again: systemctl kill -s KILL openraidd'),
     'power-off': ('shr1-mixed', (), 'again: echo b > /proc/sysrq-trigger'),
     'unplugged': ('jbod', (), 'again: for d in /sys/block/sd*; do n=$(cat $d/size); [ $n -gt 600000 ] && [ $n -lt 1500000 ] && echo 1 > $d/device/delete; done'),
     'disk-full': ('raid1', (), 'full'),

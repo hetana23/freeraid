@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 type fixture struct {
@@ -40,7 +40,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	must(filepath.Join(f.boot, "images/a/VERSION"), "0.1.0\n")
 	must(filepath.Join(f.boot, "images/a/SERIAL"), "100\n")
-	must(filepath.Join(f.boot, "loader/entries/freeraid-a.conf"), "title freeRaid 0.1.0 (A)\nsort-key freeraid\nversion 100\nlinux /images/a/vmlinuz\ninitrd /images/a/initrd.img\noptions boot=live toram live-media-path=/images/a isolcpus=2,3 quiet\n")
+	must(filepath.Join(f.boot, "loader/entries/openraid-a.conf"), "title OpenRAID 0.1.0 (A)\nsort-key openraid\nversion 100\nlinux /images/a/vmlinuz\ninitrd /images/a/initrd.img\noptions boot=live toram live-media-path=/images/a isolcpus=2,3 quiet\n")
 	must(filepath.Join(root, "cmdline"), "BOOT_IMAGE=/images/a/vmlinuz boot=live toram live-media-path=/images/a quiet\n")
 	must(filepath.Join(root, "release.json"), `{"version":"0.1.0","serial":100}`)
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
@@ -99,7 +99,7 @@ func TestCheckStageBlessRollback(t *testing.T) {
 	if last.Percent != 100 {
 		t.Errorf("progress %+v", last)
 	}
-	ent, _ := os.ReadFile(filepath.Join(f.boot, "loader/entries/freeraid-b+3.conf"))
+	ent, _ := os.ReadFile(filepath.Join(f.boot, "loader/entries/openraid-b+3.conf"))
 	for _, want := range []string{"version  200", "linux    /images/b/vmlinuz", "live-media-path=/images/b isolcpus=2,3"} {
 		if !strings.Contains(string(ent), want) {
 			t.Errorf("entry misses %q:\n%s", want, ent)
@@ -112,20 +112,20 @@ func TestCheckStageBlessRollback(t *testing.T) {
 		t.Errorf("staged status %+v %+v", st, st.Other)
 	}
 
-	// Reboot into B: systemd-boot counted one try (b+2-1), freeraidd confirms.
-	os.Rename(filepath.Join(f.boot, "loader/entries/freeraid-b+3.conf"), filepath.Join(f.boot, "loader/entries/freeraid-b+2-1.conf"))
+	// Reboot into B: systemd-boot counted one try (b+2-1), openraidd confirms.
+	os.Rename(filepath.Join(f.boot, "loader/entries/openraid-b+3.conf"), filepath.Join(f.boot, "loader/entries/openraid-b+2-1.conf"))
 	os.WriteFile(f.m.Cmdline, []byte("boot=live live-media-path=/images/b\n"), 0o644)
 	if ok, err := f.m.Bless(); err != nil || !ok {
 		t.Fatalf("bless: %v %v", ok, err)
 	}
-	if got := strings.Join(f.entryFiles(), " "); got != "freeraid-a.conf freeraid-b.conf" {
+	if got := strings.Join(f.entryFiles(), " "); got != "openraid-a.conf openraid-b.conf" {
 		t.Errorf("entries after bless: %s", got)
 	}
 	// Manual rollback to A.
 	if err := f.m.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(f.entryFiles(), " "); got != "freeraid-a.conf freeraid-b+0-1.conf" {
+	if got := strings.Join(f.entryFiles(), " "); got != "openraid-a.conf openraid-b+0-1.conf" {
 		t.Errorf("entries after rollback: %s", got)
 	}
 }
@@ -138,7 +138,7 @@ func TestTamperedDownloadIsNotBootable(t *testing.T) {
 	if err := f.m.Stage(ctx, *rel, func(storage.Progress) {}); err == nil || !strings.Contains(err.Error(), "SHA-256") {
 		t.Fatalf("err = %v", err)
 	}
-	if got := strings.Join(f.entryFiles(), " "); got != "freeraid-a.conf" {
+	if got := strings.Join(f.entryFiles(), " "); got != "openraid-a.conf" {
 		t.Errorf("a damaged slot must not get a boot entry: %s", got)
 	}
 	if _, err := os.Stat(filepath.Join(f.boot, "images/b")); !os.IsNotExist(err) {
@@ -185,7 +185,7 @@ func TestBootSpace(t *testing.T) {
 		os.WriteFile(filepath.Join(f.boot, "images/b", n), []byte(strings.Repeat("o", 6000)), 0o644)
 	}
 	os.WriteFile(filepath.Join(f.boot, "images/b/VERSION"), []byte("0.0.5\n"), 0o644)
-	os.WriteFile(filepath.Join(f.boot, "loader/entries/freeraid-b.conf"), []byte("version 50\n"), 0o644)
+	os.WriteFile(filepath.Join(f.boot, "loader/entries/openraid-b.conf"), []byte("version 50\n"), 0o644)
 	rel, err := f.m.Check(ctx)
 	if err != nil || rel == nil {
 		t.Fatal(err)
@@ -195,7 +195,7 @@ func TestBootSpace(t *testing.T) {
 	if err := f.m.Stage(ctx, *rel, func(storage.Progress) {}); err == nil || !strings.Contains(err.Error(), "공간") {
 		t.Fatalf("stage: %v", err)
 	}
-	if got := strings.Join(f.entryFiles(), " "); got != "freeraid-a.conf freeraid-b.conf" {
+	if got := strings.Join(f.entryFiles(), " "); got != "openraid-a.conf openraid-b.conf" {
 		t.Errorf("entries: %s", got)
 	}
 	if st := f.m.Status(); st.SpaceWarning == "" {
@@ -212,5 +212,39 @@ func TestBootSpace(t *testing.T) {
 	f.m.Space = func(string) (int64, int64, error) { return 1 << 30, 1 << 30, nil }
 	if st := f.m.Status(); st.SpaceWarning != "" || st.BootTotal != 1<<30 {
 		t.Errorf("status: %+v", st)
+	}
+}
+
+// A stick made before the rename keeps its entry names and sort key: mixed
+// ones would make systemd-boot pick by name, and the older version in the
+// other slot only knows freeraid-* entries.
+func TestLegacyStickKeepsItsEntryNames(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	dir := filepath.Join(f.boot, "loader/entries")
+	old, _ := os.ReadFile(filepath.Join(dir, "openraid-a.conf"))
+	os.Remove(filepath.Join(dir, "openraid-a.conf"))
+	os.WriteFile(filepath.Join(dir, "freeraid-a.conf"), []byte(strings.ReplaceAll(string(old), "sort-key openraid", "sort-key freeraid")), 0o644)
+	rel, err := f.m.Check(ctx)
+	if err != nil || rel == nil {
+		t.Fatal(err)
+	}
+	if err := f.m.Stage(ctx, *rel, func(storage.Progress) {}); err != nil {
+		t.Fatal(err)
+	}
+	ent, _ := os.ReadFile(filepath.Join(dir, "freeraid-b+3.conf"))
+	if !strings.Contains(string(ent), "sort-key freeraid") || !strings.Contains(string(ent), "title    OpenRAID") {
+		t.Fatalf("staged entry:\n%s", ent)
+	}
+	os.Rename(filepath.Join(dir, "freeraid-b+3.conf"), filepath.Join(dir, "freeraid-b+2-1.conf"))
+	os.WriteFile(f.m.Cmdline, []byte("boot=live live-media-path=/images/b\n"), 0o644)
+	if ok, err := f.m.Bless(); err != nil || !ok {
+		t.Fatalf("bless: %v %v", ok, err)
+	}
+	if err := f.m.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(f.entryFiles(), " "); got != "freeraid-a.conf freeraid-b+0-1.conf" {
+		t.Errorf("entries: %s", got)
 	}
 }

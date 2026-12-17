@@ -11,10 +11,10 @@
 
 ## 1. USB 만들기
 
-이미지 빌드: `make release-img` → `dist/freeraid-<버전>.img` (개발용 로그인이 들어 있으면 멈춤). ISO 가 아니라 USB 에 그대로 쓰는 파일이다 — 설정을 같은 USB 에 저장하기 때문
+이미지 빌드: `make release-img` → `dist/openraid-<버전>.img` (개발용 로그인이 들어 있으면 멈춤). ISO 가 아니라 USB 에 그대로 쓰는 파일이다 — 설정을 같은 USB 에 저장하기 때문
 
-- **Linux:** `sudo scripts/create-usb.sh` — USB 디스크 목록에서 고르면 미리보기를 보여주고 확인 후 씁니다. 시스템 디스크·마운트된 디스크·USB 가 아닌 디스크는 거부합니다. 이미 freeRaid USB 면 기존 설정(`config/`)을 먼저 백업합니다.
-- **Windows / macOS:** [balenaEtcher](https://etcher.balena.io/) 로 `freeraid-<버전>.img` 를 USB 에 씁니다 (Rufus 는 "DD 이미지" 모드).
+- **Linux:** `sudo scripts/create-usb.sh` — USB 디스크 목록에서 고르면 미리보기를 보여주고 확인 후 씁니다. 시스템 디스크·마운트된 디스크·USB 가 아닌 디스크는 거부합니다. 이미 OpenRAID USB 면 기존 설정(`config/`)을 먼저 백업합니다.
+- **Windows / macOS:** [balenaEtcher](https://etcher.balena.io/) 로 `openraid-<버전>.img` 를 USB 에 씁니다 (Rufus 는 "DD 이미지" 모드).
 - **새 버전을 같은 USB 에 다시 쓰면** 관리자 계정과 설정이 첫 부팅 때 자동으로 돌아옵니다. 처음부터 새로 시작하려면 모니터 메뉴의 "Erase all settings" 를 쓰세요. USB 를 남에게 줄 때는 전체를 지우세요 (빠른 포맷으로는 설정이 남습니다).
 
 ## 2. 부팅
@@ -22,7 +22,7 @@
 1. BIOS/UEFI 설정에서 USB 를 첫 부팅 장치로 (Secure Boot 는 아직 지원하지 않음 — 끄기)
 2. 모니터를 연결했다면 접속 주소가 보입니다: `Web UI: https://192.168.x.x/`
    - 같은 화면의 메뉴: 1 고정 IP · 2 관리자 비밀번호 새로 정하기 · 3 셸 · 4 다시 시작 · 5 종료 · 6 네트워크 자동(DHCP) · 7 방화벽 잠시 끄기 · 8 웹 포트 되돌리기 · 9 설정 모두 지우기 (파일은 그대로)
-3. 모니터가 없으면 공유기 관리 화면에서 `freeraid` 라는 기기의 주소를 찾습니다
+3. 모니터가 없으면 공유기 관리 화면에서 `openraid` 라는 기기의 주소를 찾습니다
 
 ## 3. 웹 UI 첫 설정
 
@@ -40,7 +40,7 @@
 | SSH | 꺼짐. 설정 › 터미널에서 켬 (관리자 비밀번호 또는 공개키) |
 | 공유(SMB) 사용자 | 없음 — 공유 화면에서 만듦 |
 
-개발용 이미지(`make image-dev`)에는 콘솔 로그인 `root / freeraid` 가 들어 있고 콘솔에 "DEVELOPMENT IMAGE" 라고 표시됩니다. 실제 설치에 쓰지 마세요.
+개발용 이미지(`make image-dev`)에는 콘솔 로그인 `root / openraid` 가 들어 있고 콘솔에 "DEVELOPMENT IMAGE" 라고 표시됩니다. 실제 설치에 쓰지 마세요.
 
 ## 부팅 USB 가 고장 났을 때
 

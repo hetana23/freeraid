@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // State of a job.

@@ -13,7 +13,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] Design tokens, component library and /components gallery
 - [x] Dashboard and disk pages
 - [x] SnapRAID + mergerfs array built by hand in a VM (`scripts/vm/prepare-test-array.sh`)
-- [ ] Decide the final project name (another project already uses "FreeRAID")
+- [x] Decide the final project name: OpenRAID (2026-12-17; was "freeRaid", too close to the existing FreeRAID). Installs made before keep their names on the boot USB
 
 ## Phase 1 — real storage (private)
 - [x] Disk discovery (lsblk, by-id, SMART via `smartctl -n standby`), boot disk detection by label
@@ -30,7 +30,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [ ] Hide SnapRAID's `.snapraid.content.lock` from the pool root (cosmetic)
 - [x] Disk replacement: replace plan (format, rebind slot, rebuild mark on the USB), automatic rebuild job (`fix -d`, `check -d`), resumes after restart; disk stays out of the pool and sync is refused until done (VM: 300 MB + 50 files restored byte-identical, then sync)
 - [x] Warn when the last sync is 7+ days old or automatic sync is off; explain that changes since the last sync can spoil recovery of other disks
-- [x] Keep freeRaid's `system/` directory out of parity (its rewrites broke recovery of another disk's file in the VM)
+- [x] Keep OpenRAID's `system/` directory out of parity (its rewrites broke recovery of another disk's file in the VM)
 - [ ] Upgrade a healthy disk to a bigger one (copy instead of rebuild from parity)
 - [x] Parity swap: copy the parity file to a bigger new disk (array stays protected), optionally reuse the old parity disk as data; add-disk points to it when a disk is larger than parity (VM: hot-added 10 GB disk, parity file identical, full `snapraid check` OK)
 - [x] Migration assistant step 1: copy files in from a non-array disk (NTFS, exFAT, FAT, ext4, xfs, btrfs) mounted read-only without journal replay, rsync with progress, resumable (VM: FAT32 and NTFS sources; the NTFS disk was made with Linux tools, not by Windows)
@@ -44,7 +44,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 
 ## Phase 2 — first public release
 ### OS image
-- [x] mkosi image, live-boot `toram`, FAT32 "FREERAID" boot disk with systemd-boot (VM)
+- [x] mkosi image, live-boot `toram`, FAT32 "OPENRAID" boot disk with systemd-boot (VM)
 - [x] Settings on the boot USB with `.bak`/built-in fallback, persistent SSH host keys, stable DHCP (VM)
 - [ ] Boot ordering: array → Docker → VMs
 - [x] A/B updates: signed index (ed25519), staging into the spare slot with SHA-256 checks, systemd-boot boot counting by version, confirmation after a healthy start, `panic=30` so broken images fall back, manual rollback, update card (release images have no signing key yet — Q4)
@@ -52,9 +52,9 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] Safe config writes (temp → fsync → .bak → replace), used by the import
 - [x] Detect a removed boot USB at runtime (dashboard + notification)
 - [x] Reproducible builds: SOURCE_DATE_EPOCH (commit time) + `SNAPSHOT=` Debian snapshot → identical kernel, initrd and squashfs in two builds on one machine; CI double build still to do
-- [x] `create-usb.sh` for real USB sticks: USB/removable whole disks only, never the running system, preview + confirm, verify after writing, backs up an existing freeRaid config (not yet run on a real stick); docs/ko/install.md
+- [x] `create-usb.sh` for real USB sticks: USB/removable whole disks only, never the running system, preview + confirm, verify after writing, backs up an existing OpenRAID config (not yet run on a real stick); docs/ko/install.md
 - [x] Host name, time zone (taken from the browser at first setup; schedules follow it), NTP servers + sync status; systemd-timesyncd
-- [x] Release images have no root login (account locked); the console shows the web UI address; `make image-dev` adds root/freeraid for VM tests
+- [x] Release images have no root login (account locked); the console shows the web UI address; `make image-dev` adds root/openraid for VM tests
 - [x] CPU microcode and wired network firmware in the image (boots in the VM; cards not tried on real PCs)
 - [ ] Secure Boot
 - [x] Measure image size and RAM use in the VM (squashfs 253 MiB, 685 MB used after boot, 4.8 s kernel+userspace); real-hardware numbers still to come
@@ -66,7 +66,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [x] SSH toggle (off by default): public keys for root, and optionally the admin's web UI password for `ssh <admin>@nas` + sudo, LAN only; root never by password (VM)
 - [x] Admin account with a user name; recovery key shown once at setup, "forgot password" on the login page resets with it (VM)
 - [x] An invalid shares section no longer stops the array (shares stay off, dashboard warning)
-- [x] Least-privilege: freeraidd sandbox options it never needs (no new privileges, private /tmp, read-only cgroups, …); VM-checked
+- [x] Least-privilege: openraidd sandbox options it never needs (no new privileges, private /tmp, read-only cgroups, …); VM-checked
 
 ### Features
 - [x] SMB shares and share users: private (default) / public-read / public, nobody:users file ownership, LAN-only, SMB2+, passwords as Samba hashes on the USB, services follow the array, wsdd2 + avahi discovery (VM: Windows `net use` read/write, wrong password refused, guest blocked by Windows as expected, survives reboot)
@@ -84,7 +84,7 @@ Design documents (Korean): [OS image](ko/design-os-image.md) ·
 - [ ] English versions of the design documents; drop references to the local design guide
 
 ## Phase 3 — community
-- [x] Cache pool (SSD): 1 SSD (XFS/ext4/btrfs) or 2 SSD btrfs RAID1 at /mnt/cache, cache-only shares on the direct path, default folders (appdata, domains, isos, system), freeRaid's system data moved to the cache, SSD wear / writes per day / years left with warnings at 80 % and 90 %, weekly fstrim (docs/ko/design-cache-pool.md §9 steps 1–3)
+- [x] Cache pool (SSD): 1 SSD (XFS/ext4/btrfs) or 2 SSD btrfs RAID1 at /mnt/cache, cache-only shares on the direct path, default folders (appdata, domains, isos, system), OpenRAID's system data moved to the cache, SSD wear / writes per day / years left with warnings at 80 % and 90 %, weekly fstrim (docs/ko/design-cache-pool.md §9 steps 1–3)
 - [ ] Cache backups to the array (with Docker/VMs), btrfs mirror replace wizard, mover (cache → array, opt-in)
 - [x] Docker apps (engine + Compose): every app is a Compose project (compose.yaml on the USB, project dir = appdata), engine runs only while apps exist and the array is up, data-root on the cache or disk1/system, port-conflict and risky-setting checks, start/stop/edit/delete/logs, published ports LAN-only (docs/ko/design-docker.md)
 - [x] Docker: simple single-container form, built-in catalog, image update check/apply with rollback, CPU/memory per app, weekly appdata backup to the array

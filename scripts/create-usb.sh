@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Write the freeRaid image to a USB stick (Linux). Windows/macOS users can
-# write dist/freeraid-usb.img with balenaEtcher or Rufus ("DD image" mode).
+# Write the OpenRAID image to a USB stick (Linux). Windows/macOS users can
+# write dist/openraid-usb.img with balenaEtcher or Rufus ("DD image" mode).
 #
 #   sudo scripts/create-usb.sh                 # pick from the USB disks found
 #   sudo scripts/create-usb.sh /dev/sdX        # a specific disk
-#   options: --image FILE (default dist/freeraid-usb.img), --force (allow a
+#   options: --image FILE (default dist/openraid-usb.img), --force (allow a
 #            non-USB or unusually large disk), --yes (no question; scripts)
 #
 # Safety: only whole disks, USB/removable by default, nothing mounted, never
-# the disk the running system lives on, and an existing freeRaid config on
+# the disk the running system lives on, and an existing OpenRAID config on
 # the stick is backed up before it is overwritten.
 set -euo pipefail
 
-IMAGE=dist/freeraid-usb.img
+IMAGE=dist/openraid-usb.img
 FORCE=0
 YES=0
 DEV=""
@@ -79,14 +79,14 @@ if lsblk -nro MOUNTPOINTS "$DEV" | grep -q .; then
 	die "partitions of $DEV are mounted: $(lsblk -nro MOUNTPOINTS "$DEV" | xargs) — unmount them first"
 fi
 
-# An existing freeRaid stick holds the array layout and passwords: back them up.
+# An existing OpenRAID stick holds the array layout and passwords: back them up.
 BACKUP=""
-FR_PART=$(lsblk -nrpo NAME,LABEL "$DEV" | awk '$2=="FREERAID"{print $1; exit}')
+FR_PART=$(lsblk -nrpo NAME,LABEL "$DEV" | awk '$2=="OPENRAID"||$2=="FREERAID"{print $1; exit}') # FREERAID: made before the rename
 if [ -n "$FR_PART" ]; then
 	tmp=$(mktemp -d)
 	if mount -o ro "$FR_PART" "$tmp" 2>/dev/null; then
 		if [ -d "$tmp/config" ]; then
-			BACKUP="freeraid-config-backup-$(date +%Y%m%d-%H%M%S).tar"
+			BACKUP="openraid-config-backup-$(date +%Y%m%d-%H%M%S).tar"
 			tar -C "$tmp" -cf "$BACKUP" config
 			chmod 600 "$BACKUP"
 		fi
@@ -100,11 +100,11 @@ echo "  Write: $IMAGE ($(numfmt --to=iec "$IMG_BYTES"))"
 echo "  To:    $DEV  $(lsblk -dno SIZE "$DEV" | xargs)  $(lsblk -dno VENDOR,MODEL,SERIAL "$DEV" | xargs)  [${TRAN:-?}]"
 echo "  Partitions now on it:"
 lsblk -no NAME,SIZE,FSTYPE,LABEL "$DEV" | sed 1d | sed 's/^/    /'
-[ -n "$FR_PART" ] && echo "  !! This is already a freeRaid boot stick. Its settings were saved to ./$BACKUP" \
-	&& echo "     (to update freeRaid, use the web UI instead of re-writing the stick)"
+[ -n "$FR_PART" ] && echo "  !! This is already a OpenRAID boot stick. Its settings were saved to ./$BACKUP" \
+	&& echo "     (to update OpenRAID, use the web UI instead of re-writing the stick)"
 echo "  EVERYTHING on $DEV will be erased."
 if [ $YES -eq 0 ]; then
-	read -rp "  Erase $DEV and write freeRaid? [y/N] " a
+	read -rp "  Erase $DEV and write OpenRAID? [y/N] " a
 	[ "$a" = y ] || [ "$a" = Y ] || die "cancelled, nothing written"
 fi
 
@@ -115,5 +115,5 @@ cmp -n "$IMG_BYTES" "$IMAGE" "$DEV" || die "verification failed: the stick may b
 blockdev --rereadpt "$DEV" 2>/dev/null || true
 echo
 echo "done. Boot the NAS from this stick (UEFI), then open http://<NAS address>/ from a PC on the same network."
-[ -n "$BACKUP" ] && echo "Old settings: ./$BACKUP — copy its config/ folder onto the stick's FREERAID partition to restore them."
+[ -n "$BACKUP" ] && echo "Old settings: ./$BACKUP — copy its config/ folder onto the stick's OPENRAID partition to restore them."
 exit 0

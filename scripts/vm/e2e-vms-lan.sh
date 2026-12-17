@@ -22,14 +22,14 @@ bridge() { # <true|false>: change and confirm
 key() { con "python3 /root/k.py guest type '$1'" >/dev/null; }
 
 echo "===== 0. image"
-pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
+pull_file /boot/config/openraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: no array config"; exit 1; }
 vps "Stop-VM $FR_VM -TurnOff -Force; Set-VMProcessor $FR_VM -Count 4 -ExposeVirtualizationExtensions \$true; Get-VMNetworkAdapter -VMName $FR_VM | Set-VMNetworkAdapter -MacAddressSpoofing On" >/dev/null
 if [ "$SKIP_BUILD" != 1 ]; then
 	make image-dev >"$TMP/build-vm2.log" 2>&1 && make usb-img vhdx >/dev/null 2>&1 || { echo "FAIL: build"; exit 1; }
 	vm_update_boot
-	push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
-	con 'systemctl restart freeraidd; sleep 15; echo ok' >/dev/null
+	push_file "$TMP/array.yaml" /boot/config/openraid.yaml
+	con 'systemctl restart openraidd; sleep 15; echo ok' >/dev/null
 else
 	vps "Start-VM $FR_VM; Start-Sleep 60" >/dev/null
 fi
@@ -64,7 +64,7 @@ PY
 push_file "$TMP/pins.py" /root/pins.py >/dev/null; con 'python3 /root/pins.py' | tail -2
 sleep 40
 key 'root\n'; sleep 3; key 'ip link set eth0 up; udhcpc -q -i eth0; ip -4 -o addr show eth0\n'; sleep 12
-con 'python3 /root/k.py guest shot /run/freeraid/vms/guest/s.png' >/dev/null; pull_file /run/freeraid/vms/guest/s.png "$SHOTS/vm-lan.png"
+con 'python3 /root/k.py guest shot /run/openraid/vms/guest/s.png' >/dev/null; pull_file /run/openraid/vms/guest/s.png "$SHOTS/vm-lan.png"
 GMAC=$(at "$IP" GET /api/v1/vms | sed 's/^HTTP 200 //' | python3 -c "import sys,json; print(json.load(sys.stdin)[0]['mac'].replace(':','-').upper())")
 vps "\$n=Get-NetNeighbor -LinkLayerAddress '$GMAC' -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1; if (\$n) { '  guest at ' + \$n.IPAddress + ', ping from Windows: ' + (Test-Connection \$n.IPAddress -Count 2 -Quiet) } else { '  guest not seen on the LAN' }"
 

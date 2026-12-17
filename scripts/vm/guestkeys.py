@@ -4,7 +4,7 @@ import json, socket, sys, time
 vm, what, arg = sys.argv[1:4]
 for _ in range(50):  # the daemon uses the same socket, one client at a time
     try:
-        s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(f'/run/freeraid/vms/{vm}/qmp.sock')
+        s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(f'/run/openraid/vms/{vm}/qmp.sock')
         f = s.makefile('rw'); f.readline(); break
     except OSError:
         time.sleep(.2)

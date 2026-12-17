@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 type staticLister struct{ disks []storage.Disk }
@@ -52,7 +52,7 @@ func importEnv(t *testing.T) (*Backend, string, *atomic.Int32) {
 	}
 	b := NewWithLister(&staticLister{disks: disks}, time.Minute)
 	b.byIDDir = byID
-	cfgPath := filepath.Join(dir, "freeraid.yaml")
+	cfgPath := filepath.Join(dir, "openraid.yaml")
 	restarts := new(atomic.Int32)
 	base := config.Default()
 	base.Storage.Backend = "host"

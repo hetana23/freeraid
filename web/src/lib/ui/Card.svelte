@@ -20,7 +20,7 @@
 	} = $props();
 
 	const id = $props.id();
-	const key = () => `freeraid.card.${storageKey}.collapsed`;
+	const key = () => `openraid.card.${storageKey}.collapsed`;
 
 	function load(): boolean {
 		if (!storageKey) return defaultCollapsed;

@@ -13,17 +13,17 @@ ssh_try() { # <extra ssh options...>: run "echo ok-from-ssh" as root on the VM
 }
 
 echo "===== 0. new dev image, same array config"
-pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
+pull_file /boot/config/openraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: could not read the array config"; exit 1; }
 vm_update_boot
-push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
-con 'rm -f /boot/config/ssh/authorized_keys; systemctl restart freeraidd; sleep 8; systemctl is-active ssh; head -3 /etc/issue' | tail -4
+push_file "$TMP/array.yaml" /boot/config/openraid.yaml
+con 'rm -f /boot/config/ssh/authorized_keys; systemctl restart openraidd; sleep 8; systemctl is-active ssh; head -3 /etc/issue' | tail -4
 
 echo "===== 1. off by default"
 ssh_try
 
 echo "===== 2. a key from Windows, enabled through the API"
-vps "New-Item -ItemType Directory -Force '$KEYDIR' | Out-Null; Remove-Item '$KEYDIR\\id*' -ErrorAction SilentlyContinue; ssh-keygen.exe -q -t ed25519 -N '\"\"' -C freeraid-e2e -f '$KEYDIR\\id_ed25519'; Test-Path '$KEYDIR\\id_ed25519.pub'"
+vps "New-Item -ItemType Directory -Force '$KEYDIR' | Out-Null; Remove-Item '$KEYDIR\\id*' -ErrorAction SilentlyContinue; ssh-keygen.exe -q -t ed25519 -N '\"\"' -C openraid-e2e -f '$KEYDIR\\id_ed25519'; Test-Path '$KEYDIR\\id_ed25519.pub'"
 PUB=$(vps "Get-Content '$KEYDIR\\id_ed25519.pub'" | tail -1)
 echo "  key: ${PUB:0:40}..."
 echo "  enable without a key (must be refused):"
@@ -47,10 +47,10 @@ FP2=$(con 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub' | tail -1 | cut -d'
 [ "$FP1" = "$FP2" ] && echo "  host key unchanged ($FP1)" || echo "  FAIL: host key changed $FP1 -> $FP2"
 ssh_try -i "$KEYDIR\\id_ed25519"
 
-con 'grep -A1 "^ssh:" /boot/config/freeraid.yaml; systemctl is-active ssh' | tail -3
+con 'grep -A1 "^ssh:" /boot/config/openraid.yaml; systemctl is-active ssh' | tail -3
 echo "===== 4. admin account: SSH with the web UI password"
 ADMIN_PW='Admin-Pass-2026'
-con 'rm -f /boot/config/admin.hash /boot/config/ssh/admin.shadow; systemctl restart freeraidd; sleep 8; echo ok' | tail -1
+con 'rm -f /boot/config/admin.hash /boot/config/ssh/admin.shadow; systemctl restart openraidd; sleep 8; echo ok' | tail -1
 vps "\$b='{\"username\":\"nasadmin\",\"password\":\"$ADMIN_PW\"}'; (Invoke-WebRequest -UseBasicParsing -Method Post -Uri 'http://$(vmip)/api/v1/auth/setup' -ContentType 'application/json' -Body \$b).StatusCode"
 con 'id nasadmin; cut -d: -f1 /boot/config/ssh/admin.shadow; ls /etc/ssh/sshd_config.d/' | tail -3
 vps "Set-Content '$KEYDIR\\askpass.cmd' '@echo $ADMIN_PW'"

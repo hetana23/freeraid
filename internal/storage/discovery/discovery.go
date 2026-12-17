@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // Runner executes a command and returns its stdout. It exists so tests can
@@ -69,11 +69,18 @@ var lsblkArgs = []string{"--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,M
 // systemMounts are mount points that mark the disk holding the OS.
 var systemMounts = []string{"/", "/boot", "/boot/efi", "/usr"}
 
-// BootLabel is the filesystem label of the freeRaid boot disk
+// BootLabel is the filesystem label of the OpenRAID boot disk
 // (docs/ko/design-os-image.md §2). The OS runs from RAM and live-boot
 // unmounts the boot disk after copying the image, so mount points alone
 // cannot identify it — the label can.
-const BootLabel = "FREERAID"
+const BootLabel = "OPENRAID"
+
+// LegacyBootLabel is the label of boot disks made before the rename
+// (freeRaid). They keep it: the kernel options in their boot entries name it.
+const LegacyBootLabel = "FREERAID"
+
+// IsBootLabel reports whether a filesystem label marks the boot disk.
+func IsBootLabel(l string) bool { return l == BootLabel || l == LegacyBootLabel }
 
 // List returns every whole disk (no partitions, loop, zram or optical
 // drives), all as unassigned. Array backends assign roles on top of this.
@@ -159,9 +166,9 @@ func isVirtualName(name string) bool {
 }
 
 // holdsSystem reports whether the device or any partition on it is the
-// freeRaid boot disk (by label) or is mounted at a system path.
+// OpenRAID boot disk (by label) or is mounted at a system path.
 func holdsSystem(dev lsblkDevice) bool {
-	if dev.Label != nil && *dev.Label == BootLabel {
+	if dev.Label != nil && IsBootLabel(*dev.Label) {
 		return true
 	}
 	for _, m := range dev.Mountpoints {

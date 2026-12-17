@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 const lanApp = `services:
@@ -18,7 +18,7 @@ const lanApp = `services:
 networks:
   lan:
     external: true
-x-freeraid:
+x-openraid:
   ports: ["8123"]
 `
 
@@ -27,12 +27,12 @@ const sharedApp = `services:
     image: "jc21/nginx-proxy-manager"
     networks:
       - "default"
-      - "freeraid"
+      - "openraid"
     ports:
       - "8181:81"
     restart: unless-stopped
 networks:
-  freeraid:
+  openraid:
     external: true
 `
 
@@ -58,7 +58,7 @@ func TestLANNetwork(t *testing.T) {
 	for _, n := range e.eng.networks {
 		drivers = append(drivers, n.Name+"="+n.Driver)
 	}
-	if got := strings.Join(drivers, " "); got != "freeraid=bridge lan=macvlan" || e.eng.networks[1].Options["parent"] != "eno1" ||
+	if got := strings.Join(drivers, " "); got != "openraid=bridge lan=macvlan" || e.eng.networks[1].Options["parent"] != "eno1" ||
 		e.eng.networks[1].IPAM.Config[0].IPRange != "192.168.0.240/28" {
 		t.Errorf("networks: %s %+v", got, e.eng.networks)
 	}
@@ -113,7 +113,7 @@ func TestNetworksInTheForm(t *testing.T) {
 		t.Fatalf("shared app: %+v %v", forms, err)
 	}
 	for _, bad := range []string{
-		strings.Replace(sharedApp, "freeraid", "mynet", -1),
+		strings.Replace(sharedApp, "openraid", "mynet", -1),
 		strings.Replace(lanApp, "    external: true", "    driver: macvlan", 1),
 		strings.Replace(lanApp, `ipv4_address: "192.168.0.241"`, "aliases: [x]", 1),
 	} {

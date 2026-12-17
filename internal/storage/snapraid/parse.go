@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Status is what freeRaid needs from `snapraid status`.
+// Status is what OpenRAID needs from `snapraid status`.
 type Status struct {
 	Files            int  // files known to SnapRAID
 	SyncInProgress   bool // parity is incomplete: an interrupted sync must be resumed

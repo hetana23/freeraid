@@ -3,14 +3,14 @@
 # disks of the Hyper-V VM, so the snapraid backend has a real array to read
 # (docs/ko/design-snapraid-backend.md §11 step 1).
 #
-# DESTROYS ALL DATA on every disk except the FREERAID boot disk. Refuses to
+# DESTROYS ALL DATA on every disk except the OPENRAID boot disk. Refuses to
 # run unless the machine looks like the test VM (all disks are "Virtual Disk").
 #
 # Largest disk -> parity (ext4), the rest -> data disks (XFS), labelled
 # FR-PARITY1 / FR-DISK1.. and listed in /root/array.txt as "slot by-id-name".
 set -eu
 
-boot=$(lsblk -no PKNAME /dev/disk/by-label/FREERAID)
+boot=$(lsblk -no PKNAME /dev/disk/by-label/OPENRAID)
 [ -n "$boot" ] || { echo "boot disk not found" >&2; exit 1; }
 
 disks=$(lsblk -dnbo NAME,SIZE,TYPE,MODEL | awk -v b="$boot" '$3=="disk" && $1!=b {print $1":"$2":"$4" "$5}')

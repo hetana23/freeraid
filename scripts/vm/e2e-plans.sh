@@ -10,8 +10,8 @@ mounts() { con 'findmnt -rn -o TARGET | grep /mnt/ | tr "\n" " "; echo' | tail -
 
 echo "===== 0. boot new image"
 vm_update_boot
-push_file scripts/vm/freeraid-test-array.yaml /boot/config/freeraid.yaml
-con 'systemctl restart freeraidd; sleep 10; echo ok' >/dev/null
+push_file scripts/vm/openraid-test-array.yaml /boot/config/openraid.yaml
+con 'systemctl restart openraidd; sleep 10; echo ok' >/dev/null
 echo "  mounts: $(mounts)"
 
 echo "===== 1. planned stop"

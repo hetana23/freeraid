@@ -1,11 +1,11 @@
 package main
 
 // Local commands: they work on this machine's files directly, without the
-// API, so they still help when freeraidd or the network is the problem.
+// API, so they still help when openraidd or the network is the problem.
 //
-//	freeraid network render     write the networkd files from the boot USB (boot)
-//	freeraid console            setup and recovery menu on the monitor (tty1)
-//	freeraid console <action>   reset-network | firewall-off | reset-ports
+//	openraid network render     write the networkd files from the boot USB (boot)
+//	openraid console            setup and recovery menu on the monitor (tty1)
+//	openraid console <action>   reset-network | firewall-off | reset-ports
 
 import (
 	"context"
@@ -14,25 +14,26 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/netconf"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/netconf"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
-const usbConfig = "/boot/config/freeraid.yaml"
+const usbConfig = "/boot/config/openraid.yaml"
 
-// networkRender is run by freeraid-net.service before systemd-networkd.
+// networkRender is run by openraid-net.service before systemd-networkd.
 // A missing or broken USB config leaves only the image's DHCP default.
 func networkRender(cfgPath string) error {
 	dir := filepath.Dir(cfgPath)
 	restoreSettings(dir, eraseSettings(dir))
+	cfgPath, _ = config.Resolve(cfgPath) // a stick from before the rename: freeraid.yaml
 	cfg, err := config.Load(cfgPath, true)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "freeraid: network settings not read, using DHCP:", err)
+		fmt.Fprintln(os.Stderr, "openraid: network settings not read, using DHCP:", err)
 		cfg = config.Default()
 	}
 	if err := cfg.System.Network.Validate(); err != nil {
-		fmt.Fprintln(os.Stderr, "freeraid: network settings invalid, using DHCP:", err)
+		fmt.Fprintln(os.Stderr, "openraid: network settings invalid, using DHCP:", err)
 		cfg.System.Network = config.NetworkConfig{}
 	}
 	return netconf.WriteFiles(netconf.Dir, cfg.System.Network)
@@ -82,11 +83,11 @@ func setNetwork(cfgPath string, n config.NetworkConfig) error {
 			return err
 		}
 	}
-	return run("systemctl", "restart", "freeraidd.service") // it keeps the settings in memory
+	return run("systemctl", "restart", "openraidd.service") // it keeps the settings in memory
 }
 
 func firewallOff() error {
-	r, err := sysexec.Run(context.Background(), "nft", "delete", "table", "inet", "freeraid")
+	r, err := sysexec.Run(context.Background(), "nft", "delete", "table", "inet", "openraid")
 	if err == nil && r.ExitCode != 0 && !strings.Contains(string(r.Output), "No such file") {
 		err = fmt.Errorf("nft: %s", strings.TrimSpace(string(r.Output)))
 	}
@@ -102,10 +103,11 @@ func resetPorts(cfgPath string) error {
 	if err := config.Save(cfgPath, cfg); err != nil {
 		return err
 	}
-	return run("systemctl", "restart", "freeraidd.service")
+	return run("systemctl", "restart", "openraidd.service")
 }
 
 func consoleAction(cfgPath, action string) error {
+	cfgPath, _ = config.Resolve(cfgPath)
 	switch action {
 	case "reset-network":
 		return resetNetwork(cfgPath)

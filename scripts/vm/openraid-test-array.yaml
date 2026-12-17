@@ -1,9 +1,9 @@
-# freeraid.yaml for the Hyper-V test VM (array from prepare-test-array.sh).
+# openraid.yaml for the Hyper-V test VM (array from prepare-test-array.sh).
 # The disk ids are those of the VM's data disks; after recreating the VM,
 # run prepare-test-array.sh again and copy the ids it prints.
 server:
   listen: ":80"
-  web_dir: "/usr/share/freeraid/web"
+  web_dir: "/usr/share/openraid/web"
   # TEST VM ONLY: lets the Windows host call write APIs (no login yet).
   allow_remote_changes: true
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # VM end-to-end test of the SSD cache pool (docs/ko/design-cache-pool.md):
 #  1. hot-add two virtual disks, make a one-disk XFS cache: mount unit,
-#     default folders, freeRaid's system data moved onto the cache
+#     default folders, OpenRAID's system data moved onto the cache
 #  2. a cache share over SMB from Windows: the file lands on /mnt/cache,
 #     not on the array disks
 #  3. removing the cache is refused while a cache share exists; then removed
@@ -58,14 +58,14 @@ for d in json.load(sys.stdin):
 restarted() { sleep 25; for i in $(seq 1 20); do api /api/v1/health 2>/dev/null | grep -q ok && return; sleep 3; done; }
 
 echo "===== 0. new image, same array config"
-pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
+pull_file /boot/config/openraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: could not read the array config"; exit 1; }
 grep -q 'tls_listen' "$TMP/array.yaml" && export FR_SCHEME=https
 if [ "$SKIP_BUILD" != 1 ]; then
 	make image-dev >"$TMP/build-cache.log" 2>&1 && make usb-img vhdx >/dev/null 2>&1 || { echo "FAIL: build (see $TMP/build-cache.log)"; exit 1; }
 	vm_update_boot
-	push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
-	con 'systemctl restart freeraidd; sleep 12; echo ok' >/dev/null
+	push_file "$TMP/array.yaml" /boot/config/openraid.yaml
+	con 'systemctl restart openraidd; sleep 12; echo ok' >/dev/null
 fi
 con 'echo "fstrim.timer: $(systemctl is-enabled fstrim.timer) $(systemctl is-active fstrim.timer)"' | tail -1
 if api /api/v1/array | grep -q '"cache":{'; then
@@ -92,7 +92,7 @@ planapply cache-create "{\"devices\":[\"$D1\"],\"filesystem\":\"xfs\"}"
 restarted
 arraystate
 cachedisks
-con 'findmnt -n -o SOURCE,FSTYPE,OPTIONS /mnt/cache; ls /mnt/cache; ls /mnt/cache/system; stat -c "%U:%G %a %n" /mnt/cache/appdata; grep -A3 "cache:" /boot/config/freeraid.yaml'
+con 'findmnt -n -o SOURCE,FSTYPE,OPTIONS /mnt/cache; ls /mnt/cache; ls /mnt/cache/system; stat -c "%U:%G %a %n" /mnt/cache/appdata; grep -A3 "cache:" /boot/config/openraid.yaml'
 
 echo "===== 2. cache share over SMB"
 api_call POST /api/v1/share-users "{\"name\":\"alice\",\"password\":\"$PW\"}" | cut -c1-120
@@ -112,7 +112,7 @@ api_call DELETE /api/v1/shares/fast | cut -c1-80
 planapply cache-remove '{}'
 restarted
 arraystate
-con 'findmnt /mnt/cache || echo "  /mnt/cache not mounted"; ls /run/systemd/system/ | grep -c mnt-cache; grep -c "cache:" /boot/config/freeraid.yaml; ls /boot/config/system 2>/dev/null | head -3'
+con 'findmnt /mnt/cache || echo "  /mnt/cache not mounted"; ls /run/systemd/system/ | grep -c mnt-cache; grep -c "cache:" /boot/config/openraid.yaml; ls /boot/config/system 2>/dev/null | head -3'
 
 echo "===== 4. two-disk btrfs mirror (different sizes: expect the size warning)"
 planapply cache-create "{\"devices\":[\"$D1\",\"$D2\"]}"

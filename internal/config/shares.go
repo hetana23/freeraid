@@ -80,7 +80,7 @@ func (s Share) Path() string {
 
 var diskNameRE = regexp.MustCompile(`^disk[1-9][0-9]?$`)
 
-// Top-level folders a share may not serve: freeRaid's own (apps, VMs)
+// Top-level folders a share may not serve: OpenRAID's own (apps, VMs)
 // and Synology's internal ones (@appstore, @docker ...).
 var (
 	reservedArrayFolders = []string{"system"}
@@ -132,12 +132,12 @@ const (
 var (
 	shareNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 	userNameRE  = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
-	// Names Samba treats specially or freeRaid uses itself.
+	// Names Samba treats specially or OpenRAID uses itself.
 	reservedShares = []string{"global", "homes", "printers", "print$", "ipc$", "system"}
-	// Accounts that exist on every Debian system or matter to freeRaid.
+	// Accounts that exist on every Debian system or matter to OpenRAID.
 	reservedUsers = []string{"root", "nobody", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail",
 		"news", "uucp", "proxy", "www-data", "backup", "list", "irc", "_apt", "messagebus", "systemd-network",
-		"systemd-resolve", "systemd-timesync", "sshd", "avahi", "admin", "administrator", "guest", "users", "freeraid", "freeraid-guest"}
+		"systemd-resolve", "systemd-timesync", "sshd", "avahi", "admin", "administrator", "guest", "users", "openraid", "openraid-guest", "freeraid", "freeraid-guest"}
 )
 
 // ValidShareName reports whether n can name a share (and its pool folder).

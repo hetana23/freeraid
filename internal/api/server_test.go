@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/inventory"
-	"github.com/freeraid/freeraid/internal/jobs"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/storage/mock"
+	"github.com/openraid/openraid/internal/inventory"
+	"github.com/openraid/openraid/internal/jobs"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage/mock"
 )
 
 func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {

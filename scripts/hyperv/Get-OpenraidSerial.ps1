@@ -3,12 +3,12 @@
   Capture a Hyper-V VM's COM1 output (named pipe) for a number of seconds.
 
 .DESCRIPTION
-  Connects to the pipe configured by New-FreeraidVM.ps1 and writes everything
+  Connects to the pipe configured by New-OpenraidVM.ps1 and writes everything
   received to stdout (and optionally a file). Connect before or right after
   Start-VM to see the whole boot.
 
 .EXAMPLE
-  .\Get-FreeraidSerial.ps1 -Seconds 90 -OutFile C:\freeraid-dev\serial.log
+  .\Get-OpenraidSerial.ps1 -Seconds 90 -OutFile C:\freeraid-dev\serial.log
 #>
 [CmdletBinding()]
 param(

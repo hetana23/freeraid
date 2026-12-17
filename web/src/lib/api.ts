@@ -1,4 +1,4 @@
-// Typed client for the freeraidd REST API. Types mirror internal/storage and
+// Typed client for the openraidd REST API. Types mirror internal/storage and
 // internal/api in the Go code; keep them in sync when the API changes.
 
 export type DiskRole = 'parity' | 'data' | 'cache' | 'unassigned';
@@ -376,7 +376,7 @@ export interface AppForm {
 	webui?: string; // http://[IP]:[PORT:8080]/admin
 	after?: string[] | null; // apps to start first
 	delay?: number; // seconds to wait after starting it
-	shared?: boolean; // apps find it by name (the freeraid network)
+	shared?: boolean; // apps find it by name (the openraid network)
 }
 
 // Array behaviour (docs/ko/design-settings.md §7); effective values.

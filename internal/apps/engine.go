@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Container is the part of the Engine API's container list freeRaid uses.
+// Container is the part of the Engine API's container list OpenRAID uses.
 type Container struct {
 	ID     string            `json:"Id"`
 	Names  []string          `json:"Names"` // "/gluetun"
@@ -111,7 +111,7 @@ func (e *SocketEngine) post(ctx context.Context, path string) error {
 	return nil
 }
 
-// ImageInfo is the part of an image inspect freeRaid uses.
+// ImageInfo is the part of an image inspect OpenRAID uses.
 type ImageInfo struct {
 	ID          string   `json:"Id"`
 	RepoDigests []string `json:"RepoDigests"`
@@ -190,7 +190,7 @@ type Usage struct {
 	StartedAt  string // RFC 3339
 }
 
-// Network is the part of a network inspect freeRaid uses.
+// Network is the part of a network inspect OpenRAID uses.
 type Network struct {
 	Name    string            `json:"Name"`
 	Driver  string            `json:"Driver"`

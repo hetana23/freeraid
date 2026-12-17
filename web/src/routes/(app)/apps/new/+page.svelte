@@ -503,7 +503,7 @@
 							<div class="f">
 								<span class="lab">다른 앱</span>
 								<label class="check"><input type="checkbox" bind:checked={c.shared} /> 다른 앱이 이름({cur < 0 ? name.trim() || '앱 이름' : c.name}-…)으로 이 앱을 찾을 수 있게</label>
-								<small>freeRaid 공용 네트워크에도 연결합니다. 이 설정을 켠 앱끼리는 서로의 컨테이너 이름으로 접속합니다 (예: 역방향 프록시, 데이터베이스).</small>
+								<small>OpenRAID 공용 네트워크에도 연결합니다. 이 설정을 켠 앱끼리는 서로의 컨테이너 이름으로 접속합니다 (예: 역방향 프록시, 데이터베이스).</small>
 							</div>
 						{/if}
 						{#if host}
@@ -571,7 +571,7 @@
 									<input id="env{i}" type={secret(e.name) ? 'password' : 'text'} bind:value={e.value} placeholder={e.need ? '꼭 채워야 합니다' : '값'} spellcheck="false" autocomplete="off" />
 									{#if !e.known || advanced}<button type="button" class="x" aria-label="변수 빼기" onclick={() => c.env.splice(i, 1)}><X /></button>{/if}
 								</div>
-								<small>{auto[e.name] ? 'freeRaid 가 채웁니다. 그대로 두세요.' : plain(e.desc ?? '') || '앱에 전하는 값입니다.'}</small>
+								<small>{auto[e.name] ? 'OpenRAID 가 채웁니다. 그대로 두세요.' : plain(e.desc ?? '') || '앱에 전하는 값입니다.'}</small>
 							</div>
 						{/if}
 					{/each}

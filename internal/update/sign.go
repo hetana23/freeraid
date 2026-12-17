@@ -10,7 +10,7 @@ import (
 )
 
 // Keys are the update signing keys this image trusts: base64 raw ed25519
-// public keys, one per *.pub file (e.g. /usr/share/freeraid/update-keys).
+// public keys, one per *.pub file (e.g. /usr/share/openraid/update-keys).
 func LoadKeys(dir string) ([]ed25519.PublicKey, error) {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.pub"))
 	var keys []ed25519.PublicKey

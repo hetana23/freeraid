@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")

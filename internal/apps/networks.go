@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 // Networks apps can join besides their own (docs/ko/design-docker.md §4):
@@ -20,11 +20,11 @@ import (
 //     settings. It is reached at that address on every port, without the
 //     NAS's firewall, and the NAS itself cannot reach it (macvlan).
 const (
-	SharedNetwork = "freeraid"
+	SharedNetwork = "openraid"
 	LANNetwork    = "lan"
 )
 
-const managedLabel = "org.freeraid.managed"
+const managedLabel = "org.openraid.managed"
 
 // ensureNetworks makes the networks match the settings. A LAN network in
 // use is not changed under its apps.

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 // Placement rules (docs/ko/design-shares.md §6.4). The pool's default

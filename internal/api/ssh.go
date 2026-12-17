@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/freeraid/freeraid/internal/sshsvc"
+	"github.com/openraid/openraid/internal/sshsvc"
 )
 
 func (s *Server) routeSSH() {

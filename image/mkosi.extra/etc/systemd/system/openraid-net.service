@@ -10,7 +10,7 @@ Wants=network-pre.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/bin/freeraid network render
+ExecStart=/usr/bin/openraid network render
 # Never block networking: a failure means DHCP.
 SuccessExitStatus=1
 

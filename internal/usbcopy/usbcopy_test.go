@@ -32,13 +32,13 @@ func save(t *testing.T, a Area, dir string, want bool) {
 
 func TestSaveAndRestore(t *testing.T) {
 	a, dir := area(t), filepath.Join(t.TempDir(), "config")
-	put(t, filepath.Join(dir, "freeraid.yaml"), "one")
+	put(t, filepath.Join(dir, "openraid.yaml"), "one")
 	save(t, a, dir, false) // no account yet
 	put(t, filepath.Join(dir, "admin.hash"), "hash")
 	put(t, filepath.Join(dir, "ssh/key"), "key")
 	save(t, a, dir, true)
 	save(t, a, dir, false) // unchanged
-	put(t, filepath.Join(dir, "freeraid.yaml"), "two")
+	put(t, filepath.Join(dir, "openraid.yaml"), "two")
 	save(t, a, dir, true)
 
 	if did, err := a.Restore(dir); did || err != nil { // has settings
@@ -52,7 +52,7 @@ func TestSaveAndRestore(t *testing.T) {
 		if did, err := a.Restore(fresh); !did || err != nil {
 			t.Fatal(did, err)
 		}
-		b, _ := os.ReadFile(filepath.Join(fresh, "freeraid.yaml"))
+		b, _ := os.ReadFile(filepath.Join(fresh, "openraid.yaml"))
 		k, _ := os.ReadFile(filepath.Join(fresh, "ssh/key"))
 		if string(b) != want || string(k) != "key" {
 			t.Fatalf("%s %s", b, k)

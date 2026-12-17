@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The folder a share serves: "" is the folder named like the share,
 	// otherwise a folder inside the shares such as data/movie. Synology's
-	// internal folders (@appstore, #recycle) and freeRaid's own (system/, and on
+	// internal folders (@appstore, #recycle) and OpenRAID's own (system/, and on
 	// the SSD pool appdata/ domains/ isos/) are hidden.
 	import { api } from '#lib/api.ts';
 	import Button from '#lib/ui/Button.svelte';

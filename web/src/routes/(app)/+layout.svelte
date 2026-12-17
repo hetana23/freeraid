@@ -127,7 +127,7 @@
 </script>
 
 <svelte:head>
-	<title>{system.data?.hostname ?? 'freeRaid'} · freeRaid</title>
+	<title>{system.data?.hostname ?? 'OpenRAID'} · OpenRAID</title>
 </svelte:head>
 
 <svelte:window
@@ -154,7 +154,7 @@
 <div class="shell">
 	<header class="header">
 		<div class="header__inner">
-			<a href="/" class="brand" aria-label="freeRaid 대시보드">
+			<a href="/" class="brand" aria-label="OpenRAID 대시보드">
 				<span class="logo" aria-hidden="true">fR</span>
 			</a>
 			<div class="server">

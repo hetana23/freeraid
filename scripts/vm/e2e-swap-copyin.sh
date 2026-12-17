@@ -34,8 +34,8 @@ newdisk() { api /api/v1/disks | python3 -c "import sys,json; print([d['id'] for 
 
 echo "===== 0. boot with a 1 parity + 3 data array"
 vm_update_boot
-push_file scripts/vm/freeraid-test-array.yaml /boot/config/freeraid.yaml
-con 'systemctl restart freeraidd; sleep 10; echo ok' >/dev/null
+push_file scripts/vm/openraid-test-array.yaml /boot/config/openraid.yaml
+con 'systemctl restart openraidd; sleep 10; echo ok' >/dev/null
 con 'mkdir -p /mnt/disk1/photos /mnt/disk2/music && head -c 200M /dev/urandom > /mnt/disk1/photos/a.bin && head -c 150M /dev/urandom > /mnt/disk2/music/b.bin && echo files ok' | tail -1
 apipost /api/v1/storage/sync '{}' >/dev/null; vm_wait_job
 arr | head -2
@@ -53,7 +53,7 @@ planapply parity-swap "{\"slot\":\"parity1\",\"id\":\"$NEW\",\"reuseOld\":true}"
 api /api/v1/jobs | python3 -c "import sys,json; [print('   log:', l) for l in (json.load(sys.stdin)[0].get('log') or [])[-8:]]"
 sleep 25 # restart into the new layout
 echo "  mounts: $(mounts)"
-con 'grep -A6 "parity:" /boot/config/freeraid.yaml | head -12; lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS | grep -E "sd[a-z]1"; cd /mnt/parity1 && sed "s#/mnt/parity1/##" /boot/parity.md5 | md5sum -c; grep What= /run/systemd/system/mnt-user.mount'
+con 'grep -A6 "parity:" /boot/config/openraid.yaml | head -12; lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS | grep -E "sd[a-z]1"; cd /mnt/parity1 && sed "s#/mnt/parity1/##" /boot/parity.md5 | md5sum -c; grep What= /run/systemd/system/mnt-user.mount'
 arr
 
 echo "===== A3. parity still valid: full snapraid check, then sync"

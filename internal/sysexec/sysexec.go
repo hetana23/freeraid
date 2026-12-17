@@ -1,4 +1,4 @@
-// Package sysexec is the only way freeRaid runs system commands that change
+// Package sysexec is the only way OpenRAID runs system commands that change
 // or inspect storage (docs/ko/design-snapraid-backend.md §8). Commands not on
 // the allow list cannot be run at all, which keeps a bug or a bad request from
 // reaching tools like mkfs before the plan/confirm flow exists.
@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-// allowed lists the executables freeraidd may run. The destructive ones
+// allowed lists the executables openraidd may run. The destructive ones
 // (wipefs, sgdisk, mkfs.*) are only reached through a confirmed plan
 // (create array), which checks the target disks twice before use.
 var allowed = map[string]bool{

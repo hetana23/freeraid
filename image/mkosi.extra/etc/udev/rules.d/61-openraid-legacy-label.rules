@@ -1,0 +1,6 @@
+# A boot USB made before the rename to OpenRAID is labelled FREERAID. Give it
+# the new name too, so boot.mount and everything else that looks for
+# /dev/disk/by-label/OPENRAID finds it. Its own label is not changed: the
+# kernel options in its boot entries (and an older version in the other
+# A/B slot) still name FREERAID.
+SUBSYSTEM=="block", ENV{ID_FS_LABEL}=="FREERAID", ENV{ID_FS_TYPE}=="vfat", SYMLINK+="disk/by-label/OPENRAID"

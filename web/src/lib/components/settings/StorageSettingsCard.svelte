@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Array behaviour: sync/scrub schedules, sync guard, spin down, advanced
-	// pool options (docs/ko/design-settings.md §7). Saving restarts freeraidd.
+	// pool options (docs/ko/design-settings.md §7). Saving restarts openraidd.
 	import { api, type StorageSettings } from '#lib/api.ts';
 	import { useArray, useDisks } from '#lib/live.svelte.ts';
 	import Card from '#lib/ui/Card.svelte';

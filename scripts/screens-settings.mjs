@@ -1,5 +1,5 @@
-// Usage: node scripts/screens-settings.mjs docs/ko/screens/settings  (needs a local freeraidd on :8087 with the mock backend and an admin set up)
-// Screenshot every settings section of a local freeraidd (mock backend) with
+// Usage: node scripts/screens-settings.mjs docs/ko/screens/settings  (needs a local openraidd on :8087 with the mock backend and an admin set up)
+// Screenshot every settings section of a local openraidd (mock backend) with
 // Chrome DevTools Protocol. Endpoints only the installed OS serves are
 // answered with sample data (labelled in the report).
 import { spawn } from 'node:child_process';
@@ -17,7 +17,7 @@ const fakes = {
 	'/api/v1/system/update': {
 		running: { slot: 'a', version: '0.4.0', serial: 41, state: 'good', triesLeft: 0 },
 		other: { slot: 'b', version: '0.3.2', serial: 38, state: 'good', triesLeft: 0 },
-		source: 'https://updates.example/freeraid/index.json', disabled: '', checkedAt: now, checkError: '',
+		source: 'https://updates.example/openraid/index.json', disabled: '', checkedAt: now, checkError: '',
 		available: { version: '0.4.1', serial: 42, date: now, notes: 'Samba 보안 업데이트, 디스크 화면 개선', security: true },
 		staged: false
 	},

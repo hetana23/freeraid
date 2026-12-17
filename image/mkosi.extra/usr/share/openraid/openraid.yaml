@@ -1,4 +1,4 @@
-# Built-in defaults. Copied to /boot/config/freeraid.yaml on first boot and
+# Built-in defaults. Copied to /boot/config/openraid.yaml on first boot and
 # used directly only when the boot USB's settings are missing or broken.
 # Real disks are listed read-only; nothing is assigned or formatted.
 server:
@@ -6,7 +6,7 @@ server:
   # HTTPS with a self-signed certificate (kept on the boot USB); plain HTTP
   # from other machines is redirected here.
   tls_listen: ":443"
-  web_dir: "/usr/share/freeraid/web"
+  web_dir: "/usr/share/openraid/web"
 
 storage:
   backend: host

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 type fakeEngine struct {
@@ -191,10 +191,10 @@ func TestCheck(t *testing.T) {
 		"privileged":      {"services:\n  a:\n    image: x\n    privileged: true\n", nil, []string{"privileged"}},
 		"docker socket":   {"services:\n  a:\n    image: x\n    volumes: [\"/var/run/docker.sock:/var/run/docker.sock\"]\n", nil, []string{"Docker 소켓"}},
 		"host path":       {"services:\n  a:\n    image: x\n    volumes: [{type: bind, source: /etc, target: /h}]\n", nil, []string{"/etc"}},
-		"host network":    {"services:\n  a:\n    image: x\n    network_mode: host\n", nil, []string{"host", "x-freeraid"}},
-		"host declared":   {"services:\n  a:\n    image: x\n    network_mode: host\nx-freeraid: {ports: [8123, \"1900/udp\"]}\n", nil, []string{"host"}},
-		"host clash":      {"services:\n  a:\n    image: x\n    network_mode: host\nx-freeraid: {ports: [445]}\n", []string{"SMB"}, []string{"host"}},
-		"host bad port":   {"services:\n  a:\n    image: x\n    network_mode: host\nx-freeraid: {ports: [web]}\n", []string{"x-freeraid"}, []string{"host"}},
+		"host network":    {"services:\n  a:\n    image: x\n    network_mode: host\n", nil, []string{"host", "x-openraid"}},
+		"host declared":   {"services:\n  a:\n    image: x\n    network_mode: host\nx-openraid: {ports: [8123, \"1900/udp\"]}\n", nil, []string{"host"}},
+		"host clash":      {"services:\n  a:\n    image: x\n    network_mode: host\nx-openraid: {ports: [445]}\n", []string{"SMB"}, []string{"host"}},
+		"host bad port":   {"services:\n  a:\n    image: x\n    network_mode: host\nx-openraid: {ports: [web]}\n", []string{"x-openraid"}, []string{"host"}},
 		"fine":            {"services:\n  a:\n    image: x\n    ports: [\"8090:80\", 9000]\n    volumes: [\"./cfg:/cfg\", \"data:/data\", \"/mnt/cache/appdata/a:/x\"]\n", nil, nil},
 		"dup in one file": {"services:\n  a:\n    image: x\n    ports: [\"8090:80\"]\n  b:\n    image: y\n    ports: [\"8090:81\"]\n", []string{"같이"}, nil},
 	}
@@ -474,7 +474,7 @@ func TestBackupStopsCopiesAndPrunes(t *testing.T) {
 
 func TestSettingsSave(t *testing.T) {
 	e := newEnv(t)
-	cfgPath := filepath.Join(t.TempDir(), "freeraid.yaml")
+	cfgPath := filepath.Join(t.TempDir(), "openraid.yaml")
 	if err := config.Save(cfgPath, config.Default()); err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +507,7 @@ func TestExposed(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	e.m.Create(ctx, Input{Name: "web", Compose: whoami}, false)
-	host := "services:\n  a:\n    image: x\n    network_mode: host\nx-freeraid: {ports: [8123, \"1900/udp\"]}\n"
+	host := "services:\n  a:\n    image: x\n    network_mode: host\nx-openraid: {ports: [8123, \"1900/udp\"]}\n"
 	if err := e.m.Create(ctx, Input{Name: "ha", Compose: host}, true); err != nil {
 		t.Fatal(err)
 	}

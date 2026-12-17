@@ -27,9 +27,9 @@ OS 는 매 부팅 이미지 그대로 돌아오므로, 남겨야 하는 것은 �
 
 | 데이터 | 위치 | 비고 |
 |---|---|---|
-| 공유·사용자 목록 | `/boot/config/freeraid.yaml` 의 `shares:`, `share_users:` | 다른 설정과 같은 안전한 저장 (새 파일 → fsync → `.bak` → 교체) |
+| 공유·사용자 목록 | `/boot/config/openraid.yaml` 의 `shares:`, `share_users:` | 다른 설정과 같은 안전한 저장 (새 파일 → fsync → `.bak` → 교체) |
 | 비밀번호 (NT 해시) | `/boot/config/samba/smbpasswd` | Samba 의 smbpasswd 형식. 평문은 어디에도 저장하지 않음. 파일 권한 0600 (FAT32 라 실제로는 마운트 옵션으로 root 전용) |
-| `smb.conf` | `/etc/samba/smb.conf` (RAM) | 매 부팅·변경 때 freeraid.yaml 로 다시 생성 |
+| `smb.conf` | `/etc/samba/smb.conf` (RAM) | 매 부팅·변경 때 openraid.yaml 로 다시 생성 |
 | 리눅스 계정 | RAM (`/etc/passwd`) | Samba 사용자는 리눅스 계정이 있어야 함 → 부팅 때 `useradd --system --no-create-home --shell /usr/sbin/nologin` 으로 다시 만든다. 로그인은 불가 |
 
 ## 4. 설정 예
@@ -69,7 +69,7 @@ shares:
 
 - Windows 호스트에서 `net use` 로 비공개 공유 접속·쓰기, 틀린 비밀번호 거부(오류 86), 공개 공유는 Windows 가 게스트 접속을 막아 계정 입력을 요구(예상대로 — §2 결정의 근거), 어레이 정지 → smbd 정지, 시작 → 다시 켜짐, 재부팅 후 계정·비밀번호 유지, 비밀번호 변경, 공유 삭제 후 파일 유지
 - **이미 있던 폴더**(가져오기·직접 만든 폴더, root 소유 755)를 공유하면 SMB 쓰기가 거부됐다 → 공유를 만들 때 기존 폴더는 백그라운드에서 nobody:users, 폴더 775 / 파일 664(실행 비트 유지)로 정리
-- 사용자를 지워도 리눅스 계정이 재부팅 전까지 남아 같은 이름을 다시 만들 수 없었다 → 삭제 때 계정도 지우고, freeRaid 가 만든 계정(홈 `/nonexistent`, 그룹 users)은 이름 재사용 허용
+- 사용자를 지워도 리눅스 계정이 재부팅 전까지 남아 같은 이름을 다시 만들 수 없었다 → 삭제 때 계정도 지우고, OpenRAID 가 만든 계정(홈 `/nonexistent`, 그룹 users)은 이름 재사용 허용
 - Debian 13 에는 `wsdd` 패키지가 없다 → `wsdd2` 사용. 검색 서비스가 실패해도 공유·어레이 정지는 막지 않음
 
 ## 6.1 휴지통 (2026-12-16)
@@ -87,10 +87,10 @@ shares:
 
 - 공유마다 `nfs: ro|rw` 로 켠다 (기본 꺼짐). 접속할 수 있는 주소는 `nfs_hosts` (IP·네트워크), 비우면 사설망 전체 (10/8, 172.16/12, 192.168/16)
 - NFS 에는 비밀번호가 없어 사용자 권한이 적용되지 않는다. 화면에서 경고한다. 모든 접속을 nobody:users 로 바꿔 (`all_squash`) SMB 의 `force user` 와 같은 소유자로 쓴다
-- freeraidd 가 `/etc/exports.d/freeraid.exports` 를 쓰고 `exportfs -ra`. NFS 공유가 있을 때만 nfs-server 를 켜고, 어레이를 멈출 때 먼저 끈다
+- openraidd 가 `/etc/exports.d/openraid.exports` 를 쓰고 `exportfs -ra`. NFS 공유가 있을 때만 nfs-server 를 켜고, 어레이를 멈출 때 먼저 끈다
 - mergerfs(FUSE)는 NFS 가 쓸 장치 번호가 없어 `fsid=` 를 폴더 경로의 해시로 준다 (재시작해도 같아 클라이언트가 끊기지 않음)
 - NFSv3 도우미의 포트를 고정해 방화벽이 열 수 있게 한다: 111, 2049, 20048(mountd), 32765(statd), 32768(lockd)
-- **NFSv3 만** 쓴다 (`nfs.conf` `[nfsd] vers4=n`). v4 는 서버의 `/` 부터 경로를 찾는데, freeRaid 의 `/` 는 RAM 위 overlay 라 내보낼 수 없어 "No such file or directory" 로 실패하고, 리눅스 클라이언트는 그때 v3 으로 넘어가지 않는다. v4 를 끄면 클라이언트가 스스로 v3 을 쓴다 (실기기 확인 2026-12-16: 기본 옵션 마운트 → vers=3, 읽기·쓰기, /mnt/user 에서 198MB/s)
+- **NFSv3 만** 쓴다 (`nfs.conf` `[nfsd] vers4=n`). v4 는 서버의 `/` 부터 경로를 찾는데, OpenRAID 의 `/` 는 RAM 위 overlay 라 내보낼 수 없어 "No such file or directory" 로 실패하고, 리눅스 클라이언트는 그때 v3 으로 넘어가지 않는다. v4 를 끄면 클라이언트가 스스로 v3 을 쓴다 (실기기 확인 2026-12-16: 기본 옵션 마운트 → vers=3, 읽기·쓰기, /mnt/user 에서 198MB/s)
 - 풀(mergerfs)은 `noforget` 으로 마운트한다 (오래 마운트한 NFS 클라이언트의 "stale file handle" 방지)
 
 ## 6.4 디스크 배치 규칙 (2026-12-16)

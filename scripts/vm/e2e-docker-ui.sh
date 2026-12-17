@@ -16,7 +16,7 @@ cp "$FR_WSL_DIR"/ui/*.png "$OUT/"
 echo "== automatic update"
 a() { at "$IP" "$1" "/api/v1/apps$2" "${3:-}"; }
 # An older nginx under the newer one's name: what an outdated app looks like.
-cat >/tmp/freeraid-tag.py <<'P'
+cat >/tmp/openraid-tag.py <<'P'
 import http.client, socket, sys, json
 class C(http.client.HTTPConnection):
     def connect(self):
@@ -28,14 +28,14 @@ if sys.argv[1] == 'prepare':
 print('nginx:alpine', json.loads(call('GET', '/images/nginx:alpine/json')[1])['Id'][7:19],
       'running', [c['ImageID'][7:19] for c in json.loads(call('GET', '/containers/json')[1]) if c['Names'] == ['/old-old-1']])
 P
-push_file /tmp/freeraid-tag.py /run/tag.py; rm /tmp/freeraid-tag.py
+push_file /tmp/openraid-tag.py /run/tag.py; rm /tmp/openraid-tag.py
 con 'python3 /run/tag.py prepare' | tail -2
 a POST '' '{"name":"old","compose":"services:\n  old:\n    image: \"nginx:alpine\"\n    ports:\n      - \"8099:80\"\n    restart: unless-stopped\n"}' | cut -c1-100
 sleep 20
 MIN=$(con 'date -d "+2 minutes" "+%M %H"' | tail -1 | tr -d '\r')
 a PUT /settings "{\"updateCheck\":\"$(echo "$MIN" | sed 's/0\([0-9]\)/\1/g') * * *\",\"autoUpdate\":true}" | cut -c1-80
 sleep 200
-con 'python3 /run/tag.py show; journalctl -u freeraidd --since -5min --no-pager | grep -i "update" | tail -3' | tail -4
+con 'python3 /run/tag.py show; journalctl -u openraidd --since -5min --no-pager | grep -i "update" | tail -3' | tail -4
 R=$(a GET ''); echo "$R" | grep -q '"name":"old".*"state":"running"' && echo "   ok: running after the update" || echo "   FAIL: $(echo "$R" | cut -c1-500)"
 a PUT /settings '{"updateCheck":"30 3 * * *","autoUpdate":false}' | cut -c1-80
 for n in old "$1"; do a DELETE "/$n?data=1" | cut -c1-60; done

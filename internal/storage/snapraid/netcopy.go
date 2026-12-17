@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // OpNetCopyIn copies a shared folder of another computer or NAS (SMB) into
@@ -78,7 +78,7 @@ func login(token string) (netLogin, bool) {
 // credFile writes a cifs credentials file (0600, in /run) and returns its
 // path and a function that removes it.
 func (b *Backend) credFile(l netLogin) (string, func(), error) {
-	dir := b.root + "/run/freeraid/netcopy"
+	dir := b.root + "/run/openraid/netcopy"
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", nil, err
 	}
@@ -182,7 +182,7 @@ func (b *Backend) applyNetCopy(ctx context.Context, p storage.Plan, report func(
 	mnt := path.Join(importMountRoot, "net-"+regexp.MustCompile(`[^A-Za-z0-9]+`).ReplaceAllString(host+"-"+nc.Share, "_"))
 	opts := "ro,credentials=" + cred + ",iocharset=utf8,noserverino,nobrl,file_mode=0444,dir_mode=0555"
 	unit := File{Path: path.Join(UnitDir, MountUnitName(mnt)), Content: header + fmt.Sprintf(`[Unit]
-Description=freeRaid network import source (read-only)
+Description=OpenRAID network import source (read-only)
 DefaultDependencies=no
 
 [Mount]

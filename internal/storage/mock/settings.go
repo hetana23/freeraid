@@ -3,8 +3,8 @@ package mock
 import (
 	"sync"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // In-memory array settings, so the settings page works in development.

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // OpCopyIn copies the files of a disk that is not part of the array (a
@@ -212,7 +212,7 @@ func (b *Backend) applyCopyIn(ctx context.Context, p storage.Plan, report func(s
 	}
 	ro := readOnlyMounts[c.part.FSType]
 	unit := File{Path: path.Join(UnitDir, MountUnitName(c.mount)), Content: header + fmt.Sprintf(`[Unit]
-Description=freeRaid import source %s (read-only)
+Description=OpenRAID import source %s (read-only)
 DefaultDependencies=no
 
 [Mount]
@@ -347,7 +347,7 @@ func (b *Backend) rsyncInto(ctx context.Context, disks []string, src, dest strin
 	return nil
 }
 
-const partialDir = ".freeraid-partial"
+const partialDir = ".openraid-partial"
 
 var reReadError = regexp.MustCompile(`read errors mapping "(.+)": `)
 

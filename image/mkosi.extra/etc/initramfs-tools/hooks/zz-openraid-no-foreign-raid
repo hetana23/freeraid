@@ -1,5 +1,5 @@
 #!/bin/sh
-# freeRaid: keep md/LVM auto-assembly out of the initrd as well, so disks
+# OpenRAID: keep md/LVM auto-assembly out of the initrd as well, so disks
 # from a Synology (md RAID + LVM) attached at boot are never assembled or
 # activated read-write (docs/ko/design-migration.md §4).
 [ "$1" = prereqs ] && exit 0

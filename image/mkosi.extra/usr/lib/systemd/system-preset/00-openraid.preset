@@ -1,7 +1,7 @@
-# freeRaid service defaults. mkosi runs `systemctl preset-all` after
+# OpenRAID service defaults. mkosi runs `systemctl preset-all` after
 # mkosi.postinst, so on/off decisions must live here to stick.
-enable freeraidd.service
-enable freeraid-persist.service
+enable openraidd.service
+enable openraid-persist.service
 enable boot.mount
 enable systemd-networkd.service
 enable systemd-resolved.service
@@ -17,7 +17,7 @@ disable mdcheck_start.timer
 disable mdcheck_continue.timer
 disable lvm2-monitor.service
 disable lvm2-lvmpolld.socket
-# SMB services run only while the array is up; freeraidd starts and stops
+# SMB services run only while the array is up; openraidd starts and stops
 # them (docs/ko/design-shares.md). NetBIOS and the AD DC are never used.
 disable smbd.service
 disable nmbd.service
@@ -25,31 +25,31 @@ disable samba-ad-dc.service
 disable wsdd2.service
 disable avahi-daemon.service
 disable avahi-daemon.socket
-# NFS runs only while a share is exported over it (freeraidd starts it).
+# NFS runs only while a share is exported over it (openraidd starts it).
 disable nfs-server.service
 disable nfs-kernel-server.service
 disable rpcbind.service
 disable rpcbind.socket
 disable nfs-blkmap.service
 disable rpc-statd.service
-# freeraidd loads its own nftables table; the stock ruleset service stays off.
+# openraidd loads its own nftables table; the stock ruleset service stays off.
 disable nftables.service
 # Weekly TRIM for SSDs (the cache pool mounts without "discard": batched
 # TRIM is easier on the drive; docs/ko/design-cache-pool.md §5).
 enable fstrim.timer
-# Docker runs only while apps exist and the array is up; freeraidd starts
+# Docker runs only while apps exist and the array is up; openraidd starts
 # and stops it (its data-root is on the cache or a data disk).
 disable docker.service
 disable docker.socket
 disable containerd.service
 # Network settings before networkd; the monitor shows addresses and the
 # recovery menu instead of a login prompt (docs/ko/design-settings.md §4).
-enable freeraid-net.service
-enable freeraid-console.service
+enable openraid-net.service
+enable openraid-console.service
 # Its helper binary is not in the image (RemoveFiles in mkosi.conf).
 disable qemu-vmsr-helper.socket
 disable qemu-vmsr-helper.service
-# freeraidd runs the UPS driver itself; NUT's server and monitor are not used.
+# openraidd runs the UPS driver itself; NUT's server and monitor are not used.
 disable nut*
 # Hyper-V guest services: udev starts them in Hyper-V; on a real PC they only
 # fail (red lines at boot).

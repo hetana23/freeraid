@@ -4,9 +4,9 @@
 // A release is a signed index (index.json + index.json.sig, ed25519) that
 // lists the slot files with their SHA-256. Staging writes them into the slot
 // that is not running and adds a boot entry with three tries
-// (freeraid-b+3.conf) and a higher "version": systemd-boot boots the newest
+// (openraid-b+3.conf) and a higher "version": systemd-boot boots the newest
 // version first and, after three failed boots, falls back to the other slot.
-// Once freeraidd is healthy on the new slot it confirms ("blesses") the
+// Once openraidd is healthy on the new slot it confirms ("blesses") the
 // entry by dropping the try counter.
 package update
 
@@ -32,7 +32,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // slotFiles are copied into a slot, in this order.
@@ -91,8 +91,8 @@ type Status struct {
 // Manager runs checks, staging, confirmation and rollback.
 type Manager struct {
 	BootDir string // /boot (the USB)
-	KeysDir string // /usr/share/freeraid/update-keys
-	Release string // /usr/lib/freeraid/release.json (this image)
+	KeysDir string // /usr/share/openraid/update-keys
+	Release string // /usr/lib/openraid/release.json (this image)
 	Cmdline string // /proc/cmdline
 	Source  string // index URL (http, https or file)
 	HTTP    *http.Client
@@ -108,12 +108,25 @@ type Manager struct {
 
 // New returns a manager with the system paths.
 func New(source string) *Manager {
-	return &Manager{BootDir: "/boot", KeysDir: "/usr/share/freeraid/update-keys",
-		Release: "/usr/lib/freeraid/release.json", Cmdline: "/proc/cmdline",
+	return &Manager{BootDir: "/boot", KeysDir: "/usr/share/openraid/update-keys",
+		Release: "/usr/lib/openraid/release.json", Cmdline: "/proc/cmdline",
 		Source: source, HTTP: &http.Client{Timeout: 10 * time.Minute}, Now: time.Now, Space: statfs}
 }
 
-var entryRE = regexp.MustCompile(`^freeraid-([ab])(?:\+(\d+)(?:-(\d+))?)?\.conf$`)
+var entryRE = regexp.MustCompile(`^(openraid|freeraid)-([ab])(?:\+(\d+)(?:-(\d+))?)?\.conf$`)
+
+// prefix is the boot entries' name and sort key: "openraid", or "freeraid"
+// on a stick made before the rename. A stick keeps its own: systemd-boot
+// sorts by sort-key first, so mixed names would boot the wrong slot, and an
+// older version in the other slot only knows its own entries.
+func (m *Manager) prefix() string {
+	for _, e := range m.entries() {
+		if e.prefix == "freeraid" {
+			return e.prefix
+		}
+	}
+	return "openraid"
+}
 
 func (m *Manager) entriesDir() string { return filepath.Join(m.BootDir, "loader", "entries") }
 func (m *Manager) slotDir(s string) string {
@@ -143,6 +156,7 @@ func other(s string) string {
 
 type entry struct {
 	file        string
+	prefix      string
 	slot        string
 	tries, done int
 	counted     bool
@@ -156,9 +170,9 @@ func (m *Manager) entries() []entry {
 		if g == nil {
 			continue
 		}
-		e := entry{file: f.Name(), slot: g[1], counted: g[2] != ""}
-		e.tries, _ = strconv.Atoi(g[2])
-		e.done, _ = strconv.Atoi(g[3])
+		e := entry{file: f.Name(), prefix: g[1], slot: g[2], counted: g[3] != ""}
+		e.tries, _ = strconv.Atoi(g[3])
+		e.done, _ = strconv.Atoi(g[4])
 		out = append(out, e)
 	}
 	return out
@@ -469,9 +483,10 @@ func (m *Manager) Stage(ctx context.Context, rel Release, report func(storage.Pr
 	if err != nil {
 		return err
 	}
-	ent := fmt.Sprintf("title    freeRaid %s (%s)\nsort-key freeraid\nversion  %d\nlinux    /images/%s/vmlinuz\ninitrd   /images/%s/initrd.img\noptions  %s\n",
-		rel.Version, strings.ToUpper(target), rel.Serial, target, target, opts)
-	if err := writeSynced(filepath.Join(m.entriesDir(), "freeraid-"+target+"+3.conf"), []byte(ent)); err != nil {
+	px := m.prefix()
+	ent := fmt.Sprintf("title    OpenRAID %s (%s)\nsort-key %s\nversion  %d\nlinux    /images/%s/vmlinuz\ninitrd   /images/%s/initrd.img\noptions  %s\n",
+		rel.Version, strings.ToUpper(target), px, rel.Serial, target, target, opts)
+	if err := writeSynced(filepath.Join(m.entriesDir(), px+"-"+target+"+3.conf"), []byte(ent)); err != nil {
 		return err
 	}
 	syncFS(m.BootDir)
@@ -569,7 +584,7 @@ func (m *Manager) Bless() (bool, error) {
 	}
 	for _, e := range m.entries() {
 		if e.slot == run && e.counted {
-			if err := os.Rename(filepath.Join(m.entriesDir(), e.file), filepath.Join(m.entriesDir(), "freeraid-"+run+".conf")); err != nil {
+			if err := os.Rename(filepath.Join(m.entriesDir(), e.file), filepath.Join(m.entriesDir(), e.prefix+"-"+run+".conf")); err != nil {
 				return false, err
 			}
 			syncFS(m.BootDir)
@@ -598,9 +613,9 @@ func (m *Manager) Rollback() error {
 		var name string
 		switch e.slot {
 		case run:
-			name = "freeraid-" + run + "+0-1.conf"
+			name = e.prefix + "-" + run + "+0-1.conf"
 		case o:
-			name = "freeraid-" + o + ".conf"
+			name = e.prefix + "-" + o + ".conf"
 		}
 		if name != e.file {
 			if err := os.Rename(filepath.Join(m.entriesDir(), e.file), filepath.Join(m.entriesDir(), name)); err != nil {

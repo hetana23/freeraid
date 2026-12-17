@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/shr"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/storage/arrayconf"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/shr"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage/arrayconf"
 )
 
 // OpKeepSHR uses a Synology disk as it is, as the only data disk of a new
@@ -57,7 +57,7 @@ func (b *Backend) planKeepSHR(ctx context.Context, params json.RawMessage) (stor
 		Steps: []storage.Step{
 			{Title: fmt.Sprintf("%s (%s, %s)가 열리는지 먼저 시험합니다. 실패하면 디스크를 바꾸지 않고 멈춥니다", d.Name, d.Model, gb(d.SizeBytes))},
 			{Title: "시놀로지 전용 표시를 디스크에서 지웁니다. 파일은 바뀌지 않습니다"},
-			{Title: "파일을 그대로 둔 채 freeRaid 에 연결합니다. 포맷하지 않습니다"},
+			{Title: "파일을 그대로 둔 채 OpenRAID 에 연결합니다. 포맷하지 않습니다"},
 		},
 		Warnings: []string{
 			"패리티로 보호할 수 없습니다. 디스크가 고장 나면 파일을 잃습니다",

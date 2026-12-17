@@ -51,17 +51,17 @@ json_str() { python3 -c "import json,sys; print(json.dumps(sys.stdin.read()))"; 
 WHOAMI=$(printf 'services:\n  web:\n    image: traefik/whoami\n    ports:\n      - "8081:80"\n    volumes:\n      - ./data:/data\n    restart: unless-stopped\n' | json_str)
 
 echo "===== 0. new image, same array config"
-pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
+pull_file /boot/config/openraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: could not read the array config"; exit 1; }
 grep -q 'tls_listen' "$TMP/array.yaml" && export FR_SCHEME=https
 if [ "$SKIP_BUILD" != 1 ]; then
 	make image-dev >"$TMP/build-apps.log" 2>&1 && make usb-img vhdx >/dev/null 2>&1 || { echo "FAIL: build (see $TMP/build-apps.log)"; exit 1; }
 	vm_update_boot
-	push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
-	con 'systemctl restart freeraidd; sleep 12; echo ok' >/dev/null
+	push_file "$TMP/array.yaml" /boot/config/openraid.yaml
+	con 'systemctl restart openraidd; sleep 12; echo ok' >/dev/null
 fi
 engine
-con 'ls -la /usr/bin/docker-compose; docker-compose version; nft list chain inet freeraid forward | grep -E "dnat"' | tail -5
+con 'ls -la /usr/bin/docker-compose; docker-compose version; nft list chain inet openraid forward | grep -E "dnat"' | tail -5
 apps
 
 echo "===== 1. check"

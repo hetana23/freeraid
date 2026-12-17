@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // streamFake replays the captured progress output for any snapraid command.

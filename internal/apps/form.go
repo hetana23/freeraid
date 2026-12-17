@@ -28,12 +28,12 @@ type Form struct {
 	// Limits: the CPUs it may use (cpuset "0-3"), and memory ("2g").
 	Cpuset   string `json:"cpuset" yaml:"cpuset"`
 	MemLimit string `json:"memLimit" yaml:"mem_limit"`
-	// The app's own one only: x-freeraid webui, after and delay.
+	// The app's own one only: x-openraid webui, after and delay.
 	WebUI     string   `json:"webui" yaml:"-"`
 	After     []string `json:"after" yaml:"-"`
 	Delay     int      `json:"delay" yaml:"-"`
-	HostPorts []string `json:"hostPorts" yaml:"-"` // x-freeraid.ports
-	HTTPS     bool     `json:"https" yaml:"-"`     // x-freeraid.https
+	HostPorts []string `json:"hostPorts" yaml:"-"` // x-openraid.ports
+	HTTPS     bool     `json:"https" yaml:"-"`     // x-openraid.https
 	Networks  any      `json:"-" yaml:"networks"`
 	// The networks besides its own: an address of its own on the home
 	// network (the LAN network, LanIP), and the network where apps find
@@ -88,13 +88,8 @@ func ReadForm(name, text string) ([]Form, error) {
 		Networks map[string]struct {
 			External bool `yaml:"external"`
 		} `yaml:"networks"`
-		Ext struct {
-			Ports []string `yaml:"ports"`
-			HTTPS bool     `yaml:"https"`
-			WebUI string   `yaml:"webui"`
-			After []string `yaml:"after"`
-			Delay int      `yaml:"delay"`
-		} `yaml:"x-freeraid"`
+		Ext    formExt `yaml:"x-openraid"`
+		Legacy formExt `yaml:"x-freeraid"` // apps made before the rename
 	}
 	d := yaml.NewDecoder(strings.NewReader(text))
 	d.KnownFields(true)
@@ -103,6 +98,9 @@ func ReadForm(name, text string) ([]Form, error) {
 			return refuse("UI 설정에는 " + m[1] + " 항목이 없습니다. 그 항목을 지우거나 compose 로 계속 편집하세요")
 		}
 		return refuse("compose 파일을 UI 설정으로 읽을 수 없습니다: " + firstLine(err.Error()))
+	}
+	if f.Ext.empty() {
+		f.Ext = f.Legacy
 	}
 	for n, v := range f.Networks {
 		if (n != SharedNetwork && n != LANNetwork) || !v.External {
@@ -179,4 +177,17 @@ func serviceOrder(text string) (names []string) {
 		}
 	}
 	return names
+}
+
+// formExt is the x-openraid section as the form reads it.
+type formExt struct {
+	Ports []string `yaml:"ports"`
+	HTTPS bool     `yaml:"https"`
+	WebUI string   `yaml:"webui"`
+	After []string `yaml:"after"`
+	Delay int      `yaml:"delay"`
+}
+
+func (e formExt) empty() bool {
+	return len(e.Ports) == 0 && !e.HTTPS && e.WebUI == "" && len(e.After) == 0 && e.Delay == 0
 }

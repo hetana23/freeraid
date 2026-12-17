@@ -1,4 +1,4 @@
-"""Runs on the test VM: boots a second freeRaid in an emulated PC with an
+"""Runs on the test VM: boots a second OpenRAID in an emulated PC with an
 IOMMU, an audio card, a spare USB device and a second network port, makes an
 array there and gives the devices to a VM inside it. Prints what happened.
 rig.py <alpine.iso> <screenshot.png>"""
@@ -8,10 +8,10 @@ D = os.path.dirname(iso) + '/rig'
 sh = lambda c: subprocess.run(c, shell=True, capture_output=True, text=True).stdout.strip()
 sh(f'mkdir -p {D}; umount {D}/m; rm -f {D}/*.img {D}/*.sock')
 # The boot disk with fresh settings (no array, no login).
-boot = sh("lsblk -rno PKNAME,LABEL | grep FREERAID | cut -d' ' -f1")
+boot = sh("lsblk -rno PKNAME,LABEL | grep OPENRAID | cut -d' ' -f1")
 sh(f'cp --sparse=always /dev/{boot} {D}/boot.img; mkdir -p {D}/m; mount -o loop,offset=1048576 {D}/boot.img {D}/m')
-cfg = open('/usr/share/freeraid/freeraid.yaml').read().replace('server:', 'server:\n  allow_remote_changes: true', 1)
-sh(f'rm -rf {D}/m/config/*'); open(f'{D}/m/config/freeraid.yaml', 'w').write(cfg)
+cfg = open('/usr/share/openraid/openraid.yaml').read().replace('server:', 'server:\n  allow_remote_changes: true', 1)
+sh(f'rm -rf {D}/m/config/*'); open(f'{D}/m/config/openraid.yaml', 'w').write(cfg)
 sh(f'umount {D}/m; truncate -s 6G {D}/d1.img; cp /usr/share/OVMF/OVMF_VARS_4M.fd {D}/vars.img')
 q = subprocess.Popen(['qemu-system-x86_64', '-enable-kvm', '-cpu', 'host', '-smp', '2', '-m', '3000', '-machine', 'q35,kernel-irqchip=split',
     '-device', 'intel-iommu,intremap=on,caching-mode=on', '-display', 'none', '-nodefaults', '-vga', 'std',
@@ -42,11 +42,11 @@ def job():
     return api('GET', '/jobs')[0]['state']
 tty = None
 def run(cmd, t=20):
-    """A command on the inner freeRaid's serial console."""
+    """A command on the inner OpenRAID's serial console."""
     global tty
     if not tty:
         tty = socket.socket(socket.AF_UNIX); tty.connect(f'{D}/tty.sock'); tty.settimeout(1)
-        for s in ('\n', 'root\n', 'freeraid\n', 'stty -echo; PS1=\n', 'dmesg -n 1\n'): tty.sendall(s.encode()); time.sleep(2.5)
+        for s in ('\n', 'root\n', 'openraid\n', 'stty -echo; PS1=\n', 'dmesg -n 1\n'): tty.sendall(s.encode()); time.sleep(2.5)
     try:
         while tty.recv(65536): pass
     except socket.timeout: pass
@@ -56,7 +56,7 @@ def run(cmd, t=20):
         except socket.timeout: pass
     return re.sub(r'\x1b\[[?0-9;]*[a-zA-Z]', '', out.decode(errors='replace')).replace('\r', '').split('END')[0].strip()
 try:
-    print('inner freeRaid up:', up())
+    print('inner OpenRAID up:', up())
     disk = [d for d in api('GET', '/disks') if not d['system']][0]
     p = api('POST', '/storage/plans', {'op': 'create', 'params': {'parity': [], 'data': [disk['id']], 'filesystem': 'xfs'}})
     print('create:', p['title'] if isinstance(p, dict) else p)
@@ -81,8 +81,8 @@ try:
     run('rm -f /tmp/k'); [run(f'printf %s {k[i:i+800]} >> /tmp/k') for i in range(0, len(k), 800)]; run('base64 -d /tmp/k > /root/k.py')
     run("python3 /root/k.py guest type 'root\\n'"); time.sleep(4)
     run("python3 /root/k.py guest type 'clear; lspci -k; lsusb; cat /proc/interrupts | grep -i hda\\n'", 40); time.sleep(6)
-    run('python3 /root/k.py guest shot /run/freeraid/vms/guest/s.png')
-    open(shot, 'wb').write(base64.b64decode(re.sub(r'\s', '', run('base64 -w0 /run/freeraid/vms/guest/s.png', 60))))
+    run('python3 /root/k.py guest shot /run/openraid/vms/guest/s.png')
+    open(shot, 'wb').write(base64.b64decode(re.sub(r'\s', '', run('base64 -w0 /run/openraid/vms/guest/s.png', 60))))
     print('stop:', api('POST', '/vms/guest/stop?force=1')); time.sleep(3)
     print('delete:', api('DELETE', '/vms/guest?disk=1'))
     time.sleep(2); print('audio driver after:', run(drv))

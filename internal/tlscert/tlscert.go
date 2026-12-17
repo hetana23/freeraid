@@ -290,7 +290,7 @@ func generate(names []string, ips []net.IP, now time.Time) (certPEM, keyPEM []by
 	allIPs := append([]net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback}, ips...)
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: names[0], Organization: []string{"freeRaid (self-signed)"}},
+		Subject:               pkix.Name{CommonName: names[0], Organization: []string{"OpenRAID (self-signed)"}},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.Add(Validity),
 		KeyUsage:              x509.KeyUsageDigitalSignature,

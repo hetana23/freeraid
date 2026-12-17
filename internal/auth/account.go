@@ -32,10 +32,10 @@ const DefaultUser = "admin"
 var (
 	ErrBadRecovery = errors.New("wrong recovery key")
 	userRE         = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
-	// Names that exist on every Debian system or that freeRaid uses.
+	// Names that exist on every Debian system or that OpenRAID uses.
 	reservedUsers = []string{"root", "nobody", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail",
 		"news", "uucp", "proxy", "www-data", "backup", "list", "irc", "_apt", "messagebus", "sshd", "avahi",
-		"users", "sudo", "freeraid"}
+		"users", "sudo", "openraid", "freeraid"}
 )
 
 type account struct {

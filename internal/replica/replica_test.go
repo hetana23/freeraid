@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 type env struct {
@@ -77,7 +77,7 @@ func (e *env) runJob(t *testing.T, name string) Job {
 
 func read(p string) string { b, _ := os.ReadFile(p); return string(b) }
 
-var job = Job{Name: "photos", Source: "data/사진", Host: "192.168.0.10", Share: "backup", Path: "freeraid/사진",
+var job = Job{Name: "photos", Source: "data/사진", Host: "192.168.0.10", Share: "backup", Path: "openraid/사진",
 	User: "kim", Password: "secret", Mode: Versions, KeepDays: 7, Schedule: "0 3 * * *"}
 
 func TestVersionsKeepsChangedAndDeleted(t *testing.T) {
@@ -92,7 +92,7 @@ func TestVersionsKeepsChangedAndDeleted(t *testing.T) {
 	if j.Last == nil || !j.Last.OK || j.Last.Files != 2 {
 		t.Fatalf("first run %+v", j.Last)
 	}
-	dst := filepath.Join(e.target, "freeraid/사진")
+	dst := filepath.Join(e.target, "openraid/사진")
 	if read(filepath.Join(dst, "2024/a.jpg")) != "v1" || read(filepath.Join(dst, "b.jpg")) != "b" {
 		t.Fatal("not copied")
 	}

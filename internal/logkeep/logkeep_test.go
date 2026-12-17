@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/auth"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/auth"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 func TestKeeper(t *testing.T) {

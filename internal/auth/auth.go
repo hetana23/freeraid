@@ -14,7 +14,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,7 +104,7 @@ func (s *Store) NewSession() (string, time.Time, error) {
 
 func (s *Store) sign(payload []byte) []byte {
 	s.mu.Lock()
-	// A password set on the monitor (freeraid console) replaced the file:
+	// A password set on the monitor (openraid console) replaced the file:
 	// that ends the sessions here too.
 	if k, err := os.ReadFile(s.KeyPath); err == nil && len(k) == 32 && !s.memory {
 		s.key = k

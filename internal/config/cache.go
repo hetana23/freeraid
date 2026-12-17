@@ -9,7 +9,7 @@ import (
 
 // CacheConfig is the SSD cache pool (storage.snapraid.cache) —
 // docs/ko/design-cache-pool.md. It holds data that changes often (app
-// data, VM disks, freeRaid's own system data) outside SnapRAID parity.
+// data, VM disks, OpenRAID's own system data) outside SnapRAID parity.
 type CacheConfig struct {
 	// Devices are whole-disk by-id names: one SSD, or two for a mirror.
 	Devices []string `yaml:"devices"`

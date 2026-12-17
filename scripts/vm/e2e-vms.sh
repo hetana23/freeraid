@@ -4,7 +4,7 @@
 #  1. upload an ISO, create and start a VM (Alpine Linux), look at its screen
 #  2. the guest gets an address, reaches the NAS and the internet (also with
 #     Docker running)
-#  3. the web console answers; freeraidd restarting leaves the VM running
+#  3. the web console answers; openraidd restarting leaves the VM running
 #  4. array stop shuts it down; array start boots it again (autostart)
 #  5. refusals and delete
 # dist/iso/alpine-virt-*.iso must be there. Keeps the array config.
@@ -20,20 +20,20 @@ SHOTS=dist/vm-shots; mkdir -p "$SHOTS"
 list() { at "$IP" GET /api/v1/vms | sed 's/^HTTP 200 //' | python3 -c "
 import sys,json
 for v in json.load(sys.stdin): print('   vm:', v['name'], v['state'], v['mac'], (v.get('error') or '')[:200])"; }
-shot() { con "python3 /root/k.py guest shot /run/freeraid/vms/guest/s.png" | tail -1; pull_file /run/freeraid/vms/guest/s.png "$SHOTS/$1.png"; echo "   screen: $SHOTS/$1.png"; }
+shot() { con "python3 /root/k.py guest shot /run/openraid/vms/guest/s.png" | tail -1; pull_file /run/openraid/vms/guest/s.png "$SHOTS/$1.png"; echo "   screen: $SHOTS/$1.png"; }
 key() { con "python3 /root/k.py guest type '$1'" >/dev/null; }
 plan() { local id; id=$(at "$IP" POST /api/v1/storage/plans "{\"op\":\"$1\",\"params\":{}}" | sed 's/^HTTP 200 //' | json_get id)
 	at "$IP" POST "/api/v1/storage/plans/$id/apply" '{"acknowledged":true}' >/dev/null
 	for i in $(seq 1 70); do sleep 3; at "$IP" GET /api/v1/jobs | sed 's/^HTTP 200 //' | python3 -c "import sys,json; j=json.load(sys.stdin)[0]; print('   job:', j['kind'], j['state'], j.get('error') or ''); sys.exit(j['state']=='running')" > "$TMP/job" && break; done; cat "$TMP/job"; }
 
 echo "===== 0. image"
-pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
+pull_file /boot/config/openraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: no array config"; exit 1; }
 if [ "$SKIP_BUILD" != 1 ]; then
 	make image-dev >"$TMP/build-vm.log" 2>&1 && make usb-img vhdx >/dev/null 2>&1 || { echo "FAIL: build"; exit 1; }
 	vm_update_boot
-	push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
-	con 'systemctl restart freeraidd; sleep 15; echo ok' >/dev/null
+	push_file "$TMP/array.yaml" /boot/config/openraid.yaml
+	con 'systemctl restart openraidd; sleep 15; echo ok' >/dev/null
 fi
 push_file scripts/vm/guestkeys.py /root/k.py
 IP=$(vmip | tr -d '\r')
@@ -52,7 +52,7 @@ echo "===== 2. the guest's network"
 key 'root\n'; sleep 3
 key 'ip link set eth0 up; udhcpc -q -i eth0; ping -c 2 1.1.1.1; nc -w 2 10.213.77.1 445 && echo smb; nslookup example.com | tail -3\n'
 sleep 25; shot vm-net
-con 'networkctl status vmbr0 --no-pager | grep -iE "offered|address|state" ; nft list chain inet freeraid input | grep -c vmbr0; sysctl net.ipv4.ip_forward' | tail -6
+con 'networkctl status vmbr0 --no-pager | grep -iE "offered|address|state" ; nft list chain inet openraid input | grep -c vmbr0; sysctl net.ipv4.ip_forward' | tail -6
 at "$IP" POST /api/v1/apps '{"name":"whoami","compose":"services:\n  web:\n    image: traefik/whoami\n    ports: [\"8081:80\"]\n","env":""}' | cut -c1-100; echo
 for i in $(seq 1 40); do at "$IP" GET /api/v1/apps | grep -q '"state":"running"' && break; sleep 3; done
 key 'clear; ping -c 2 1.1.1.1\n'; sleep 8; shot vm-net-docker
@@ -66,7 +66,7 @@ s=socket.create_connection((\"127.0.0.1\",80)); s.settimeout(5)
 s.sendall(b\"GET /api/v1/vms/guest/console HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n\")
 d=s.recv(400)
 while b\"RFB\" not in d: d+=s.recv(400)
-print(d.split(b\"\r\n\")[0], d[-12:])"; P=$(pidof qemu-system-x86_64); systemctl restart freeraidd; sleep 12; echo "qemu pid $P -> $(pidof qemu-system-x86_64)"' | tail -2
+print(d.split(b\"\r\n\")[0], d[-12:])"; P=$(pidof qemu-system-x86_64); systemctl restart openraidd; sleep 12; echo "qemu pid $P -> $(pidof qemu-system-x86_64)"' | tail -2
 list
 
 echo "===== 4. array stop and start"

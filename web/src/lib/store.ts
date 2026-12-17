@@ -72,7 +72,7 @@ export function freePort(want: string, used: number[]): string {
 // container and vanish with the next update.
 const files = /^\/(downloads|data|media|movies|tv|music|books|comics|photos|pictures|files|sync|recordings)\b/;
 const secret = /PASS|SECRET|TOKEN|KEY/;
-// Words a user does not need to see: freeRaid fills these in.
+// Words a user does not need to see: OpenRAID fills these in.
 export const auto: Record<string, string> = { PUID: '${PUID}', PGID: '${PGID}', TZ: '${TZ}' };
 
 // fromStore fills the form for an app of the list.

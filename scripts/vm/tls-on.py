@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turn on HTTPS in a freeraid.yaml (VM tests): add tls_listen under server:
+"""Turn on HTTPS in a openraid.yaml (VM tests): add tls_listen under server:
 with the file's own indentation. No change when it is there already."""
 import re, sys
 p = sys.argv[1]

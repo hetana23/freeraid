@@ -1,6 +1,6 @@
 # Web UI login checks from the Windows host (a LAN client of the test VM).
 # Step "setup": no session -> 401, first password, session works.
-# Step "after-restart": the saved session still works after freeraidd restarted,
+# Step "after-restart": the saved session still works after openraidd restarted,
 #   wrong passwords are throttled, logout ends the session.
 param([Parameter(Mandatory)][string]$Ip, [Parameter(Mandatory)][string]$Step,
       [string]$User = 'nasadmin', [string]$Password = 'Admin-Pass-2026', [string]$CookieFile = "$PSScriptRoot\auth-cookie.txt",
@@ -22,7 +22,7 @@ function Show($label, $r) {
 }
 function SessionWith($cookie) {
     $s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-    $s.Cookies.Add((New-Object Net.Cookie('freeraid_session', $cookie, '/', $Ip)))
+    $s.Cookies.Add((New-Object Net.Cookie('openraid_session', $cookie, '/', $Ip)))
     $s
 }
 
@@ -37,7 +37,7 @@ if ($Step -eq 'setup') {
     Show 'setup' $r
     Set-Content -Path $KeyFile -Value (($r.Body | ConvertFrom-Json).recoveryKey) -NoNewline
     Show 'setup again (must be refused)' (Req POST /api/v1/auth/setup '{"username":"intruder","password":"someone-else-1"}')
-    $c = $s.Cookies.GetCookies($base)['freeraid_session']
+    $c = $s.Cookies.GetCookies($base)['openraid_session']
     "  cookie: HttpOnly=$($c.HttpOnly) expires=$($c.Expires.ToString('yyyy-MM-dd'))"
     Show 'GET /disks with the session' (Req GET /api/v1/disks $null $s | ForEach-Object { $_.Body = "$($_.Body.Length) bytes"; $_ })
     Show 'GET /system' (Req GET /api/v1/system $null $s | ForEach-Object { $_.Body = ($_.Body -replace '.*("writable":\w+).*', '$1'); $_ })

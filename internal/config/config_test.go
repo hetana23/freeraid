@@ -25,7 +25,7 @@ func TestLoadMissingNotAllowed(t *testing.T) {
 }
 
 func TestLoadOverridesDefaults(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "freeraid.yaml")
+	p := filepath.Join(t.TempDir(), "openraid.yaml")
 	if err := os.WriteFile(p, []byte("server:\n  listen: \":9090\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func write(t *testing.T, path, content string) {
 
 func TestLoadWithFallback(t *testing.T) {
 	dir := t.TempDir()
-	primary := filepath.Join(dir, "freeraid.yaml")
+	primary := filepath.Join(dir, "openraid.yaml")
 	builtin := filepath.Join(dir, "builtin.yaml")
 	write(t, builtin, "server:\n  listen: \":80\"\n")
 
@@ -93,11 +93,11 @@ func TestLoadWithFallback(t *testing.T) {
 	}
 }
 
-// Seen in the VM after a hard reset: a 0-byte freeraid.yaml must not load
+// Seen in the VM after a hard reset: a 0-byte openraid.yaml must not load
 // as the development defaults; the backup is used instead.
 func TestEmptyConfigFallsBackToBackup(t *testing.T) {
 	d := t.TempDir()
-	p := filepath.Join(d, "freeraid.yaml")
+	p := filepath.Join(d, "openraid.yaml")
 	good := Default()
 	good.Server.Listen = ":80"
 	if err := Save(p, good); err != nil {
@@ -122,7 +122,7 @@ func TestEmptyConfigFallsBackToBackup(t *testing.T) {
 // the daemon came up without its array. Shares problems are now separate.
 func TestBadSharesDoNotStopTheArray(t *testing.T) {
 	d := t.TempDir()
-	p := filepath.Join(d, "freeraid.yaml")
+	p := filepath.Join(d, "openraid.yaml")
 	yaml := `server: {listen: ":80"}
 storage: {backend: host}
 system: {metrics: host}

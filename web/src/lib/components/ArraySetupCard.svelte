@@ -68,7 +68,7 @@
 
 	{#if applied}
 		<p class="notice" role="status">
-			{mode === 'create' ? '디스크 포맷을 시작했습니다. 끝나면' : '설정을 저장했습니다.'} freeraidd가 SnapRAID 백엔드로 재시작합니다 — 잠시 후 대시보드에서 첫 동기화를 실행하세요.
+			{mode === 'create' ? '디스크 포맷을 시작했습니다. 끝나면' : '설정을 저장했습니다.'} openraidd가 SnapRAID 백엔드로 재시작합니다 — 잠시 후 대시보드에서 첫 동기화를 실행하세요.
 		</p>
 	{/if}
 

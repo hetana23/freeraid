@@ -23,13 +23,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/version"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/version"
 )
 
 const (
-	configName   = "freeraid.yaml"
+	configName   = "openraid.yaml"
+	legacyConfig = "freeraid.yaml" // backups made before the rename
 	manifestName = "manifest.json"
 	maxFile      = 1 << 20
 	maxFiles     = 2000
@@ -39,7 +40,7 @@ const (
 // included are the files of the settings folder that go into a backup, and
 // the only ones a restore writes. Left out on purpose: the admin password
 // (admin.*), session and recovery keys, SSH host keys.
-var included = regexp.MustCompile(`^(freeraid\.yaml|notifications\.yaml|samba/smbpasswd|ssh/authorized_keys|apps/[a-z0-9][a-z0-9_-]{0,62}/(compose\.yaml|\.env|stopped)|vms/[a-z0-9][a-z0-9-]{0,30}\.yaml)$`)
+var included = regexp.MustCompile(`^(openraid\.yaml|freeraid\.yaml|notifications\.yaml|samba/smbpasswd|ssh/authorized_keys|apps/[a-z0-9][a-z0-9_-]{0,62}/(compose\.yaml|\.env|stopped)|vms/[a-z0-9][a-z0-9-]{0,30}\.yaml)$`)
 
 // tlsFiles are the user's own certificate and domain (only when asked for).
 var tlsFiles = regexp.MustCompile(`^tls/(custom-cert\.pem|custom-key\.pem|acme-account\.pem|domain\.yaml)$`)
@@ -93,11 +94,11 @@ func Create(w io.Writer, dir string, withTLS bool, m Manifest) error {
 type Archive struct {
 	Manifest Manifest
 	Config   config.Config
-	files    map[string][]byte // without freeraid.yaml
+	files    map[string][]byte // without openraid.yaml
 }
 
 // ErrNotBackup: the file is something else, damaged or too new.
-var ErrNotBackup = errors.New("freeRaid 설정 백업 파일이 아니거나 손상됐습니다")
+var ErrNotBackup = errors.New("OpenRAID 설정 백업 파일이 아니거나 손상됐습니다")
 
 // Read checks an uploaded backup; files it does not know are ignored.
 func Read(r io.Reader) (*Archive, error) {
@@ -128,13 +129,17 @@ func Read(r io.Reader) (*Archive, error) {
 		}
 		a.files[h.Name] = data
 	}
+	if a.files[configName] == nil && a.files[legacyConfig] != nil {
+		a.files[configName] = a.files[legacyConfig]
+	}
+	delete(a.files, legacyConfig)
 	if json.Unmarshal(a.files[manifestName], &a.Manifest) != nil || a.Manifest.Format == 0 || a.files[configName] == nil {
 		return nil, ErrNotBackup
 	}
 	if a.Manifest.Format > 1 {
-		return nil, errors.New("더 새로운 freeRaid 에서 만든 백업입니다 — 먼저 업데이트하세요")
+		return nil, errors.New("더 새로운 OpenRAID 에서 만든 백업입니다 — 먼저 업데이트하세요")
 	}
-	tmp, err := os.CreateTemp("", "freeraid-restore-*.yaml")
+	tmp, err := os.CreateTemp("", "openraid-restore-*.yaml")
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +253,7 @@ func behaviour(cur, b config.SnapRAIDConfig) *config.SnapRAIDConfig {
 }
 
 // fits says why the disks at hand are not the backup's array ("" if they
-// are). The label freeRaid gave a disk names its slot; after a replace or a
+// are). The label OpenRAID gave a disk names its slot; after a replace or a
 // parity move an old backup would mount a parity disk as data.
 func fits(sc config.SnapRAIDConfig, disks []storage.Disk) string {
 	if len(sc.Rebuild) > 0 {

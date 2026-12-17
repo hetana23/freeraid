@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // Schedule returns the configured maintenance schedule (defaults applied).

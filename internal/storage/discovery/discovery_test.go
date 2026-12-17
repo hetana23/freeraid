@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // fakeDevs creates stand-in device files and a by-id directory linking to them,
@@ -58,7 +58,7 @@ func TestBootDiskByLabel(t *testing.T) {
 	byID, path := fakeDevs(t, nil)
 	lsblk := fmt.Sprintf(`{"blockdevices":[
 	  {"name":"sda","path":"%[1]s","type":"disk","size":1073741824,"model":"USB","serial":"U1","rota":false,"tran":"usb","label":null,"mountpoints":[null],
-	   "children":[{"name":"sda1","path":"%[1]s1","type":"part","size":1072693248,"label":"FREERAID","mountpoints":[null]}]},
+	   "children":[{"name":"sda1","path":"%[1]s1","type":"part","size":1072693248,"label":"OPENRAID","mountpoints":[null]}]},
 	  {"name":"sdb","path":"%[2]s","type":"disk","size":8000000000,"model":"HDD","serial":"H1","rota":true,"tran":"sata","label":"data1","mountpoints":[null]}
 	]}`, path("sda"), path("sdb"))
 	run := func(_ context.Context, name string, _ ...string) ([]byte, error) { return []byte(lsblk), nil }
@@ -67,7 +67,7 @@ func TestBootDiskByLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !disks[0].System {
-		t.Error("disk with a FREERAID partition must be System")
+		t.Error("disk with a OPENRAID partition must be System")
 	}
 	if disks[1].System {
 		t.Error("ordinary data disk must not be System")

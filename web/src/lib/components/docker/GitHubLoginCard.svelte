@@ -41,7 +41,7 @@
 			<form class="form" onsubmit={(e) => { e.preventDefault(); act(() => api.setGithubLogin(token)); }}>
 				<p class="muted">비공개 이미지를 쓸 때만 필요합니다. 공개 이미지는 로그인 없이 받습니다.</p>
 				<ol>
-					<li><a href="https://github.com/settings/tokens/new?scopes=read:packages&description=freeRaid" target="_blank" rel="noreferrer">GitHub 에서 토큰 만들기</a>를 열고 맨 아래 초록색 버튼을 누릅니다. 권한은 미리 골라져 있습니다.</li>
+					<li><a href="https://github.com/settings/tokens/new?scopes=read:packages&description=OpenRAID" target="_blank" rel="noreferrer">GitHub 에서 토큰 만들기</a>를 열고 맨 아래 초록색 버튼을 누릅니다. 권한은 미리 골라져 있습니다.</li>
 					<li>나온 토큰(ghp_…)을 복사해 아래에 붙여 넣습니다.</li>
 				</ol>
 				<input type="password" aria-label="GitHub 토큰" placeholder="ghp_…" autocomplete="off" bind:value={token} disabled={!writable || busy} />

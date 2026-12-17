@@ -9,7 +9,7 @@
 set -u
 cd "$(dirname "$0")/../.."
 source scripts/vm/vmlib.sh
-grep -q tls_listen <(con 'cat /boot/config/freeraid.yaml') && export FR_SCHEME=https
+grep -q tls_listen <(con 'cat /boot/config/openraid.yaml') && export FR_SCHEME=https
 api_call() { # <method> <path> [json]
 	vps "$(tlsok)try { \$r=Invoke-WebRequest -UseBasicParsing -Method $1 -Uri '$(vmbase)$2' -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes('${3:-}')); 'HTTP ' + [int]\$r.StatusCode + ' ' + \$r.Content } catch { 'HTTP ' + [int]\$_.Exception.Response.StatusCode + ' ' + \$_.ErrorDetails.Message }"
 }

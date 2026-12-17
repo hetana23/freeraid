@@ -34,11 +34,11 @@ for w in p['warnings']: print('   warn:', w[:160])"
 events() { con 'for p in /dev/disk/by-id/scsi-*-part5 /dev/disk/by-id/scsi-*-part6; do mdadm --examine $p 2>/dev/null | grep -E "Events" | sed "s#^#$(basename $p) #"; done | sort' | grep Events | grep -v "^###"; }
 
 echo "===== 0. new image, same array config"
-pull_file /boot/config/freeraid.yaml "$TMP/array.yaml"
+pull_file /boot/config/openraid.yaml "$TMP/array.yaml"
 grep -q 'backend: snapraid' "$TMP/array.yaml" || { echo "FAIL: could not read the array config"; exit 1; }
 vm_update_boot
-push_file "$TMP/array.yaml" /boot/config/freeraid.yaml
-con 'systemctl restart freeraidd; sleep 12; echo ok' >/dev/null
+push_file "$TMP/array.yaml" /boot/config/openraid.yaml
+con 'systemctl restart openraidd; sleep 12; echo ok' >/dev/null
 con 'cat /etc/mdadm/mdadm.conf | grep -v "^#"; ls /etc/udev/rules.d/; mdadm --version 2>&1; lvm version | head -1'
 
 echo "===== 1. three hot-added disks become a Synology SHR-1"

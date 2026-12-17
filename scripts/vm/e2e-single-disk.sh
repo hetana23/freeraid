@@ -19,8 +19,8 @@ planapply() { # <op> <params-json>
 
 echo "===== 0. boot without an array"
 vm_update_boot
-push_file scripts/vm/freeraid-host.yaml /boot/config/freeraid.yaml
-con 'systemctl restart freeraidd; sleep 8; echo ok' >/dev/null
+push_file scripts/vm/openraid-host.yaml /boot/config/openraid.yaml
+con 'systemctl restart openraidd; sleep 8; echo ok' >/dev/null
 
 echo "===== 1. create with one data disk, no parity"
 planapply create "{\"parity\":[],\"data\":[\"$D1\"]}" 2>/dev/null
@@ -43,6 +43,6 @@ echo "  data larger than parity? D2 (6 GB) ok; D3 (4 GB) ok"
 planapply add-disk "{\"id\":\"$D2\",\"role\":\"data\"}" 2>/dev/null
 planapply add-disk "{\"id\":\"$D3\",\"role\":\"data\"}" 2>/dev/null
 echo "  mounts: $(mounts)"
-con 'grep -q precious /mnt/user/precious.txt && echo "  precious.txt survived" || echo "  FAIL: precious.txt lost"; grep fuse.mergerfs /proc/mounts | cut -d" " -f1-2; ps -o args= -C mergerfs; cat /run/systemd/system/mnt-user.mount | grep What=; touch /mnt/user/after-add && echo "  write after add ok"; grep -E "^ +- (slot|scsi)|parity:|data:" /boot/config/freeraid.yaml'
+con 'grep -q precious /mnt/user/precious.txt && echo "  precious.txt survived" || echo "  FAIL: precious.txt lost"; grep fuse.mergerfs /proc/mounts | cut -d" " -f1-2; ps -o args= -C mergerfs; cat /run/systemd/system/mnt-user.mount | grep What=; touch /mnt/user/after-add && echo "  write after add ok"; grep -E "^ +- (slot|scsi)|parity:|data:" /boot/config/openraid.yaml'
 apipost /api/v1/storage/sync '{}' >/dev/null; vm_wait_job
 api /api/v1/array | scripts/vm/check-array.py | head -2

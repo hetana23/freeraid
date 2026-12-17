@@ -13,10 +13,10 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/freeraid/freeraid/internal/apps"
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/inventory"
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/apps"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/inventory"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // Docker apps — docs/ko/design-docker.md. Without an app manager

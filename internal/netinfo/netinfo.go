@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/inventory"
+	"github.com/openraid/openraid/internal/inventory"
 )
 
 // Interface is a physical (or bridge) interface as the API shows it. The

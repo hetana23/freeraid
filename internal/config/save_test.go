@@ -9,7 +9,7 @@ import (
 
 func TestSaveKeepsBackupAndReloads(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "freeraid.yaml")
+	path := filepath.Join(dir, "openraid.yaml")
 	write(t, path, "server:\n  listen: \":80\"\n")
 
 	cfg := Default()
@@ -34,7 +34,7 @@ func TestSaveKeepsBackupAndReloads(t *testing.T) {
 }
 
 func TestSaveRefusesInvalidConfig(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "freeraid.yaml")
+	path := filepath.Join(t.TempDir(), "openraid.yaml")
 	cfg := Default()
 	cfg.Storage.Backend = "snapraid" // section missing
 	if err := Save(path, cfg); err == nil {

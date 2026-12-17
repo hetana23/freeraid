@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
+	"github.com/openraid/openraid/internal/config"
 )
 
 func newEnv(t *testing.T) (*Manager, chan string) {
-	cfg := filepath.Join(t.TempDir(), "freeraid.yaml")
+	cfg := filepath.Join(t.TempDir(), "openraid.yaml")
 	if err := config.Save(cfg, config.Default()); err != nil {
 		t.Fatal(err)
 	}

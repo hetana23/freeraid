@@ -1,7 +1,7 @@
 // Package vms runs virtual machines with QEMU/KVM — docs/ko/design-vms.md.
 //
 // There is no libvirt: every VM is one transient systemd unit, controlled
-// through its QMP socket. The units do not depend on freeraidd, so VMs keep
+// through its QMP socket. The units do not depend on openraidd, so VMs keep
 // running while it restarts. Definitions are small YAML files on the boot
 // USB; disks, UEFI variables and TPM state live on the SSD cache (or
 // disk1/system, outside parity) — never on the mergerfs pool.
@@ -23,8 +23,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // VM is a definition (/boot/config/vms/<name>.yaml).
@@ -85,7 +85,7 @@ var (
 // Manager manages the VMs.
 type Manager struct {
 	Dir      string // /boot/config/vms
-	RunDir   string // /run/freeraid/vms: sockets
+	RunDir   string // /run/openraid/vms: sockets
 	Writable bool
 	Locate   func() (Paths, error) // error: the storage is not up
 	Run      sysexec.Runner
@@ -110,14 +110,14 @@ type Manager struct {
 
 // New returns a manager with the system defaults.
 func New(dir string, writable bool, locate func() (Paths, error)) *Manager {
-	return &Manager{Dir: dir, RunDir: "/run/freeraid/vms", Writable: writable, Locate: locate, Run: sysexec.Run, QMP: qmp,
+	return &Manager{Dir: dir, RunDir: "/run/openraid/vms", Writable: writable, Locate: locate, Run: sysexec.Run, QMP: qmp,
 		HasKVM: func() bool { _, err := os.Stat("/dev/kvm"); return err == nil }, Free: memAvailable, CPUs: numCPU(),
 		Sys: "/sys", Dev: "/dev", UdevDB: "/run/udev/data", UdevRules: "/run/udev/rules.d", StopWait: 90 * time.Second, stopping: map[string]bool{}, errs: map[string]string{}}
 }
 
 func (m *Manager) file(name string) string { return filepath.Join(m.Dir, name+".yaml") }
 func (m *Manager) run(name string) string  { return filepath.Join(m.RunDir, name) }
-func unit(name string) string              { return "freeraid-vm-" + name + ".service" }
+func unit(name string) string              { return "openraid-vm-" + name + ".service" }
 
 // Get reads one definition.
 func (m *Manager) Get(name string) (VM, error) {
@@ -456,7 +456,7 @@ func (m *Manager) Start(ctx context.Context, name string) (err error) {
 		if err := m.mkdir(filepath.Join(dir, "tpm")); err != nil {
 			return err
 		}
-		if err := m.spawn(ctx, "freeraid-vmtpm-"+name+".service", "swtpm", "socket", "--tpm2", "--terminate",
+		if err := m.spawn(ctx, "openraid-vmtpm-"+name+".service", "swtpm", "socket", "--tpm2", "--terminate",
 			"--tpmstate", "dir="+filepath.Join(dir, "tpm"), "--ctrl", "type=unixio,path="+filepath.Join(rd, "tpm.sock")); err != nil {
 			return err
 		}
@@ -514,7 +514,7 @@ func (m *Manager) Stop(ctx context.Context, name string, force bool) error {
 	return err
 }
 
-// StartAll starts the autostart VMs (after the array). Once: freeraidd
+// StartAll starts the autostart VMs (after the array). Once: openraidd
 // restarting must not boot a VM the user has shut down since.
 func (m *Manager) StartAll(ctx context.Context) {
 	mark := filepath.Join(m.RunDir, ".started")

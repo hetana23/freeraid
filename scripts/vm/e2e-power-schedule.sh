@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 source scripts/vm/vmlib.sh
 source scripts/vm/netlib.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-pull_file /boot/config/freeraid.yaml "$T/array.yaml"
+pull_file /boot/config/openraid.yaml "$T/array.yaml"
 grep -q 'backend: snapraid' "$T/array.yaml" || { echo "FAIL: no array config"; exit 1; }
 p() { at "$IP" "$1" /api/v1/system/power-schedule "${2:-}" | cut -c1-300; }
 clock() { con 'date +now=%H:%M' | grep -oE '^now=[0-9:]+' | cut -c5-; }
@@ -43,6 +43,6 @@ started() { at "$IP" GET /api/v1/health | grep -o '"started":[0-9]*'; }
 A=$(started); at "$IP" POST /api/v1/system/reboot '{}' | cut -c1-80
 for i in $(seq 1 60); do sleep 5; IP=$(vmip | tr -d '\r'); B=$(started); [ -n "$B" ] && [ "$A" != "$B" ] && break; done
 [ -n "$B" ] && [ "$A" != "$B" ] && echo "   ok" || echo "   FAIL: $A $B"
-push_file "$T/array.yaml" /boot/config/freeraid.yaml
-con 'systemctl restart freeraidd; echo ok' >/dev/null
+push_file "$T/array.yaml" /boot/config/openraid.yaml
+con 'systemctl restart openraidd; echo ok' >/dev/null
 echo done

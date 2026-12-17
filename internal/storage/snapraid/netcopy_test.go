@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 func TestNetCopy(t *testing.T) {
@@ -27,9 +27,9 @@ func TestNetCopy(t *testing.T) {
 			rsyncArgs = args
 			b, _ := os.ReadFile(filepath.Join(e.b.unitDir, MountUnitName(mnt)))
 			unit = string(b)
-			es, _ := os.ReadDir(filepath.Join(e.root, "run/freeraid/netcopy"))
+			es, _ := os.ReadDir(filepath.Join(e.root, "run/openraid/netcopy"))
 			for _, x := range es {
-				c, _ := os.ReadFile(filepath.Join(e.root, "run/freeraid/netcopy", x.Name()))
+				c, _ := os.ReadFile(filepath.Join(e.root, "run/openraid/netcopy", x.Name()))
 				fi, _ := x.Info()
 				cred = string(c) + fi.Mode().String()
 			}
@@ -50,7 +50,7 @@ func TestNetCopy(t *testing.T) {
 	if err := e.b.ApplyOp(ctx, p, func(storage.Progress) {}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"What=//192.168.0.10/photo 2024\n", "Type=cifs", "Options=ro,credentials=/run/freeraid/netcopy/cred-"} {
+	for _, want := range []string{"What=//192.168.0.10/photo 2024\n", "Type=cifs", "Options=ro,credentials=/run/openraid/netcopy/cred-"} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("unit misses %q:\n%s", want, unit)
 		}
@@ -58,7 +58,7 @@ func TestNetCopy(t *testing.T) {
 	if strings.Contains(unit, "s3cret") || cred != "username=kim\npassword=s3cret pw\n-rw-------" {
 		t.Errorf("credentials: %q / unit:\n%s", cred, unit)
 	}
-	if es, _ := os.ReadDir(filepath.Join(e.root, "run/freeraid/netcopy")); len(es) != 0 {
+	if es, _ := os.ReadDir(filepath.Join(e.root, "run/openraid/netcopy")); len(es) != 0 {
 		t.Error("credentials file left behind")
 	}
 	if !slices.Contains(rsyncArgs, "--exclude=@eaDir") || rsyncArgs[len(rsyncArgs)-1] != "/mnt/user/imported-photo 2024/" {

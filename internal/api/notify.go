@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/freeraid/freeraid/internal/notify"
+	"github.com/openraid/openraid/internal/notify"
 )
 
 func (s *Server) routeNotify() {

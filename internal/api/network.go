@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/netconf"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/netconf"
 )
 
 // Network addressing — docs/ko/design-settings.md §4–5. Confirming,

@@ -8,11 +8,11 @@ source scripts/vm/vmlib.sh
 source scripts/vm/netlib.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
-	pull_file /boot/config/freeraid.yaml "$T/array.yaml"
+	pull_file /boot/config/openraid.yaml "$T/array.yaml"
 	make image-dev >"$T/build.log" 2>&1 && make usb-img vhdx >/dev/null 2>&1 || { echo "FAIL: build"; tail -5 "$T/build.log"; exit 1; }
 	vm_update_boot
-	push_file "$T/array.yaml" /boot/config/freeraid.yaml
-	con 'systemctl restart freeraidd; sleep 15; echo ok' >/dev/null
+	push_file "$T/array.yaml" /boot/config/openraid.yaml
+	con 'systemctl restart openraidd; sleep 15; echo ok' >/dev/null
 fi
 IP=$(vmip | tr -d '\r')
 a() { at "$IP" "$1" "/api/v1/apps$2" "${3:-}"; }

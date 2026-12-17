@@ -32,7 +32,7 @@
 
 <Card title="디스크 교체">
 	{#if applied}
-		<p class="notice" role="status">새 디스크를 포맷하고 구성을 저장했습니다. freeraidd가 재시작한 뒤 복구가 자동으로 시작됩니다 — 진행 상황은 하단 상태 바에 표시됩니다.</p>
+		<p class="notice" role="status">새 디스크를 포맷하고 구성을 저장했습니다. openraidd가 재시작한 뒤 복구가 자동으로 시작됩니다 — 진행 상황은 하단 상태 바에 표시됩니다.</p>
 	{/if}
 	{#if !isProtected}
 		<p class="caption warn">패리티 디스크가 없어 없어진 디스크의 파일은 복구할 수 없습니다.</p>

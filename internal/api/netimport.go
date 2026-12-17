@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // routeNetImport: the network import's first step (docs/ko/design-migration.md

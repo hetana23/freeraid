@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/storage/arrayconf"
-	"github.com/freeraid/freeraid/internal/storage/diskprep"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage/arrayconf"
+	"github.com/openraid/openraid/internal/storage/diskprep"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // withoutParity turns the env into an array started with data disks only.
@@ -55,7 +55,7 @@ func TestNoParityArray(t *testing.T) {
 // addEnv enables layout changes with a recording formatter.
 func addEnv(t *testing.T, e *env) (string, *[]string) {
 	t.Helper()
-	cfgPath := filepath.Join(e.root, "freeraid.yaml")
+	cfgPath := filepath.Join(e.root, "openraid.yaml")
 	var calls []string
 	run := func(_ context.Context, name string, args ...string) (sysexec.Result, error) {
 		calls = append(calls, name+" "+strings.Join(args, " "))

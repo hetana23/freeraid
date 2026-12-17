@@ -255,7 +255,7 @@ func (m *Manager) attach(ctx context.Context, v VM) error {
 			vend, prod, _ := strings.Cut(id, ":")
 			fmt.Fprintf(&b, "SUBSYSTEM==\"usb\", ENV{DEVTYPE}==\"usb_device\", ATTR{idVendor}==\"%s\", ATTR{idProduct}==\"%s\", GROUP=\"kvm\", MODE=\"0660\"\n", vend, prod)
 		}
-		rule := filepath.Join(m.UdevRules, "90-freeraid-vm-"+v.Name+".rules")
+		rule := filepath.Join(m.UdevRules, "90-openraid-vm-"+v.Name+".rules")
 		if err := os.MkdirAll(m.UdevRules, 0o755); err != nil {
 			return err
 		}

@@ -3,21 +3,21 @@
   Log in on the VM's serial console (COM1 named pipe) and run commands.
 
 .DESCRIPTION
-  For automated checks of development images only (root/freeraid). Sends a
+  For automated checks of development images only (root/openraid). Sends a
   login, then each command, and prints everything the console returns.
   The pipe is opened in asynchronous mode and exactly one read is kept
   outstanding, so a quiet console never blocks the script; a hard deadline
   ends the session regardless.
 
 .EXAMPLE
-  .\Invoke-FreeraidConsole.ps1 -Commands 'findmnt /', 'free -m'
+  .\Invoke-OpenraidConsole.ps1 -Commands 'findmnt /', 'free -m'
 #>
 [CmdletBinding()]
 param(
     [string]   $Name = 'freeraid-dev',
     [string[]] $Commands = @('uname -a'),
     [string]   $User = 'root',
-    [string]   $Password = 'freeraid',
+    [string]   $Password = 'openraid',
     [int]      $WaitSeconds = 3,
     [int]      $MaxSeconds = 90
 )

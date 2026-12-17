@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/auth"
-	"github.com/freeraid/freeraid/internal/inventory"
-	"github.com/freeraid/freeraid/internal/jobs"
-	"github.com/freeraid/freeraid/internal/storage/mock"
+	"github.com/openraid/openraid/internal/auth"
+	"github.com/openraid/openraid/internal/inventory"
+	"github.com/openraid/openraid/internal/jobs"
+	"github.com/openraid/openraid/internal/storage/mock"
 )
 
 func authServer(t *testing.T) *Server {

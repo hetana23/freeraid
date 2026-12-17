@@ -1,11 +1,11 @@
 # Architecture
 
 ```
- Web UI (SvelteKit)     CLI (freeraid)     your scripts
+ Web UI (SvelteKit)     CLI (openraid)     your scripts
           └──────────────────┼──────────────────┘
                 REST API (/api/v1) + WebSocket (planned)
                              │
-                 freeraidd (single Go binary)
+                 openraidd (single Go binary)
    ┌──────────┬──────────────┼─────────────┬───────────┐
  storage    shares          apps          VMs        system
  backends   Samba/NFS       Docker        libvirt    notify/update
@@ -13,19 +13,19 @@
  ├ snapraid (+ mergerfs)
  └ nonraid
                              │
-               /boot/config/freeraid.yaml  ← all settings
+               /boot/config/openraid.yaml  ← all settings
 ```
 
 ## Principles
 
-1. **One daemon, one API.** `freeraidd` owns all system state. The UI and CLI are
+1. **One daemon, one API.** `openraidd` owns all system state. The UI and CLI are
    thin clients; nothing talks to system tools behind the API's back.
 2. **Pluggable storage.** `storage.Backend` hides the parity technology. The UI
    only knows disks, roles, states and an array summary.
-3. **Single config file.** Desired state lives in `freeraid.yaml` on the boot
+3. **Single config file.** Desired state lives in `openraid.yaml` on the boot
    USB. The daemon applies it; the OS image itself stays read-only.
 4. **No Node.js on the NAS.** The UI is built to static files and served by
-   `freeraidd`.
+   `openraidd`.
 5. **Safety over convenience.** Destructive operations are modeled as
    *plan → preview → confirm → apply*, so the UI can always show what will happen.
 6. **Light and fast.** Every package in the image and every running service has to

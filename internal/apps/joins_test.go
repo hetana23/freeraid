@@ -30,7 +30,7 @@ const qbitApp = `services:
     environment:
       - "WEBUI_PORT=8080"
     restart: unless-stopped
-x-freeraid:
+x-openraid:
   ports: ["8080"]
 `
 

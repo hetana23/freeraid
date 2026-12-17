@@ -51,7 +51,7 @@
 		{ id: 'notify', label: '알림', icon: Bell, lead: '문제가 생기면 알려 줄 곳.' },
 		{ id: 'power', label: '전원', icon: Power, lead: '네트워크로 켜기, 예약 전원, UPS.' },
 		{ id: 'scripts', label: '스크립트', icon: FileCode, lead: '내가 만든 셸 스크립트를 직접, 일정대로, 또는 어레이를 켜고 끌 때 실행합니다 (Unraid 의 User Scripts).' },
-		{ id: 'update', label: '업데이트', icon: RefreshCw, lead: 'freeRaid OS 업데이트와 되돌리기.' },
+		{ id: 'update', label: '업데이트', icon: RefreshCw, lead: 'OpenRAID OS 업데이트와 되돌리기.' },
 		{ id: 'backup', label: '백업·복원', icon: Archive, lead: '공유 폴더를 다른 NAS 에 정기적으로 복사해 두고 (2차 보호), 설정을 파일로 내려받고 되돌리기.' },
 		{ id: 'logs', label: '로그', icon: FileText, lead: '문제가 생겼을 때 원인을 찾는 기록.' }
 	] as const;

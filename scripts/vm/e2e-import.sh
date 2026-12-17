@@ -12,8 +12,8 @@ sysinfo() { api /api/v1/system | python3 -c "import sys,json; s=json.load(sys.st
 
 echo "===== 0. boot new image without an array"
 vm_update_boot
-push_file scripts/vm/freeraid-host.yaml /boot/config/freeraid.yaml
-con 'systemctl restart freeraidd; sleep 8; findmnt -rn -o TARGET | grep -c /mnt/ || true' | tail -1
+push_file scripts/vm/openraid-host.yaml /boot/config/openraid.yaml
+con 'systemctl restart openraidd; sleep 8; findmnt -rn -o TARGET | grep -c /mnt/ || true' | tail -1
 sysinfo
 api /api/v1/disks | python3 -c "
 import sys,json
@@ -33,7 +33,7 @@ echo "===== 3. apply → config saved → daemon restarts"
 apijson "/api/v1/storage/plans/$ID/apply" '{}' | json_get state
 sleep 25
 sysinfo
-con 'ls /boot/config/; grep -A8 "^storage:" /boot/config/freeraid.yaml; journalctl -b -u freeraidd -o cat --no-pager | grep -E "restarting|array started|Main process exited" | tail -3' 
+con 'ls /boot/config/; grep -A8 "^storage:" /boot/config/openraid.yaml; journalctl -b -u openraidd -o cat --no-pager | grep -E "restarting|array started|Main process exited" | tail -3' 
 api /api/v1/array | scripts/vm/check-array.py
 
 echo "===== 4. sync on the imported array"

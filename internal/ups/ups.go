@@ -21,12 +21,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 const (
-	unit           = "freeraid-ups"
+	unit           = "openraid-ups"
 	defaultMinutes = 5
 	// WhenLow: shut down only when the battery is nearly empty.
 	WhenLow = -1
@@ -84,7 +84,7 @@ type device struct{ driver, vendor, product string }
 func New(configPath string, writable bool, minutes int) *Manager {
 	return &Manager{ConfigPath: configPath, Writable: writable, minutes: minutes,
 		Devices: "/sys/bus/usb/devices", Rules: "/usr/lib/udev/rules.d/62-nut-usbups.rules",
-		ConfDir: "/run/freeraid-ups-conf", StateDir: "/run/" + unit, Run: sysexec.Run}
+		ConfDir: "/run/openraid-ups-conf", StateDir: "/run/" + unit, Run: sysexec.Run}
 }
 
 func (m *Manager) after() int {

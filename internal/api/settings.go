@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // Array behaviour on the settings page — docs/ko/design-settings.md §7.

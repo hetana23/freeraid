@@ -36,7 +36,7 @@
 		}
 	}
 
-	let host = $derived(typeof location === 'undefined' ? 'freeraid' : location.hostname);
+	let host = $derived(typeof location === 'undefined' ? 'openraid' : location.hostname);
 </script>
 
 {#if !unavailable}

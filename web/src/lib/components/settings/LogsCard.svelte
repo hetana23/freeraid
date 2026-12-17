@@ -7,7 +7,7 @@
 	const sources = [
 		['errors', '경고와 오류'],
 		['saved', '보관된 경고와 오류'],
-		['freeraid', 'freeRaid'],
+		['openraid', 'OpenRAID'],
 		['shares', '공유 폴더'],
 		['apps', '앱 (Docker)'],
 		['vms', '가상 머신'],
@@ -42,7 +42,7 @@
 		log.split('\n').filter(Boolean).map((l) => {
 			const m = /^(\S+) (오류|경고|정보) (.+?): (.*)$/.exec(l);
 			const t = m && new Date(m[1]);
-			return m && t ? { level: m[2], time: `${day.format(t)} ${clock.format(t)}`, from: m[3], text: m[4], on: m[3] === 'freeraid' } : { level: '정보', time: '', from: '', text: l, on: false };
+			return m && t ? { level: m[2], time: `${day.format(t)} ${clock.format(t)}`, from: m[3], text: m[4], on: m[3] === 'openraid' } : { level: '정보', time: '', from: '', text: l, on: false };
 		})
 	);
 	let shown = $derived.by(() => {
@@ -52,7 +52,7 @@
 	function download() {
 		const a = document.createElement('a');
 		a.href = URL.createObjectURL(new Blob([log], { type: 'text/plain' }));
-		a.download = `freeraid-log-${source}.txt`;
+		a.download = `openraid-log-${source}.txt`;
 		a.click();
 		URL.revokeObjectURL(a.href);
 	}

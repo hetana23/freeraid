@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
-	"github.com/freeraid/freeraid/internal/storage/arrayconf"
-	"github.com/freeraid/freeraid/internal/storage/diskprep"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage/arrayconf"
+	"github.com/openraid/openraid/internal/storage/diskprep"
 )
 
 // OpAddDisk formats an unused disk and adds it as a parity or data disk
@@ -165,8 +165,8 @@ func (b *Backend) planAddDisk(ctx context.Context, params json.RawMessage) (stor
 		Steps: []storage.Step{
 			{Title: fmt.Sprintf("%s = %s (%s, %s): 파티션 테이블 초기화 → GPT 파티션 1개 → %s 포맷 (라벨 %s)",
 				a.slot, a.disk.Name, a.disk.Model, gbs(a.disk.SizeBytes), a.fs, a.label), Destructive: true},
-			{Title: "부팅 USB의 freeraid.yaml에 새 구성 저장 (이전 파일은 .bak)"},
-			{Title: "freeraidd 재시작 → 새 구성으로 어레이 다시 마운트"},
+			{Title: "부팅 USB의 openraid.yaml에 새 구성 저장 (이전 파일은 .bak)"},
+			{Title: "openraidd 재시작 → 새 구성으로 어레이 다시 마운트"},
 		},
 		Warnings: []string{fmt.Sprintf("%s(%s)의 모든 데이터가 지워집니다", a.disk.Name, a.disk.Model)},
 		Destroys: []storage.DiskRef{{Slot: a.slot, ID: a.disk.ID, Device: a.disk.Device, Model: a.disk.Model,

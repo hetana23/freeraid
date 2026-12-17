@@ -9,4 +9,4 @@ var (
 
 // Name is the product name. It is a placeholder and kept in one place so a
 // rename only touches this constant (plus module path and docs).
-const Name = "freeRaid"
+const Name = "OpenRAID"

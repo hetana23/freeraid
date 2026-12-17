@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/freeraid/freeraid/internal/config"
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/config"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 // cacheEnv adds two unassigned SSDs (sdg, sdh, 1 TB each) to the test array.

@@ -6,7 +6,7 @@
 ## Environment
 
 Develop inside **WSL2 (Ubuntu)** or any Linux machine. Keep the repository on the
-Linux filesystem (e.g. `~/projects/freeraid`), not under `/mnt/c`, or builds get
+Linux filesystem (e.g. `~/projects/openraid`), not under `/mnt/c`, or builds get
 much slower.
 
 | Tool | Version | Used for |

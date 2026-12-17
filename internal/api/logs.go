@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/freeraid/freeraid/internal/logkeep"
-	"github.com/freeraid/freeraid/internal/sysexec"
+	"github.com/openraid/openraid/internal/logkeep"
+	"github.com/openraid/openraid/internal/sysexec"
 )
 
 // System logs on the settings page. They live in RAM: since the last boot.
@@ -13,10 +13,10 @@ import (
 var logSources = map[string][]string{
 	"all":      {"-p", "info"},
 	"errors":   {"-p", "warning"},
-	"freeraid": {"-u", "freeraidd.service"},
+	"openraid": {"-u", "openraidd.service"},
 	"shares":   {"-u", "smbd.service", "-u", "wsdd2.service", "-u", "avahi-daemon.service"},
 	"apps":     {"-u", "docker.service", "-u", "containerd.service"},
-	"vms":      {"-u", "freeraid-vm*"},
+	"vms":      {"-u", "openraid-vm*"},
 	"network":  {"-u", "systemd-networkd.service", "-u", "systemd-resolved.service"},
 	"kernel":   {"-k"},
 }

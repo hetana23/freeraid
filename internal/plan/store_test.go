@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/storage"
+	"github.com/openraid/openraid/internal/storage"
 )
 
 func TestPutGetExpire(t *testing.T) {

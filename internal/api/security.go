@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/freeraid/freeraid/internal/access"
+	"github.com/openraid/openraid/internal/access"
 )
 
 // Firewall and web UI ports — docs/ko/design-settings.md §6. A new HTTPS
