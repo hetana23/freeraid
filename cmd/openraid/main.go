@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/openraid/openraid/internal/config"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -31,7 +33,7 @@ Local (on the NAS itself, no API):
 `
 
 func main() {
-	server := flag.String("server", envOr("OPENRAID_SERVER", "http://localhost:8080"), "openraidd base URL")
+	server := flag.String("server", envOr("OPENRAID_SERVER", localServer(envOr("OPENRAID_CONFIG", usbConfig))), "openraidd base URL")
 	flag.Usage = func() { fmt.Fprint(os.Stderr, usage); flag.PrintDefaults() }
 	flag.Parse()
 
@@ -177,4 +179,17 @@ func exit(err error) {
 		os.Exit(1)
 	}
 	os.Exit(0)
+}
+
+// localServer is openraidd on this machine: the port it listens on from the
+// boot USB's settings (as the console menu does; the NAS itself is never
+// redirected to HTTPS), or the development default without them.
+func localServer(cfgPath string) string {
+	cfgPath, _ = config.Resolve(cfgPath)
+	if cfg, err := config.Load(cfgPath, true); err == nil {
+		if _, port, err := net.SplitHostPort(cfg.Server.Listen); err == nil && port != "" {
+			return "http://127.0.0.1:" + port
+		}
+	}
+	return "http://localhost:8080"
 }

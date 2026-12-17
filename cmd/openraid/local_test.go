@@ -133,3 +133,18 @@ func TestPasswordEndsSessions(t *testing.T) {
 		t.Error("the old session still works")
 	}
 }
+
+// status and disks reach openraidd on the port of the boot USB's settings,
+// also on a stick from before the rename (freeraid.yaml).
+func TestLocalServer(t *testing.T) {
+	dir := t.TempDir()
+	if got := localServer(filepath.Join(dir, "openraid.yaml")); got != "http://127.0.0.1:8080" {
+		t.Errorf("no settings: %s", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "freeraid.yaml"), []byte("server:\n    listen: :80\n    tls_listen: :443\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := localServer(filepath.Join(dir, "openraid.yaml")); got != "http://127.0.0.1:80" {
+		t.Errorf("legacy settings: %s", got)
+	}
+}
