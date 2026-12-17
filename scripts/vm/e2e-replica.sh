@@ -12,6 +12,8 @@
 #  8. mirror mode
 #  9. a failing job: result and notification
 # 10. reboot: jobs and the last result come back
+# 12. pull (the other NAS → this one): read-only mount, a new folder owned
+#     nobody:users, a folder with other files refused, versions kept here
 # Expects a running array; keeps its config.
 set -u
 cd "$(dirname "$0")/../.."
@@ -132,4 +134,26 @@ api_call POST /api/v1/backup-jobs/mirror/run >/dev/null; wait_done mirror
 echo "===== 11. delete a job: the copy stays"
 api_call DELETE /api/v1/backup-jobs/mirror; echo
 con 'ls /boot/config/backup-jobs/ | tr "\n" " "; ls -A /mnt/user/nas2/mirror | wc -l' | tail -2
+echo "===== 12. pull: the other NAS's folder into this NAS"
+echo "  connection check (read only, folder must exist):"
+t "{\"direction\":\"pull\",\"host\":\"$IP\",\"share\":\"nas2\",\"path\":\"freeraid/사진\",\"user\":\"bk\",\"password\":\"$PW\"}"
+t "{\"direction\":\"pull\",\"host\":\"$IP\",\"share\":\"nas2\",\"path\":\"nope\",\"user\":\"bk\",\"password\":\"$PW\"}"
+PULL="{\"name\":\"pull\",\"direction\":\"pull\",\"source\":\"data/받은백업/사진\",\"host\":\"$IP\",\"share\":\"nas2\",\"path\":\"freeraid/사진\",\"user\":\"bk\",\"password\":\"$PW\",\"mode\":\"versions\",\"keepDays\":30,\"schedule\":\"off\"}"
+api_call POST /api/v1/backup-jobs "$PULL"; echo
+# the VM's disks are small: drop the 2.5 GB file before a third copy of it
+con 'rm -rf /mnt/user/data/받은백업 /mnt/user/data/사진/big2.bin /mnt/user/nas2/freeraid/사진/big2.bin "/mnt/user/nas2/freeraid/사진/#versions"; df -h /mnt/user | tail -1' | tail -1
+api_call POST /api/v1/backup-jobs/pull/run >/dev/null
+sleep 2; con 'findmnt -rn -o TARGET,OPTIONS | grep backup-target | cut -c1-60' | tail -1
+wait_done pull
+con 'cd /mnt/user/data/받은백업/사진 && find . -maxdepth 2 -printf "%M %u:%g %p\n" | sort -k3 | head -12; cat .freeraid-backup; md5sum big.bin /mnt/user/nas2/freeraid/사진/big.bin | cut -c1-32 | uniq | wc -l; ls -ld /mnt/user/data/받은백업'
+echo "  a change over there is kept here in #versions:"
+con 'echo v3-remote > /mnt/user/nas2/freeraid/사진/c.jpg' >/dev/null
+api_call POST /api/v1/backup-jobs/pull/run >/dev/null; wait_done pull >/dev/null
+con 'cd /mnt/user/data/받은백업/사진 && cat c.jpg && cat "#versions"/*/c.jpg' | tail -2
+echo "  into a folder that already has files (data/사진): refused, nothing touched:"
+api_call POST /api/v1/backup-jobs "$(echo "$PULL" | sed 's/"name":"pull"/"name":"pull2"/; s#data/받은백업/사진#data/사진#')"; echo
+con 'find /mnt/user/data/사진 -type f | wc -l' | tail -1
+api_call POST /api/v1/backup-jobs/pull2/run >/dev/null; wait_done pull2 | grep pull2
+con 'find /mnt/user/data/사진 -type f | wc -l; ls /mnt/user/data/사진/.freeraid-backup 2>&1 | tail -1' | tail -2
+for x in pull pull2 photos; do api_call DELETE /api/v1/backup-jobs/$x >/dev/null; done
 echo done

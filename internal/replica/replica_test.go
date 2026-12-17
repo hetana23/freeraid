@@ -208,3 +208,71 @@ func TestParseProgress(t *testing.T) {
 		t.Errorf("%q %v", p, ok)
 	}
 }
+
+// A pull: the other NAS's folder into a new pool folder, owned like shared
+// files, with old versions kept on this side; mounted read-only.
+func TestPullIntoNewFolder(t *testing.T) {
+	e := newEnv(t)
+	var owned []string
+	e.m.Chown = func(p string) error { owned = append(owned, filepath.Base(p)); return nil }
+	src := filepath.Join(e.target, "photo")
+	os.MkdirAll(filepath.Join(src, "2024"), 0o755)
+	os.WriteFile(filepath.Join(src, "2024/a.jpg"), []byte("v1"), 0o644)
+	os.WriteFile(filepath.Join(src, "b.jpg"), []byte("b"), 0o644)
+	j := job
+	j.Direction, j.Source, j.Path = Pull, "backup/synology/photo", "photo"
+	if err := e.m.Save("", j); err != nil {
+		t.Fatal(err)
+	}
+	got := e.runJob(t, "photos")
+	if !got.Last.OK || got.Last.Files != 2 {
+		t.Fatalf("pull %+v", got.Last)
+	}
+	local := filepath.Join(e.pool, "backup/synology/photo")
+	if read(filepath.Join(local, "2024/a.jpg")) != "v1" || read(filepath.Join(local, Marker)) != "photos\n" {
+		t.Fatal("not pulled")
+	}
+	if fi, _ := os.Stat(filepath.Join(local, "b.jpg")); fi.Mode().Perm() != 0o664 {
+		t.Errorf("mode %v", fi.Mode())
+	}
+	if strings.Join(owned, ",") != "backup,synology,photo,"+Marker {
+		t.Errorf("owned %v", owned)
+	}
+	if !strings.Contains(e.mounts[0], " -o ro,") {
+		t.Errorf("mounted %s", e.mounts[0])
+	}
+	// a deletion over there: kept here in #versions.
+	os.Remove(filepath.Join(src, "b.jpg"))
+	e.now = e.now.Add(time.Hour)
+	got = e.runJob(t, "photos")
+	if !got.Last.OK || read(filepath.Join(local, VersionsDir, e.now.Format(stamp), "b.jpg")) != "b" {
+		t.Fatalf("version %+v", got.Last)
+	}
+	// the source looks empty (a mount problem?): nothing here is deleted.
+	os.RemoveAll(src)
+	os.MkdirAll(src, 0o755)
+	got = e.runJob(t, "photos")
+	if got.Last.OK || !strings.Contains(got.Last.Error, "비어 있습니다") || read(filepath.Join(local, "2024/a.jpg")) != "v1" {
+		t.Fatalf("empty source %+v", got.Last)
+	}
+}
+
+// A pull never fills a pool folder that has other files in it.
+func TestPullRefusesFolderWithFiles(t *testing.T) {
+	e := newEnv(t)
+	e.write(t, "data/사진/mine.jpg", "mine") // the user's own files
+	os.MkdirAll(filepath.Join(e.target, "photo"), 0o755)
+	os.WriteFile(filepath.Join(e.target, "photo/x.jpg"), []byte("x"), 0o644)
+	j := job
+	j.Direction, j.Path, j.Mode = Pull, "photo", Mirror
+	if err := e.m.Save("", j); err != nil {
+		t.Fatal(err)
+	}
+	got := e.runJob(t, "photos")
+	if got.Last.OK || !strings.Contains(got.Last.Error, "이미 다른 파일") || read(filepath.Join(e.pool, "data/사진/mine.jpg")) != "mine" {
+		t.Fatalf("%+v", got.Last)
+	}
+	if len(e.mounts) != 0 {
+		t.Error("mounted before refusing")
+	}
+}

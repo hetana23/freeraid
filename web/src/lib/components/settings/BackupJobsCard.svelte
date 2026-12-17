@@ -42,20 +42,20 @@
 	}
 
 	// The form: the source is a share plus an optional folder inside it.
-	type Form = { old: string; name: string; description: string; share: string; sub: string; host: string; tshare: string; path: string; user: string; password: string; hasPassword: boolean; mode: 'mirror' | 'versions'; keepDays: number; schedule: string };
+	type Form = { old: string; direction: 'push' | 'pull'; name: string; description: string; share: string; sub: string; host: string; tshare: string; path: string; user: string; password: string; hasPassword: boolean; mode: 'mirror' | 'versions'; keepDays: number; schedule: string };
 	let editing = $state<Form | null>(null);
 	let testing = $state<'' | 'busy' | 'ok' | string>('');
 	function add() {
 		testing = '';
-		editing = { old: '', name: '', description: '', share: shares[0]?.name ?? '', sub: '', host: '', tshare: '', path: 'freeraid', user: '', password: '', hasPassword: false, mode: 'versions', keepDays: 30, schedule: '0 3 * * *' };
+		editing = { old: '', direction: 'push', name: '', description: '', share: shares[0]?.name ?? '', sub: '', host: '', tshare: '', path: 'freeraid', user: '', password: '', hasPassword: false, mode: 'versions', keepDays: 30, schedule: '0 3 * * *' };
 	}
 	function edit(j: BackupJob) {
 		testing = '';
 		const [share, ...rest] = j.source.split('/');
-		editing = { old: j.name, name: j.name, description: j.description, share, sub: rest.join('/'), host: j.host, tshare: j.share, path: j.path, user: j.user, password: '', hasPassword: j.hasPassword, mode: j.mode, keepDays: j.keepDays || 30, schedule: j.schedule };
+		editing = { old: j.name, direction: j.direction || 'push', name: j.name, description: j.description, share, sub: rest.join('/'), host: j.host, tshare: j.share, path: j.path, user: j.user, password: '', hasPassword: j.hasPassword, mode: j.mode, keepDays: j.keepDays || 30, schedule: j.schedule };
 	}
 	const body = (f: Form): Partial<BackupJob> => ({
-		name: f.name.trim(), description: f.description, source: [f.share, f.sub.trim()].filter(Boolean).join('/'),
+		name: f.name.trim(), direction: f.direction, description: f.description, source: [f.share, f.sub.trim()].filter(Boolean).join('/'),
 		host: f.host.trim().replace(/^\\\\/, ''), share: f.tshare.trim(), path: f.path.trim(), user: f.user.trim(), password: f.password,
 		mode: f.mode, keepDays: f.mode === 'versions' ? Number(f.keepDays) : 0, schedule: f.schedule
 	});
@@ -91,22 +91,31 @@
 	});
 	const when = (s: string) => (s === 'off' ? '직접 실행만' : describe(parseCron(s)));
 	const target = (j: { host: string; share: string; path: string }) => `\\\\${j.host}\\${j.share}${j.path ? '\\' + j.path.replaceAll('/', '\\') : ''}`;
+	// A pull into the root of a share would meet the share's own files: the
+	// server refuses a folder with other files, so suggest a folder of its own.
+	function setDirection(d: 'push' | 'pull') {
+		const f = editing!;
+		f.direction = d;
+		testing = '';
+		if (d === 'pull' && !f.sub.trim()) f.sub = f.host.trim() ? `${f.host.trim()}-${f.tshare.trim() || 'backup'}` : '다른NAS백업';
+		if (d === 'pull' && f.path === 'freeraid') f.path = '';
+	}
 </script>
 
 <Card title="다른 NAS 로 백업">
 	<div class="body">
 		<p class="caption muted">
-			공유 폴더를 다른 NAS(시놀로지, 윈도우 공유 폴더 등)에 정해진 시각마다 복사합니다. 패리티는 디스크 고장만 막아 주고, 실수로 지운 파일이나 랜섬웨어는 막지 못합니다 — 그럴 때 이 복사본에서 되찾습니다.
+			공유 폴더를 다른 NAS(시놀로지, 윈도우 공유 폴더 등)에 정해진 시각마다 복사하거나, 반대로 다른 NAS 의 폴더를 이 NAS 로 받아 옵니다. 패리티는 디스크 고장만 막아 주고, 실수로 지운 파일이나 랜섬웨어는 막지 못합니다 — 그럴 때 이 복사본에서 되찾습니다.
 		</p>
 		{#if list && list.length}
 			<table>
-				<thead><tr><th>작업</th><th>대상</th><th>언제</th><th>마지막 실행</th><th></th></tr></thead>
+				<thead><tr><th>작업</th><th>다른 NAS</th><th>언제</th><th>마지막 실행</th><th></th></tr></thead>
 				<tbody>
 					{#each list as j (j.name)}
 						<tr>
 							<td>
 								<strong>{j.name}</strong>
-								<div class="caption muted mono">{j.source}</div>
+								<div class="caption muted mono">{j.direction === 'pull' ? '← 받아 옴: ' : '→ 보냄: '}{j.source}</div>
 								{#if j.description}<div class="caption muted">{j.description}</div>{/if}
 							</td>
 							<td class="caption">
@@ -152,22 +161,32 @@
 	<Dialog title={editing.old ? `백업 작업 ${editing.old} 편집` : '새 백업 작업'} wide onclose={() => (editing = null)}>
 		<div class="form">
 			<fieldset>
-				<legend>무엇을</legend>
+				<legend>방향</legend>
+				<label class="radio"><input type="radio" name="dir" checked={editing.direction === 'push'} onchange={() => setDirection('push')} />
+					<span><strong>이 NAS → 다른 NAS (보내기)</strong><br /><span class="caption muted">이 NAS 의 폴더를 다른 NAS 에 복사해 둡니다.</span></span>
+				</label>
+				<label class="radio"><input type="radio" name="dir" checked={editing.direction === 'pull'} onchange={() => setDirection('pull')} />
+					<span><strong>다른 NAS → 이 NAS (받아 오기)</strong><br /><span class="caption muted">다른 NAS 의 폴더를 이 NAS 로 받아 옵니다. 다른 NAS 에는 읽기만 하고 아무것도 쓰지 않습니다.</span></span>
+				</label>
+			</fieldset>
+			<fieldset>
+				<legend>{editing.direction === 'pull' ? '이 NAS 에 둘 곳' : '무엇을'}</legend>
 				<div class="row">
 					<label><span class="caption muted">공유 폴더</span>
 						<select bind:value={editing.share}>
 							{#each shares as s (s.name)}<option value={s.name}>{s.name}</option>{/each}
 						</select>
 					</label>
-					<label class="grow"><span class="caption muted">그 안의 폴더 (비우면 전체)</span><input bind:value={editing.sub} placeholder="예: 사진" spellcheck="false" /></label>
+					<label class="grow"><span class="caption muted">{editing.direction === 'pull' ? '그 안의 폴더 (없으면 만듦, 비어 있는 폴더만)' : '그 안의 폴더 (비우면 전체)'}</span><input bind:value={editing.sub} placeholder={editing.direction === 'pull' ? '예: 시놀로지백업' : '예: 사진'} spellcheck="false" /></label>
 				</div>
+				{#if editing.direction === 'pull'}<p class="caption muted">이 폴더는 받아 온 내용으로 채워집니다. 다른 파일이 들어 있는 폴더는 지우지 않도록 거절합니다.</p>{/if}
 			</fieldset>
 			<fieldset>
-				<legend>어디로</legend>
+				<legend>{editing.direction === 'pull' ? '가져올 곳 (다른 NAS)' : '어디로 (다른 NAS)'}</legend>
 				<div class="row">
 					<label class="grow"><span class="caption muted">대상 NAS 주소</span><input bind:value={editing.host} placeholder="192.168.0.10" spellcheck="false" /></label>
 					<label class="grow"><span class="caption muted">공유 폴더</span><input bind:value={editing.tshare} placeholder="backup" spellcheck="false" /></label>
-					<label class="grow"><span class="caption muted">그 안의 폴더 (없으면 만듦)</span><input bind:value={editing.path} placeholder="freeraid" spellcheck="false" /></label>
+					<label class="grow"><span class="caption muted">{editing.direction === 'pull' ? '그 안의 폴더 (비우면 공유 전체)' : '그 안의 폴더 (없으면 만듦)'}</span><input bind:value={editing.path} placeholder={editing.direction === 'pull' ? 'photo' : 'freeraid'} spellcheck="false" /></label>
 				</div>
 				<div class="row">
 					<label class="grow"><span class="caption muted">아이디</span><input bind:value={editing.user} autocomplete="off" spellcheck="false" /></label>
@@ -175,13 +194,13 @@
 				</div>
 				<div class="row center">
 					<Button disabled={!editing.host.trim() || !editing.tshare.trim() || testing === 'busy'} onclick={test}>{testing === 'busy' ? '확인하는 중…' : '연결 확인'}</Button>
-					{#if testing === 'ok'}<span class="ok caption">연결되고 쓸 수 있습니다</span>{:else if testing && testing !== 'busy'}<span class="err caption">{testing}</span>{/if}
+					{#if testing === 'ok'}<span class="ok caption">{editing.direction === 'pull' ? '연결되고 그 폴더를 읽을 수 있습니다' : '연결되고 쓸 수 있습니다'}</span>{:else if testing && testing !== 'busy'}<span class="err caption">{testing}</span>{/if}
 				</div>
 			</fieldset>
 			<fieldset>
 				<legend>방식</legend>
 				<label class="radio"><input type="radio" bind:group={editing.mode} value="versions" />
-					<span><strong>지운·바뀐 파일 보관 (권장)</strong><br /><span class="caption muted">복사본을 원본과 똑같이 맞추되, 지워지거나 덮어써진 파일은 대상의 <span class="mono">#versions/날짜</span> 폴더로 옮겨 정한 기간 동안 남깁니다.</span></span>
+					<span><strong>지운·바뀐 파일 보관 (권장)</strong><br /><span class="caption muted">복사본을 원본과 똑같이 맞추되, 지워지거나 덮어써진 파일은 복사본 쪽 <span class="mono">#versions/날짜</span> 폴더로 옮겨 정한 기간 동안 남깁니다.</span></span>
 				</label>
 				{#if editing.mode === 'versions'}
 					<label class="keep"><span class="caption muted">보관 기간</span><input type="number" min="1" max="3650" bind:value={editing.keepDays} /> <span class="caption">일</span></label>

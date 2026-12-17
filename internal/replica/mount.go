@@ -9,7 +9,8 @@ import (
 	"strings"
 )
 
-// mount attaches the job's target share at MountRoot/<job> (read-write)
+// mount attaches the job's other-NAS share at MountRoot/<job> (read-write
+// for a push, read-only for a pull: nothing is ever written to a source)
 // and returns its folder and a function that detaches it. The password
 // goes in a 0600 credentials file in RAM, removed right after mounting.
 func (m *Manager) mount(ctx context.Context, j Job, password string) (string, func(), error) {
@@ -32,7 +33,11 @@ func (m *Manager) mount(ctx context.Context, j Job, password string) (string, fu
 	cred.Close()
 	defer os.Remove(cred.Name())
 	// nobody:users, like every shared file here; mfsymlinks keeps links.
-	opts := "rw,credentials=" + cred.Name() + ",iocharset=utf8,noserverino,nobrl,mfsymlinks,uid=65534,gid=100,file_mode=0664,dir_mode=0775"
+	mode := "rw"
+	if j.Direction == Pull {
+		mode = "ro"
+	}
+	opts := mode + ",credentials=" + cred.Name() + ",iocharset=utf8,noserverino,nobrl,mfsymlinks,uid=65534,gid=100,file_mode=0664,dir_mode=0775"
 	res, err := m.Run(ctx, "mount.cifs", "//"+j.Host+"/"+j.Share, dir, "-o", opts)
 	if err == nil && res.ExitCode != 0 {
 		err = errors.New(mountError(string(res.Output)))
@@ -67,8 +72,10 @@ func mountError(out string) string {
 	return l[len(l)-1]
 }
 
-// Test mounts the target, writes and removes a file, and detaches: the
-// "연결 확인" button. An empty password uses the saved one of job old.
+// Test mounts the other NAS's share and detaches: the "연결 확인" button.
+// A push target gets a file written and removed (it must be writable);
+// a pull source is only read: its folder must be there. An empty
+// password uses the saved one of job old.
 func (m *Manager) Test(ctx context.Context, old string, j Job) error {
 	if j.Name == "" {
 		j.Name = "test"
@@ -93,6 +100,13 @@ func (m *Manager) Test(ctx context.Context, old string, j Job) error {
 		return refuse("%s", err)
 	}
 	defer unmount()
+	if j.Direction == Pull {
+		p := filepath.Join(mnt, j.Path)
+		if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+			return refuse("연결은 되었지만 그 안에 %q 폴더가 없습니다", j.Path)
+		}
+		return nil
+	}
 	probe := filepath.Join(mnt, ".freeraid-write-test")
 	if err := os.WriteFile(probe, []byte("ok"), 0o644); err != nil {
 		return refuse("연결은 되었지만 쓸 수 없습니다 — 그 아이디에 쓰기 권한을 주세요")

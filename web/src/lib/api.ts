@@ -698,7 +698,8 @@ export interface UserScript {
 export interface BackupJob {
 	name: string;
 	description: string;
-	source: string; // folder in the pool, e.g. data/사진
+	direction: 'push' | 'pull'; // push: this NAS → the other; pull: the other → this one
+	source: string; // folder in the pool, e.g. data/사진: what a push sends, where a pull puts the copy
 	host: string;
 	share: string;
 	path: string; // folder inside the share ('' = the share itself)

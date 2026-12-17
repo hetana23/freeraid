@@ -265,6 +265,7 @@ func run() error {
 		appsMgr.Notify = func(title, msg string) { notifier.Notify(notify.LevelInfo, title, msg) }
 		replicaMgr = replica.New(filepath.Join(filepath.Dir(*cfgPath), "backup-jobs"), layout.Writable, b.PoolMount())
 		replicaMgr.PoolUp = func() bool { return isMountPoint(b.PoolMount()) }
+		replicaMgr.Chown = shares.ChownNobodyUsers
 		replicaMgr.Notify = func(title, msg string) { notifier.Notify(notify.LevelError, title, msg) }
 		appsMgr.BackupRoot = func() (string, error) {
 			if !isMountPoint(b.PoolMount()) {

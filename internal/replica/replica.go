@@ -3,7 +3,9 @@
 // like Synology's Hyper Backup / USB Copy, for one folder at a time.
 //
 // A job copies <pool>/<source> into a shared folder of another computer
-// (SMB), mounted only while it runs. Two ways:
+// (SMB), mounted only while it runs — or, with Direction "pull", the other
+// way: the other NAS's folder (mounted read-only) into <pool>/<source>,
+// freeRaid being the backup. Two ways:
 //
 //   - mirror: the target becomes the same as the source (deletions too)
 //   - versions: the same, but every file that is changed or deleted on the
@@ -36,6 +38,17 @@ import (
 	"github.com/freeraid/freeraid/internal/sysexec"
 )
 
+// Directions.
+const (
+	Push = "push" // this NAS → the other
+	Pull = "pull" // the other NAS → this one
+)
+
+// Marker marks a pool folder as a pull job's copy: a pull only replaces
+// the contents of an empty folder or one with its marker, never a folder
+// with other files (a wrong choice would delete them).
+const Marker = ".freeraid-backup"
+
 // Modes.
 const (
 	Mirror   = "mirror"
@@ -54,7 +67,10 @@ const stamp = "2006-01-02_150405"
 type Job struct {
 	Name        string `yaml:"name" json:"name"`
 	Description string `yaml:"description,omitempty" json:"description"`
-	// Source is the folder in the pool, e.g. data/사진.
+	// Direction: Push (default) or Pull.
+	Direction string `yaml:"direction,omitempty" json:"direction"`
+	// Source is the folder in the pool, e.g. data/사진: what a push sends,
+	// where a pull puts the copy.
 	Source string `yaml:"source" json:"source"`
 	// The target: \\Host\Share\Path (Path "" = the share itself).
 	Host  string `yaml:"host" json:"host"`
@@ -110,7 +126,7 @@ var (
 )
 
 // Housekeeping not worth a second copy.
-var excludes = []string{"#recycle", "@eaDir", "#snapshot", ".DS_Store", "Thumbs.db", ".rsync-partial"}
+var excludes = []string{"#recycle", "@eaDir", "#snapshot", ".DS_Store", "Thumbs.db", ".rsync-partial", "/" + Marker}
 
 type running struct {
 	cancel   context.CancelFunc
@@ -132,6 +148,8 @@ type Manager struct {
 	Now       func() time.Time
 	// Notify tells about a failed run; nil: nobody.
 	Notify func(title, message string)
+	// Chown makes a folder a pull creates owned like shared files; nil: no.
+	Chown func(path string) error
 	// OnChange is called after a job's schedule may have changed.
 	OnChange func()
 
@@ -164,6 +182,9 @@ func (m *Manager) load(name string) (Job, error) {
 	j.Name = name
 	if j.KeepDays <= 0 {
 		j.KeepDays = DefaultKeepDays
+	}
+	if j.Direction == "" {
+		j.Direction = Push
 	}
 	return j, nil
 }
@@ -262,6 +283,8 @@ func (m *Manager) check(j *Job) error {
 		return refuse("대상 공유 폴더 이름을 다시 확인하세요")
 	case j.Mode != Mirror && j.Mode != Versions:
 		return refuse("방식을 고르세요")
+	case j.Direction != "" && j.Direction != Push && j.Direction != Pull:
+		return refuse("방향을 고르세요")
 	case j.KeepDays < 0 || j.KeepDays > 3650:
 		return refuse("보관 기간은 1~3650일입니다")
 	case strings.ContainsAny(j.User, "\n\r"):
@@ -272,6 +295,9 @@ func (m *Manager) check(j *Job) error {
 	}
 	if j.Path, ok = cleanPath(j.Path); !ok {
 		return refuse("대상 안의 폴더 이름을 다시 확인하세요")
+	}
+	if j.Direction == "" {
+		j.Direction = Push
 	}
 	if j.Schedule == "" {
 		j.Schedule = "off"
@@ -419,7 +445,11 @@ func (m *Manager) Start(name, by string) error {
 			_ = writeSynced(m.file(name, ".last"), b, 0o600)
 		}
 		if !res.OK && ctx.Err() == nil && m.Notify != nil {
-			m.Notify("백업 실패: "+name, fmt.Sprintf(`%s → \\%s\%s: %s`, j.Source, j.Host, j.Share, res.Error))
+			arrow := fmt.Sprintf(`%s → \\%s\%s`, j.Source, j.Host, j.Share)
+			if j.Direction == Pull {
+				arrow = fmt.Sprintf(`\\%s\%s → %s`, j.Host, j.Share, j.Source)
+			}
+			m.Notify("백업 실패: "+name, arrow+": "+res.Error)
 		}
 	}()
 	return nil
@@ -496,23 +526,38 @@ func (m *Manager) run(ctx context.Context, j Job, by string, progress func(strin
 		return res
 	}
 	slog.Info("backup job started", "job", j.Name, "by", by)
-	src := filepath.Join(m.Pool, j.Source)
-	if fi, err := os.Stat(src); err != nil || !fi.IsDir() {
-		return fail(fmt.Errorf("백업할 폴더 %s 가 없습니다", src))
+	local := filepath.Join(m.Pool, j.Source)
+	if j.Direction == Push {
+		if fi, err := os.Stat(local); err != nil || !fi.IsDir() {
+			return fail(fmt.Errorf("백업할 폴더 %s 가 없습니다", local))
+		}
+	} else if err := m.pullTarget(local, j.Name); err != nil {
+		return fail(err)
 	}
-	say("대상 \\\\%s\\%s 에 연결", j.Host, j.Share)
-	progress("대상에 연결하는 중")
+	say("다른 NAS \\\\%s\\%s 에 연결", j.Host, j.Share)
+	progress("다른 NAS 에 연결하는 중")
 	mnt, unmount, err := m.mount(ctx, j, m.password(j.Name))
 	if err != nil {
 		return fail(err)
 	}
 	defer unmount()
-	dst := mnt
+	remote := mnt
 	if j.Path != "" {
-		dst = filepath.Join(mnt, j.Path)
+		remote = filepath.Join(mnt, j.Path)
 	}
-	if err := os.MkdirAll(dst, 0o755); err != nil {
+	src, dst := local, remote
+	if j.Direction == Pull {
+		src, dst = remote, local
+		if fi, err := os.Stat(remote); err != nil || !fi.IsDir() {
+			return fail(fmt.Errorf("다른 NAS 에 그 폴더(%s)가 없습니다", j.Path))
+		}
+	} else if err := os.MkdirAll(dst, 0o755); err != nil {
 		return fail(fmt.Errorf("대상에 폴더를 만들 수 없습니다 (쓰기 권한을 확인하세요): %w", err))
+	}
+	// A source that looks empty while the copy has files is more likely a
+	// mount or disk problem than a wish to delete everything: stop.
+	if isEmpty(src) && !isEmpty(dst) {
+		return fail(fmt.Errorf("복사할 쪽(%s)이 비어 있습니다 — 복사본이 모두 지워지는 것을 막으려고 멈췄습니다", src))
 	}
 	now := m.Now()
 	args := []string{"-rlt", "--modify-window=2", "--delete", "--info=progress2,stats2", "--no-inc-recursive",
@@ -522,6 +567,9 @@ func (m *Manager) run(ctx context.Context, j Job, by string, progress func(strin
 	}
 	if j.Mode == Versions {
 		args = append(args, "--backup", "--backup-dir="+filepath.Join(dst, VersionsDir, now.Format(stamp)))
+	}
+	if j.Direction == Pull { // files in the pool are owned like every shared file
+		args = append(args, "--perms", "--chown=nobody:users", "--chmod=D775,F664") // --chmod needs --perms, or the umask wins
 	}
 	args = append(args, src+"/", dst+"/")
 	say("rsync %s", strings.Join(args, " "))
@@ -573,6 +621,67 @@ func (m *Manager) run(ctx context.Context, j Job, by string, progress func(strin
 		logf.Close()
 	}
 	return res
+}
+
+// pullTarget makes sure a pull may fill folder local: it is new (made now,
+// owned like shared files), empty, or already this job's copy.
+func (m *Manager) pullTarget(local, job string) error {
+	marker := filepath.Join(local, Marker)
+	if b, err := os.ReadFile(marker); err == nil {
+		if strings.TrimSpace(string(b)) != job {
+			return fmt.Errorf("%s 는 다른 백업 작업(%s)의 폴더입니다", local, strings.TrimSpace(string(b)))
+		}
+		return nil
+	}
+	if fi, err := os.Stat(local); err == nil {
+		if !fi.IsDir() {
+			return fmt.Errorf("%s 는 폴더가 아닙니다", local)
+		}
+		if !isEmpty(local) {
+			return fmt.Errorf("받을 폴더 %s 에 이미 다른 파일이 있습니다 — 덮어쓰거나 지우지 않도록 멈췄습니다. 비어 있는 새 폴더를 지정하세요", local)
+		}
+	} else {
+		// mkdir -p, each new folder owned like shared files
+		var made []string
+		for p := local; p != m.Pool && p != "/" && p != "."; p = filepath.Dir(p) {
+			if _, err := os.Stat(p); err == nil {
+				break
+			}
+			made = append([]string{p}, made...)
+		}
+		for _, p := range made {
+			if err := os.Mkdir(p, 0o775); err != nil {
+				return fmt.Errorf("받을 폴더를 만들 수 없습니다: %w", err)
+			}
+			_ = os.Chmod(p, 0o775)
+			if m.Chown != nil {
+				if err := m.Chown(p); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if err := os.WriteFile(marker, []byte(job+"\n"), 0o664); err != nil {
+		return err
+	}
+	if m.Chown != nil {
+		return m.Chown(marker)
+	}
+	return nil
+}
+
+// isEmpty: a folder with nothing in it but freeRaid's own bookkeeping.
+func isEmpty(dir string) bool {
+	es, err := os.ReadDir(dir)
+	if err != nil {
+		return true
+	}
+	for _, e := range es {
+		if n := e.Name(); n != Marker && n != VersionsDir && n != ".rsync-partial" {
+			return false
+		}
+	}
+	return true
 }
 
 // prune removes version folders older than before.
