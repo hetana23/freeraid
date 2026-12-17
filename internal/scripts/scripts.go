@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"github.com/robfig/cron/v3"
+
+	"github.com/freeraid/freeraid/internal/config"
 )
 
 // Schedules besides a cron expression.
@@ -438,5 +440,9 @@ func writeSynced(p string, data []byte) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	if err := os.Rename(tmp, p); err != nil {
+		return err
+	}
+	config.SyncFS(p) // FAT32 boot USB: data before the rename survives a power cut
+	return nil
 }

@@ -74,6 +74,10 @@ var allowed = map[string]bool{
 	"exportfs": true,
 	// Network import: the old NAS's share list (password in a 0600 file).
 	"smbclient": true,
+	// Backup jobs: the target share, mounted while a job runs
+	// (internal/replica; credentials in a 0600 file).
+	"mount.cifs": true,
+	"umount":     true,
 }
 
 // Result is a finished command.

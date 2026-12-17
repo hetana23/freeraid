@@ -36,6 +36,7 @@ import (
 	"github.com/freeraid/freeraid/internal/netinfo"
 	"github.com/freeraid/freeraid/internal/notify"
 	"github.com/freeraid/freeraid/internal/power"
+	"github.com/freeraid/freeraid/internal/replica"
 	"github.com/freeraid/freeraid/internal/schedule"
 	"github.com/freeraid/freeraid/internal/scripts"
 	"github.com/freeraid/freeraid/internal/shares"
@@ -212,9 +213,10 @@ func run() error {
 	}
 	// The user's scripts, on the boot USB next to the settings.
 	scriptsMgr := scripts.New(filepath.Join(filepath.Dir(*cfgPath), "scripts"), layout.Writable)
-	var sharesMgr *shares.Manager // SMB shares, with a real array only
-	var appsMgr *apps.Manager     // Docker apps, with a real array only
-	var vmsMgr *vms.Manager       // virtual machines, with a real array only
+	var replicaMgr *replica.Manager // backup jobs to another NAS, with a real array only
+	var sharesMgr *shares.Manager   // SMB shares, with a real array only
+	var appsMgr *apps.Manager       // Docker apps, with a real array only
+	var vmsMgr *vms.Manager         // virtual machines, with a real array only
 	var netShares func(ctx context.Context, host, user, password string) ([]string, error)
 	scrubDefaults := storage.ScrubOptions{Percent: 8, OlderThanDays: 10}
 	if b, ok := store.(*snapraid.Backend); ok {
@@ -261,6 +263,9 @@ func run() error {
 		appsMgr.SetConfig(cfg.Apps, *cfgPath)
 		appsMgr.DiskAppData = b.DiskAppData
 		appsMgr.Notify = func(title, msg string) { notifier.Notify(notify.LevelInfo, title, msg) }
+		replicaMgr = replica.New(filepath.Join(filepath.Dir(*cfgPath), "backup-jobs"), layout.Writable, b.PoolMount())
+		replicaMgr.PoolUp = func() bool { return isMountPoint(b.PoolMount()) }
+		replicaMgr.Notify = func(title, msg string) { notifier.Notify(notify.LevelError, title, msg) }
 		appsMgr.BackupRoot = func() (string, error) {
 			if !isMountPoint(b.PoolMount()) {
 				return "", errors.New("어레이가 시작되지 않았습니다")
@@ -276,8 +281,9 @@ func run() error {
 		appsMgr.SetReserved(reservedPorts(listenPort(cfg.Server.Listen), listenPort(cfg.Server.TLSListen)))
 		// Sync/scrub and app maintenance, rebuilt whenever a setting changes.
 		osCheck := osUpdateCheck(ctx, updater, notifier)
-		reschedule = func() { setSchedules(ctx, sched, jobManager, b, appsMgr, sharesMgr, scriptsMgr, osCheck) }
+		reschedule = func() { setSchedules(ctx, sched, jobManager, b, appsMgr, sharesMgr, scriptsMgr, replicaMgr, osCheck) }
 		scriptsMgr.OnChange = reschedule
+		replicaMgr.OnChange = reschedule
 		b.OnSettings = reschedule
 		appsMgr.OnSettings = reschedule
 		reschedule()
@@ -299,6 +305,7 @@ func run() error {
 		}
 		b.BeforeStop = func(ctx context.Context) error {
 			scriptsMgr.OnArray(ctx, scripts.ArrayStop) // while the disks are still there
+			replicaMgr.StopAll()                       // a copy goes on next time
 			if err := vmsMgr.StopAll(ctx); err != nil {
 				return err
 			}
@@ -560,6 +567,7 @@ func run() error {
 		Shares:        sharesMgr,
 		Apps:          appsMgr,
 		Scripts:       scriptsMgr,
+		Replica:       replicaMgr,
 		NetShares:     netShares,
 		Remember:      snapraid.RememberLogin,
 		Netconf:       netMgr,
@@ -711,7 +719,7 @@ func osUpdateCheck(ctx context.Context, u *update.Manager, n *notify.Manager) *s
 	}}
 }
 
-func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manager, b *snapraid.Backend, am *apps.Manager, sh *shares.Manager, sm *scripts.Manager, osCheck *schedule.Entry) {
+func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manager, b *snapraid.Backend, am *apps.Manager, sh *shares.Manager, sm *scripts.Manager, rm *replica.Manager, osCheck *schedule.Entry) {
 	run := func(kind string, op func(context.Context, func(storage.Progress)) error) func() {
 		return func() {
 			_, err := jm.Start(kind, "schedule", func(ctx context.Context, report func(storage.Progress), log func(string)) error {
@@ -789,6 +797,13 @@ func setSchedules(ctx context.Context, sched *schedule.Scheduler, jm *jobs.Manag
 		entries = append(entries, schedule.Entry{Name: "script-" + name, Spec: spec, Run: func() {
 			if err := sm.Run(name, "일정"); err != nil {
 				slog.Warn("scheduled script", "script", name, "err", err)
+			}
+		}})
+	}
+	for name, spec := range rm.Scheduled() {
+		entries = append(entries, schedule.Entry{Name: "backup-" + name, Spec: spec, Run: func() {
+			if err := rm.Start(name, "일정"); err != nil {
+				slog.Warn("scheduled backup job", "job", name, "err", err)
 			}
 		}})
 	}

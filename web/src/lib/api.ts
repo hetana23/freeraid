@@ -694,6 +694,25 @@ export interface UserScript {
 	lastBy?: string;
 }
 
+// A backup job: a pool folder copied to another NAS's shared folder.
+export interface BackupJob {
+	name: string;
+	description: string;
+	source: string; // folder in the pool, e.g. data/사진
+	host: string;
+	share: string;
+	path: string; // folder inside the share ('' = the share itself)
+	user: string;
+	password?: string; // sent on save only; '' keeps the saved one
+	mode: 'mirror' | 'versions';
+	keepDays: number;
+	schedule: string; // cron or "off"
+	hasPassword: boolean;
+	running: boolean;
+	progress?: string;
+	last?: { start: string; end: string; ok: boolean; error?: string; partial?: boolean; by: string; files: number; bytes: number; pruned?: number };
+}
+
 // A saved state of a stopped VM (disk, UEFI variables, TPM).
 export interface VMSnapshot {
 	id: string;
@@ -712,6 +731,14 @@ export const api = {
 	runScript: (name: string) => post(`/scripts/${encodeURIComponent(name)}/run`),
 	stopScript: (name: string) => post(`/scripts/${encodeURIComponent(name)}/stop`),
 	scriptLog: (name: string) => get<{ log: string }>(`/scripts/${encodeURIComponent(name)}/log`),
+	backupJobs: () => get<BackupJob[]>('/backup-jobs'),
+	saveBackupJob: (old: string, j: Partial<BackupJob>) =>
+		old ? post(`/backup-jobs/${encodeURIComponent(old)}`, j, 'PUT') : post('/backup-jobs', j),
+	deleteBackupJob: (name: string) => post(`/backup-jobs/${encodeURIComponent(name)}`, undefined, 'DELETE'),
+	testBackupJob: (old: string, j: Partial<BackupJob>) => post<{ ok: boolean }>(`/backup-jobs-test${old ? `?job=${encodeURIComponent(old)}` : ''}`, j),
+	runBackupJob: (name: string) => post(`/backup-jobs/${encodeURIComponent(name)}/run`),
+	stopBackupJob: (name: string) => post(`/backup-jobs/${encodeURIComponent(name)}/stop`),
+	backupJobLog: (name: string) => get<{ log: string }>(`/backup-jobs/${encodeURIComponent(name)}/log`),
 	checkUpdate: () => post<UpdateStatus>('/system/update/check'),
 	stageUpdate: () => post('/system/update/stage'),
 	unstageUpdate: () => post<UpdateStatus>('/system/update/unstage'),
