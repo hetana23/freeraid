@@ -57,7 +57,11 @@ jobs:
           # A tag with a "-" (v0.1.0-rc1, v0.0.1-test) is a pre-release: never
           # "latest", so installs that follow releases/latest do not get it.
           case "${{ github.ref_name }}" in *-*) PRE="--prerelease --latest=false" ;; *) PRE="" ;; esac
+          # The USB image is 2 GiB, GitHub takes files below that: ship it
+          # compressed (balenaEtcher and Rufus write .img.xz as is).
+          xz -T0 -6 "dist/openraid-$V.img"
+          (cd dist && sha256sum "openraid-$V.img.xz" > "openraid-$V.img.xz.sha256")
           gh release create "${{ github.ref_name }}" --title "OpenRAID ${{ github.ref_name }}" --generate-notes $PRE \
             dist/release/index.json dist/release/index.json.sig \
             dist/release/$S/vmlinuz dist/release/$S/initrd.img dist/release/$S/rootfs.squashfs \
-            "dist/openraid-$V.img" "dist/openraid-$V.img.sha256"
+            "dist/openraid-$V.img.xz" "dist/openraid-$V.img.xz.sha256" "dist/openraid-$V.img.sha256"
