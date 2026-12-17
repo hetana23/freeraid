@@ -70,10 +70,10 @@
 	// Badge for snapshot parity: never synced and stale/unprotected are different stories.
 	let parityBadge = $derived.by((): { status: 'ok' | 'warn' | 'danger'; label: string } => {
 		if (parityHealthy) return { status: 'ok', label: '정상' };
-		if (array.data?.parityMode === 'none') return { status: 'warn', label: 'Unprotected' };
+		if (array.data?.parityMode === 'none') return { status: 'warn', label: '보호 안 됨' };
 		if (array.data?.stoppedByUser) return { status: 'warn', label: '정지' };
 		if (snap && (snap.errors > 0 || array.data?.state === 'stopped')) return { status: 'danger', label: '오류' };
-		if (snap && !snap.lastSync) return { status: 'warn', label: 'Not synced' };
+		if (snap && !snap.lastSync) return { status: 'warn', label: '동기화 전' };
 		return array.data?.parityMode === 'snapshot' ? { status: 'warn', label: '경고' } : { status: 'danger', label: '오류' };
 	});
 
@@ -230,7 +230,7 @@
 					{ label: '용량', numeric: true },
 					{ label: '사용량' }
 				]}
-				rows={disks.data ?? []}
+				rows={(disks.data ?? []).filter((d) => d.role !== 'unassigned')}
 				key={(d) => d.id}
 			>
 				{#snippet row(d)}
@@ -472,7 +472,14 @@
 	}
 
 	.usage-cell {
-		min-width: calc(var(--sidebar-min) / 2.5);
+		min-width: 4.5rem;
+	}
+
+	/* The dashboard card is narrow: tighter cells so no column scrolls away. */
+	.table :global(th),
+	.table :global(td) {
+		padding-left: var(--sp-2);
+		padding-right: var(--sp-2);
 	}
 
 	.usage-inline {

@@ -107,7 +107,7 @@
 				{@const last = lastOf(c.name)}
 				<div class="channel">
 					<div>
-						<strong>{c.name}</strong> <span class="caption muted">{typeLabel[c.type]}</span>
+						<strong>{c.name}</strong>{#if c.name !== typeLabel[c.type]} <span class="caption muted">{typeLabel[c.type]}</span>{/if}
 						{#if last}
 							<div class="caption">{#if last.error}<span class="err">마지막 전송 실패: {last.error}</span>{:else}<span class="muted">마지막 전송 성공 {new Date(last.time).toLocaleString('ko-KR')}</span>{/if}</div>
 						{/if}

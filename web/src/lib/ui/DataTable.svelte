@@ -53,10 +53,12 @@
 		width: 100%;
 		border-collapse: collapse;
 		font-size: var(--fs-body);
-		/* Text wraps (at spaces, Korean too) so every column stays in view;
-		   headers, numbers, badges and buttons keep one line. */
+		/* Text wraps at spaces (Korean too); a word is split only when it
+		   cannot fit a line on its own (break-word, not anywhere: that also
+		   squeezes columns until names like "disk1" break mid-word).
+		   Headers, numbers, badges and buttons keep one line. */
 		word-break: keep-all;
-		overflow-wrap: anywhere;
+		overflow-wrap: break-word;
 	}
 
 	th {

@@ -105,9 +105,11 @@
 		{:else if current === 'logs'}
 			<LogsCard />
 		{:else if current === 'backup'}
-			<BackupJobsCard {writable} />
-			<div class="grid">
-				<BackupCard {writable} />
+			<div class="stack">
+				<BackupJobsCard {writable} />
+				<div class="grid">
+					<BackupCard {writable} />
+				</div>
 			</div>
 		{/if}
 	</section>
@@ -155,6 +157,11 @@
 
 	.lead {
 		margin: 0 0 var(--sp-4);
+	}
+
+	.stack {
+		display: grid;
+		gap: var(--sp-4);
 	}
 
 	.grid {

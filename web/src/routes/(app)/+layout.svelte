@@ -155,7 +155,7 @@
 	<header class="header">
 		<div class="header__inner">
 			<a href="/" class="brand" aria-label="OpenRAID 대시보드">
-				<span class="logo" aria-hidden="true">fR</span>
+				<span class="logo" aria-hidden="true">OR</span>
 			</a>
 			<div class="server">
 				<span class="server__name">{system.data?.hostname ?? '…'}</span>

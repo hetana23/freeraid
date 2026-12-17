@@ -131,7 +131,7 @@
 			{:else}
 				<div class="fields">
 					<label><span class="caption muted">HTTPS</span><input type="number" min="1" max="65535" bind:value={https} disabled={!writable} /></label>
-					<label><span class="caption muted">HTTP (HTTPS 로 이동만 시킴)</span><input type="number" min="1" max="65535" bind:value={http} disabled={!writable} /></label>
+					<label><span class="caption muted">HTTP (HTTPS 로 넘김)</span><input type="number" min="1" max="65535" bind:value={http} disabled={!writable} /></label>
 				</div>
 				<p class="caption muted">80·443 포트를 쓰는 앱(역방향 프록시 등)을 돌리려면 관리 화면을 다른 포트로 옮기세요. 예: 8443, 8080</p>
 				{@render message('ports')}

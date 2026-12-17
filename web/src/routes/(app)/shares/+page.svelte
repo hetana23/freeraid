@@ -450,6 +450,17 @@
 		gap: var(--sp-2);
 	}
 
+	/* A checkbox sits on the line with its text (.form label is a grid). */
+	.form label.check {
+		display: flex;
+	}
+
+	.form label.check input[type='checkbox'] {
+		height: auto;
+		padding: 0;
+		flex: none;
+	}
+
 	.form label.perm {
 		grid-template-columns: 1fr auto;
 		align-items: center;

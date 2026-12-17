@@ -92,7 +92,7 @@
 
 <main class="wrap">
 	<div class="box">
-		<div class="brand"><span class="logo" aria-hidden="true">fR</span> OpenRAID</div>
+		<div class="brand"><span class="logo" aria-hidden="true">OR</span> OpenRAID</div>
 		{#if !status}
 			<p class="muted">확인 중…</p>
 		{:else if shownKey}

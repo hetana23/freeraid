@@ -244,9 +244,9 @@
 					<label><span class="caption muted">이름 (영문 소문자·숫자·-)</span><input bind:value={form.name} placeholder={form.os === 'windows' ? 'win11' : 'ubuntu'} maxlength="31" disabled={!writable} /></label>
 				{/if}
 				<div class="fields">
-					<label><span class="caption muted">CPU (이 PC 는 {cores}개)</span><input type="number" min="1" max={cores} bind:value={form.cpus} disabled={!writable} /></label>
+					<label><span class="caption muted">CPU (최대 {cores})</span><input type="number" min="1" max={cores} bind:value={form.cpus} disabled={!writable} /></label>
 					<label>
-						<span class="caption muted">메모리 (이 PC 는 {totalGB}GB)</span>
+						<span class="caption muted">메모리 (최대 {totalGB}GB)</span>
 						<select bind:value={form.memoryMB} disabled={!writable}>
 							{#each [...new Set([512, 1024, 2048, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, form.memoryMB])].sort((a, b) => a - b) as m (m)}<option value={m}>{mem(m)}</option>{/each}
 						</select>

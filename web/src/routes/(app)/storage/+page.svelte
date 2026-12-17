@@ -32,7 +32,7 @@
 	let needsReplace = $derived(system.data?.backend === 'snapraid' && (disks.data ?? []).some((d) => d.state === 'missing' && d.role !== 'unassigned'));
 
 	const kind = (d: { transport: string; rotational: boolean }) =>
-		d.transport === 'nvme' ? 'NVMe' : d.rotational ? 'HDD' : 'SSD';
+		d.transport === 'nvme' ? 'NVMe' : d.transport === 'usb' ? 'USB' : d.rotational ? 'HDD' : 'SSD'; // USB bridges report "rotational" for sticks too
 </script>
 
 <h1 class="page-title">디스크</h1>
@@ -96,10 +96,10 @@
 				{/if}
 			</td>
 			<td>{roleLabel[d.role]}{#if d.system}<span class="muted">{' · 시스템'}</span>{/if}</td>
-			<td>{kind(d)}{#if d.transport && d.transport !== 'nvme'}<span class="muted">{` · ${d.transport.toUpperCase()}`}</span>{/if}</td>
-			<td class="mono">{d.device}</td>
+			<td>{kind(d)}{#if d.transport && d.transport !== 'nvme' && d.transport !== 'usb'}<span class="muted">{` · ${d.transport.toUpperCase()}`}</span>{/if}</td>
+			<td class="mono nowrap">{d.device}</td>
 			<td>{d.model}</td>
-			<td class="mono">{d.serial}</td>
+			<td class="mono serial" title={d.serial}>{d.serial}</td>
 			<td>
 				{#if !d.smartKnown}
 					<StatusBadge status="unknown" label="알 수 없음" />
@@ -161,6 +161,18 @@
 		grid-template-columns: 1fr auto;
 		align-items: center;
 		gap: var(--sp-2);
+	}
+
+	/* Long serials (USB sticks) are cut, the full one is in the tooltip. */
+	.serial {
+		max-width: 16ch;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.nowrap {
+		white-space: nowrap;
 	}
 
 	.mono {
