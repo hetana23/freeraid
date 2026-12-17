@@ -29,6 +29,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y mkosi squashfs-tools dosfstools mtools fdisk debian-archive-keyring
+          # mkosi runs bootctl: in systemd-boot-tools on newer Ubuntu, systemd-boot on 24.04
+          sudo apt-get install -y systemd-boot-tools || sudo apt-get install -y systemd-boot
+          command -v bootctl
       - name: Build and check the install image
         run: sudo -E make release-img
       - name: Sign the update
