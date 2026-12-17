@@ -1,11 +1,13 @@
 package vms
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/openraid/openraid/internal/config"
@@ -95,6 +97,13 @@ func BrowseISOs(root, dir string) (ISOFolder, error) {
 			out.Files = append(out.Files, ISOFile{Name: n, Size: info.Size()})
 		}
 	}
+	// File.ReadDir returns the folder's own order, which differs between
+	// file systems: sort by name, ignoring case, as file managers do.
+	byName := func(a, b string) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
+	}
+	slices.SortFunc(out.Folders, byName)
+	slices.SortFunc(out.Files, func(a, b ISOFile) int { return byName(a.Name, b.Name) })
 	return out, nil
 }
 

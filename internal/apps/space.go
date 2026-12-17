@@ -1,11 +1,13 @@
 package apps
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -110,5 +112,9 @@ func SubFoldersIn(top, dir string) ([]string, error) {
 			out = append(out, e.Name())
 		}
 	}
+	// File.ReadDir keeps the file system's order: sort, ignoring case.
+	slices.SortFunc(out, func(a, b string) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
+	})
 	return out, nil
 }

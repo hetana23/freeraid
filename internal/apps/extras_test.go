@@ -27,9 +27,11 @@ x-openraid:
   after: ["zdb"]
   delay: 0
 `
-	for name, text := range map[string]string{"zdb": db, "aweb": web} {
-		if err := e.m.Create(ctx, Input{Name: name, Compose: text}, true); err != nil {
-			t.Fatal(name, err)
+	// zdb first: aweb names it in x-openraid.after, which must exist (a map
+	// here made the order random and the test flaky).
+	for _, in := range []Input{{Name: "zdb", Compose: db}, {Name: "aweb", Compose: web}} {
+		if err := e.m.Create(ctx, in, true); err != nil {
+			t.Fatal(in.Name, err)
 		}
 	}
 	// zdb before aweb, though the names say otherwise.

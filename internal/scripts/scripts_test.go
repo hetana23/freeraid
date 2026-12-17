@@ -86,6 +86,8 @@ func TestScripts(t *testing.T) {
 	if s, _ := m.Get("after-start"); s.LastStart != "" {
 		t.Error("start script ran at stop")
 	}
+	oldWait := StopWait // a package setting: put back for the next run (-count)
+	t.Cleanup(func() { StopWait = oldWait })
 	StopWait = 100 * time.Millisecond
 	m.Save("before-stop", Script{Name: "before-stop", Schedule: ArrayStop, Text: "sleep 30"})
 	m.OnArray(context.Background(), ArrayStop)
