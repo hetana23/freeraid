@@ -69,7 +69,7 @@ fmt: ## Format Go code
 # DEV=1 (or `make image-dev`) adds the dev profile: console login root/openraid
 # for the VM test scripts. Never ship a dev image.
 image: build-web ## Build the Debian root filesystem tarball with mkosi (release: no root login)
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o image/mkosi.stage/usr/bin/ ./cmd/openraidd ./cmd/openraid
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" -o image/mkosi.stage/usr/bin/ ./cmd/openraidd ./cmd/openraid
 	@# The console command's name before the rename, for those used to it.
 	ln -sf openraid image/mkosi.stage/usr/bin/freeraid
 	@# Release identity: the serial decides which A/B slot is newer.
