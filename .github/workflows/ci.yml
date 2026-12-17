@@ -67,11 +67,20 @@ jobs:
           mkosi --version
       - name: Build twice and compare
         run: |
+          mksquashfs -version | head -1; tar --version | head -1
           for i in 1 2; do
             sudo -E env "PATH=$PATH" make image usb-img SNAPSHOT=$SNAPSHOT
             (cd dist/slot && sha256sum vmlinuz initrd.img rootfs.squashfs) | tee sums$i.txt
+            sudo cp image/mkosi.output/openraid-rootfs.tar rootfs$i.tar
+            sudo unsquashfs -lln dist/slot/rootfs.squashfs > list$i.txt
           done
-          diff sums1.txt sums2.txt
+          if ! diff sums1.txt sums2.txt; then
+            # Say what differs: the tarball from mkosi, or the squashfs made from it.
+            sha256sum rootfs1.tar rootfs2.tar
+            diff list1.txt list2.txt | head -40 || true
+            sudo python3 -I scripts/tardiff.py rootfs1.tar rootfs2.tar | head -60
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: slot-sha256
