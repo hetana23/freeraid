@@ -28,12 +28,16 @@ jobs:
       - name: Build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y mkosi squashfs-tools dosfstools mtools fdisk debian-archive-keyring
+          sudo apt-get install -y bubblewrap squashfs-tools dosfstools mtools fdisk debian-archive-keyring
+          # The same mkosi as the dev PC: Ubuntu 24.04's packaged one is too old
+          # (it skips mkosi.postinst.chroot, so the image has no initrd).
+          pipx install "git+https://github.com/systemd/mkosi@v26"
+          mkosi --version
           # mkosi runs bootctl: in systemd-boot-tools on newer Ubuntu, systemd-boot on 24.04
           sudo apt-get install -y systemd-boot-tools || sudo apt-get install -y systemd-boot
           command -v bootctl
       - name: Build and check the install image
-        run: sudo -E make release-img
+        run: sudo -E env "PATH=$PATH" make release-img
       - name: Sign the update
         env:
           KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
