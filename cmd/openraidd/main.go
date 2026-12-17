@@ -128,6 +128,12 @@ func run() error {
 	if *webDir != "" {
 		cfg.Server.WebDir = *webDir
 	}
+	// Settings from before the rename name the web UI's old folder. Only
+	// what this process uses changes: the file keeps the old path for an
+	// older version in the other A/B slot.
+	if rest, ok := strings.CutPrefix(cfg.Server.WebDir, "/usr/share/freeraid/"); ok {
+		cfg.Server.WebDir = "/usr/share/openraid/" + rest
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
