@@ -1,5 +1,8 @@
 # Development guide
 
+> **Handoff log (required reading, keep it updated):** [docs/ko/handoff.md](ko/handoff.md) —
+> what was done, what the user asked for and decided, and what is next. Update it with every piece of work.
+
 ## Environment
 
 Develop inside **WSL2 (Ubuntu)** or any Linux machine. Keep the repository on the

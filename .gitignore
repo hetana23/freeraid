@@ -21,3 +21,6 @@ Thumbs.db
 
 # Local design notes (kept out of the repo)
 DESIGN_GUIDE.md
+
+# Local handoff log with private NAS details (docs/ko/handoff.md is the public one)
+/HANDOFF-PRIVATE.md
