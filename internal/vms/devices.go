@@ -290,6 +290,10 @@ func (m *Manager) release(pci []string) {
 func deviceArgs(v VM) []string {
 	var a []string
 	for i, id := range v.PCI {
+		if v.i440fx() { // plain PCI: no ports to add
+			a = append(a, "-device", "vfio-pci,host="+id)
+			continue
+		}
 		a = append(a, "-device", fmt.Sprintf("pcie-root-port,id=rp%d,chassis=%d,slot=%d", i, i+1, i+1),
 			"-device", fmt.Sprintf("vfio-pci,host=%s,bus=rp%d", id, i))
 	}

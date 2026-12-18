@@ -2,7 +2,6 @@ package vms
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Snapshots and clones of stopped VMs (docs/ko/design-vms.md): the VM's
@@ -32,19 +33,16 @@ const snapStamp = "20060102-150405"
 
 var snapRE = regexp.MustCompile(`^\d{8}-\d{6}$`)
 
-// vmFiles are a VM's files besides its definition (only those present).
-var vmFiles = []string{"disk.raw", "vars.fd", "tpm"}
-
 func (m *Manager) snapDir(p Paths, name string) string {
 	return filepath.Join(p.Domains, name, "snapshots")
 }
 
 // copyFiles copies a VM's files from src to dst (dst made).
-func (m *Manager) copyFiles(ctx context.Context, src, dst string) error {
+func (m *Manager) copyFiles(ctx context.Context, files []string, src, dst string) error {
 	if err := m.mkdir(dst); err != nil {
 		return err
 	}
-	for _, f := range vmFiles {
+	for _, f := range files {
 		if _, err := os.Lstat(filepath.Join(src, f)); err != nil {
 			continue
 		}
@@ -96,7 +94,9 @@ func (m *Manager) Snapshots(name string) ([]Snapshot, error) {
 		if b, err := os.ReadFile(filepath.Join(dir, "label")); err == nil {
 			s.Label = strings.TrimSpace(string(b))
 		}
-		if fi, err := os.Stat(filepath.Join(dir, "disk.raw")); err == nil {
+		if sv, err := snapVM(dir); err == nil {
+			s.DiskGB = sv.DiskGB
+		} else if fi, err := os.Stat(filepath.Join(dir, "disk.raw")); err == nil {
 			s.DiskGB = int(fi.Size() >> 30)
 		}
 		out = append(out, s)
@@ -125,9 +125,13 @@ func (m *Manager) TakeSnapshot(ctx context.Context, name, label string) (Snapsho
 	if err := m.mkdir(m.snapDir(p, name)); err != nil {
 		return Snapshot{}, err
 	}
-	if err := m.copyFiles(ctx, filepath.Join(p.Domains, name), dir); err != nil {
+	if err := m.copyFiles(ctx, v.files(), filepath.Join(p.Domains, name), dir); err != nil {
 		_ = os.RemoveAll(dir) // never leave half a snapshot
 		return Snapshot{}, err
+	}
+	// Its disks then (sizes, which ones) for a restore.
+	if b, err := yaml.Marshal(v); err == nil {
+		_ = os.WriteFile(filepath.Join(dir, "vm.yaml"), b, 0o644)
 	}
 	if label != "" {
 		_ = os.WriteFile(filepath.Join(dir, "label"), []byte(label+"\n"), 0o644)
@@ -146,17 +150,27 @@ func (m *Manager) RestoreSnapshot(ctx context.Context, name, id string) error {
 	if !snapRE.MatchString(id) {
 		return ErrNotFound
 	}
-	if _, err := os.Stat(filepath.Join(src, "disk.raw")); err != nil {
+	if fi, err := os.Stat(src); err != nil || !fi.IsDir() {
 		return ErrNotFound
 	}
+	// Snapshots from before vm.yaml was kept have the first disk only.
+	then, err := snapVM(src)
+	if err != nil {
+		then = v
+		then.Disks, then.DiskFormat = nil, ""
+		if fi, err := os.Stat(filepath.Join(src, "disk.raw")); err == nil {
+			then.DiskGB = int(fi.Size() >> 30)
+		}
+	}
+	files := then.files()
 	vm := filepath.Join(p.Domains, name)
 	tmp := filepath.Join(vm, ".restoring")
 	_ = os.RemoveAll(tmp)
-	if err := m.copyFiles(ctx, src, tmp); err != nil {
+	if err := m.copyFiles(ctx, files, src, tmp); err != nil {
 		_ = os.RemoveAll(tmp)
 		return err
 	}
-	for _, f := range vmFiles {
+	for _, f := range files {
 		_ = os.RemoveAll(filepath.Join(vm, f))
 		if _, err := os.Lstat(filepath.Join(tmp, f)); err == nil {
 			if err := os.Rename(filepath.Join(tmp, f), filepath.Join(vm, f)); err != nil {
@@ -165,11 +179,22 @@ func (m *Manager) RestoreSnapshot(ctx context.Context, name, id string) error {
 		}
 	}
 	_ = os.RemoveAll(tmp)
-	if fi, err := os.Stat(filepath.Join(vm, "disk.raw")); err == nil && int(fi.Size()>>30) != v.DiskGB {
-		v.DiskGB = int(fi.Size() >> 30)
+	// The disks as they were; a disk added since stays in the folder.
+	if v.DiskGB != then.DiskGB || !slices.Equal(v.Disks, then.Disks) {
+		v.DiskGB, v.Disks = then.DiskGB, then.Disks
 		return m.save(v)
 	}
 	return nil
+}
+
+// snapVM reads the definition saved with a snapshot.
+func snapVM(dir string) (VM, error) {
+	var v VM
+	b, err := os.ReadFile(filepath.Join(dir, "vm.yaml"))
+	if err == nil {
+		err = yaml.Unmarshal(b, &v)
+	}
+	return v, err
 }
 
 // DeleteSnapshot removes one snapshot.
@@ -209,13 +234,16 @@ func (m *Manager) Clone(ctx context.Context, name, to string) error {
 	if _, err := os.Stat(dst); err == nil {
 		return refuse("예전 VM %s 의 폴더가 남아 있습니다 (%s) — 다른 이름을 쓰세요", to, dst)
 	}
-	if err := m.copyFiles(ctx, filepath.Join(p.Domains, name), dst); err != nil {
+	if err := m.copyFiles(ctx, v.files(), filepath.Join(p.Domains, name), dst); err != nil {
 		_ = os.RemoveAll(dst)
 		return err
 	}
 	noCOW(dst)
-	b := make([]byte, 3)
-	_, _ = rand.Read(b)
-	v.Name, v.MAC, v.PCI, v.USB, v.Autostart = to, fmt.Sprintf("52:54:00:%02x:%02x:%02x", b[0], b[1], b[2]), nil, nil, false
+	v.Name, v.MAC, v.PCI, v.USB, v.Autostart, v.Pin = to, newMAC(), nil, nil, false, nil
+	for i := range v.NICs {
+		v.NICs[i].MAC = newMAC()
+	}
+	// A whole disk belongs to one VM.
+	v.Disks = slices.DeleteFunc(v.Disks, func(d Disk) bool { return d.Device != "" })
 	return m.save(v)
 }

@@ -209,6 +209,12 @@
   - CI 재현성 검사(이미지 두 번 빌드 후 비교): 12월 주간 실행이 계속 실패였음. mkosi 26 수정으로 빌드는 되지만 두 결과의 openraid/openraidd 가 달랐음 —
     Go 가 "작업 트리 수정됨" 표시를 넣는데, 첫 빌드가 체크아웃 안에 파일을 남김. 이미지 빌드에 `-buildvcs=false`, CI 임시 파일은 바깥으로. 다르면 어떤 파일인지 출력(`scripts/tardiff.py`). 수동 실행으로 통과 확인(두 이미지 완전히 같음).
   - 같이 고침: VM ISO 목록·앱 폴더 선택 목록 이름순 정렬, 가끔 실패하던 테스트 3개(`24c8dbd`).
+- 사용자: "VM 초기세팅을 세세하게, Unraid 와 구별할 수 없게" → VM 만들기에 Unraid 의 항목을 모두 넣음 (`docs/ko/design-vms.md` "VM 만들기 세부 설정" 표).
+  템플릿, CPU 모드·코어 직접 고르기, 머신(Q35/i440FX), UEFI/BIOS·보안 부팅·TPM·Hyper-V, USB 컨트롤러, 디스크 9개까지(버스·raw/qcow2·실제 디스크 통째로),
+  CD 연결·드라이버 ISO·부팅 순서, 화면·소리 장치, 네트워크 카드 4개(모델·MAC), 공유 폴더(virtiofs, 이미지에 virtiofsd 추가), QEMU 명령줄 보기.
+  화면 디자인은 OpenRAID 그대로(Unraid 화면을 베끼지 않음 — 기능을 같게). 예전 VM 정의는 그대로 돎(빈 값 = 예전 기본값).
+  확인: 실제 QEMU 로 6조합 시작(`OPENRAID_QEMU_SMOKE`), 테스트 VM 안에서 `scripts/vm/e2e-vms-detail.sh` 통과(VM 시험), 화면 캡처 `scripts/vm/ui-vms.mjs`.
+  안 넣은 것: 초기/최대 메모리(balloon), QXL(SPICE 모듈이 이미지에 없음), VNC 비밀번호·키보드 배열(웹 콘솔), GPU ROM 파일. 실제 NAS 에는 다음 설치 때.
 
 ## 5. 지금 진행 중 / 다음 할 일
 

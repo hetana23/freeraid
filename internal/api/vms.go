@@ -109,6 +109,13 @@ func (s *Server) routeVMs() {
 		}
 		return nil, s.vms.Clone(r.Context(), r.PathValue("name"), body.Name)
 	}))
+	s.mux.HandleFunc("GET /api/v1/vm-options", with(func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.vms.Options(r.Context()), nil
+	}))
+	s.mux.HandleFunc("GET /api/v1/vms/{name}/command", with(func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		args, err := s.vms.Command(r.PathValue("name"))
+		return map[string]any{"args": args}, err
+	}))
 	s.mux.HandleFunc("GET /api/v1/vm-devices", with(func(http.ResponseWriter, *http.Request) (any, error) {
 		return s.vms.Devices(), nil
 	}))

@@ -9,7 +9,6 @@ package vms
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -49,6 +48,34 @@ type VM struct {
 	// Real devices given to the VM (devices.go).
 	PCI []string `yaml:"pci,omitempty" json:"pci"` // 0000:01:00.0
 	USB []string `yaml:"usb,omitempty" json:"usb"` // 046d:c52b
+
+	// Details (hw.go). Empty means the default for the OS, as before they
+	// existed, so older definitions run unchanged.
+	Description string `yaml:"description,omitempty" json:"description"`
+	Template    string `yaml:"template,omitempty" json:"template"` // windows11, ubuntu, … (the form's starting point)
+	CPUMode     string `yaml:"cpu_mode,omitempty" json:"cpuMode"`  // host | emulated
+	// Pin: host CPU threads chosen by hand, one per vCPU.
+	Pin           []int  `yaml:"pin,omitempty" json:"pin"`
+	Machine       string `yaml:"machine,omitempty" json:"machine"`              // q35 | i440fx
+	Firmware      string `yaml:"firmware,omitempty" json:"firmware"`            // uefi | bios
+	SecureBoot    *bool  `yaml:"secure_boot,omitempty" json:"secureBoot"`       // UEFI only
+	TPM           *bool  `yaml:"tpm,omitempty" json:"tpm"`                      // UEFI only
+	HyperV        *bool  `yaml:"hyperv,omitempty" json:"hyperv"`                // Windows hints
+	USBController string `yaml:"usb_controller,omitempty" json:"usbController"` // xhci | ehci | nec
+	Video         string `yaml:"video,omitempty" json:"video"`                  // virtio | vga | vmware | cirrus | none
+	Sound         string `yaml:"sound,omitempty" json:"sound"`                  // ich9 | ac97 | none
+	DiskBus       string `yaml:"disk_bus,omitempty" json:"diskBus"`             // virtio | scsi | sata | usb
+	DiskFormat    string `yaml:"disk_format,omitempty" json:"diskFormat"`       // raw | qcow2 (at creation)
+	Disks         []Disk `yaml:"disks,omitempty" json:"disks"`                  // more disks
+	ISOBus        string `yaml:"iso_bus,omitempty" json:"isoBus"`               // sata | usb
+	// DriverISO: a second CD (virtio-win). Empty: the newest virtio-win
+	// for Windows; "none": no second CD.
+	DriverISO string `yaml:"driver_iso,omitempty" json:"driverISO"`
+	BootFrom  string `yaml:"boot_from,omitempty" json:"bootFrom"` // disk | cd
+	NetModel  string `yaml:"net_model,omitempty" json:"netModel"` // virtio | virtio-net | e1000e | e1000 | rtl8139 | vmxnet3
+	NICs      []NIC  `yaml:"nics,omitempty" json:"nics"`          // more network cards
+	// Shares: NAS shares the VM sees as folders (virtiofs, tag = share name).
+	Shares []string `yaml:"shares,omitempty" json:"shares"`
 }
 
 // Status is a VM as the API lists it.
@@ -102,6 +129,8 @@ type Manager struct {
 	// DiskInUse: the NAS uses (or may need) this disk (sda, nvme0n1).
 	DiskInUse func(name string) bool
 	StopWait  time.Duration // before a VM that ignores the power button is cut off
+	// SharesRoot is where the NAS shares are (/mnt/user); empty: none.
+	SharesRoot string
 
 	mu       sync.Mutex
 	stopping map[string]bool
@@ -211,7 +240,11 @@ func (m *Manager) own(p string) error {
 	return m.Chown(p)
 }
 
-func (m *Manager) check(v VM, p Paths) error {
+func (m *Manager) check(vp *VM, p Paths) error {
+	if len(vp.Pin) > 0 {
+		vp.CPUs = len(vp.Pin)
+	}
+	v := *vp
 	switch {
 	case !nameRE.MatchString(v.Name):
 		return refuse("이름은 영문 소문자·숫자·- 로 31자까지입니다")
@@ -245,6 +278,10 @@ func (m *Manager) check(v VM, p Paths) error {
 			return refuse("ISO 파일 %s 가 없습니다", v.ISO)
 		}
 	}
+	if err := m.checkDetail(&v, p); err != nil {
+		return err
+	}
+	*vp = v
 	return nil
 }
 
@@ -293,7 +330,8 @@ func (m *Manager) Create(v VM) error {
 	if err != nil {
 		return err
 	}
-	if err := m.check(v, p); err != nil {
+	v.Virtio = v.OS == "linux" || virtioISO(p.ISOs) != "" // before the defaults that follow from it
+	if err := m.check(&v, p); err != nil {
 		return err
 	}
 	if err := m.checkDevices(&v); err != nil {
@@ -303,13 +341,18 @@ func (m *Manager) Create(v VM) error {
 		return refuse("VM %s 가 이미 있습니다", v.Name)
 	}
 	dir := filepath.Join(p.Domains, v.Name)
-	if _, err := os.Stat(filepath.Join(dir, "disk.raw")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, v.primary())); err == nil {
 		return refuse("예전 VM %s 의 디스크가 남아 있습니다 (%s) — 다른 이름을 쓰거나 그 폴더를 옮기세요", v.Name, dir)
 	}
-	b := make([]byte, 3)
-	_, _ = rand.Read(b)
-	v.MAC = fmt.Sprintf("52:54:00:%02x:%02x:%02x", b[0], b[1], b[2])
-	v.Virtio = v.OS == "linux" || virtioISO(p.ISOs) != ""
+	if err := m.checkDisks(v); err != nil {
+		return err
+	}
+	if v.MAC == "" {
+		v.MAC = newMAC()
+	}
+	for i := range v.Disks {
+		v.Disks[i].File = "" // the server names them
+	}
 	if err := m.mkdir(p.Domains); err != nil {
 		return err
 	}
@@ -317,10 +360,22 @@ func (m *Manager) Create(v VM) error {
 		return err
 	}
 	noCOW(dir) // btrfs: copy-on-write fragments disk images badly
-	if err := m.makeDisk(filepath.Join(dir, "disk.raw"), v.DiskGB); err != nil {
-		return err
+	err = m.makeImage(context.Background(), filepath.Join(dir, v.primary()), v.DiskGB)
+	if err == nil {
+		err = m.makeDisks(context.Background(), &v, dir)
 	}
-	return m.save(v)
+	if err == nil {
+		err = m.save(v)
+	}
+	if err != nil { // leave no half-made VM behind
+		for _, f := range v.files() {
+			if f != "vars.fd" && f != "tpm" {
+				_ = os.Remove(filepath.Join(dir, f))
+			}
+		}
+		_ = os.Remove(dir) // only if empty
+	}
+	return err
 }
 
 // makeDisk creates a sparse file: space is used as the VM writes.
@@ -346,20 +401,40 @@ func (m *Manager) Update(ctx context.Context, v VM) error {
 	if m.state(ctx, v.Name) != "stopped" {
 		return refuse("VM 을 끈 뒤에 바꿀 수 있습니다")
 	}
-	v.MAC, v.Virtio, v.OS = old.MAC, old.Virtio, old.OS
-	if err := m.check(v, p); err != nil {
+	v.Virtio, v.OS, v.DiskFormat = old.Virtio, old.OS, old.DiskFormat
+	if v.MAC == "" {
+		v.MAC = old.MAC
+	}
+	if v.Disks, err = mergeDisks(old.Disks, v.Disks); err != nil {
+		return err
+	}
+	if err := m.check(&v, p); err != nil {
 		return err
 	}
 	if err := m.checkDevices(&v); err != nil {
 		return err
 	}
+	if err := m.checkDisks(v); err != nil {
+		return err
+	}
 	if v.DiskGB < old.DiskGB {
 		return refuse("디스크는 줄일 수 없습니다 (지금 %dGB)", old.DiskGB)
 	}
+	dir := filepath.Join(p.Domains, v.Name)
 	if v.DiskGB > old.DiskGB {
-		if err := os.Truncate(filepath.Join(p.Domains, v.Name, "disk.raw"), int64(v.DiskGB)<<30); err != nil {
+		if err := m.growImage(ctx, filepath.Join(dir, v.primary()), v.DiskGB); err != nil {
 			return err
 		}
+	}
+	for _, d := range v.Disks {
+		if j := slices.IndexFunc(old.Disks, func(o Disk) bool { return o.File == d.File }); d.File != "" && j >= 0 && d.SizeGB > old.Disks[j].SizeGB {
+			if err := m.growImage(ctx, filepath.Join(dir, d.File), d.SizeGB); err != nil {
+				return err
+			}
+		}
+	}
+	if err := m.makeDisks(ctx, &v, dir); err != nil {
+		return err
 	}
 	m.release(slices.DeleteFunc(old.PCI, func(d string) bool { return slices.Contains(v.PCI, d) }))
 	return m.save(v)
@@ -387,7 +462,10 @@ func (m *Manager) Delete(ctx context.Context, name string, disk bool) error {
 		return err
 	}
 	m.release(old.PCI)
-	_, _ = m.Run(ctx, "ip", "link", "delete", tap(name)) // absent if it never ran
+	for i := range old.nics() {
+		_, _ = m.Run(ctx, "ip", "link", "delete", tapOf(name, i)) // absent if it never ran
+	}
+	_ = os.Remove(filepath.Join(m.UdevRules, "90-openraid-vmdisk-"+name+".rules"))
 	config.SyncFS(m.Dir)
 	m.setErr(name, nil)
 	return nil
@@ -419,7 +497,7 @@ func (m *Manager) Start(ctx context.Context, name string) (err error) {
 	if !m.HasKVM() {
 		return refuse("이 PC 에서 가상화를 쓸 수 없습니다 — BIOS 설정에서 가상화(Intel VT-x 또는 AMD SVM)를 켜세요")
 	}
-	if err := m.check(v, p); err != nil {
+	if err := m.check(&v, p); err != nil {
 		return err
 	}
 	if err := m.checkDevices(&v); err != nil {
@@ -430,8 +508,23 @@ func (m *Manager) Start(ctx context.Context, name string) (err error) {
 	if need, free := uint64(v.MemoryMB)<<20, m.Free(); need+reserve > free {
 		return refuse("메모리가 부족합니다: VM 에 %dMB 가 필요한데 쓸 수 있는 메모리는 %dMB 입니다 (NAS 용 512MB 제외)", v.MemoryMB, (max(free, reserve)-reserve)>>20)
 	}
+	if err := m.checkDisks(v); err != nil {
+		return err
+	}
+	if err := m.checkShares(v); err != nil {
+		return err
+	}
 	var cpus, host []int
-	if v.Performance {
+	if len(v.Pin) > 0 {
+		cpus = v.Pin
+		for _, c := range cores(m.Sys) {
+			for _, t := range c {
+				if !slices.Contains(cpus, t) {
+					host = append(host, t)
+				}
+			}
+		}
+	} else if v.Performance {
 		if cpus, host, err = m.choose(ctx, v); err != nil {
 			return err
 		}
@@ -452,7 +545,13 @@ func (m *Manager) Start(ctx context.Context, name string) (err error) {
 	if err := m.attach(ctx, v); err != nil {
 		return err
 	}
-	if v.OS == "windows" { // Windows 11 asks for a TPM
+	if err := m.diskRule(ctx, v); err != nil {
+		return err
+	}
+	if err := m.startShares(ctx, v); err != nil {
+		return err
+	}
+	if v.tpm() { // Windows 11 asks for one
 		if err := m.mkdir(filepath.Join(dir, "tpm")); err != nil {
 			return err
 		}
@@ -466,7 +565,7 @@ func (m *Manager) Start(ctx context.Context, name string) (err error) {
 		return err
 	}
 	if m.waitUp(ctx, name, time.Minute) {
-		if v.Performance {
+		if len(cpus) > 0 {
 			if err := m.pin(ctx, name, cpus, host); err != nil {
 				slog.Warn("VM runs without its own CPU cores", "vm", name, "err", err)
 			}

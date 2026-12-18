@@ -70,6 +70,8 @@ var allowed = map[string]bool{
 	"ping":        true,
 	// VM snapshots and clones: cp --reflink of the VM's files.
 	"cp": true,
+	// VM disks in qcow2 format: create and grow (file names are checked).
+	"qemu-img": true,
 	// NFS shares: re-read /etc/exports.d.
 	"exportfs": true,
 	// Network import: the old NAS's share list (password in a 0600 file).

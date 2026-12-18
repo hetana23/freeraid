@@ -259,6 +259,7 @@ func run() error {
 			return vms.Paths{Domains: filepath.Join(d, "domains"), ISOs: filepath.Join(d, "isos")}, err
 		})
 		vmsMgr.Chown = shares.ChownNobodyUsers
+		vmsMgr.SharesRoot = b.PoolMount() // shares as folders in a VM (virtiofs)
 		// A disk may go to a VM (with its controller) only when the NAS has
 		// no use for it at all. When in doubt it stays.
 		vmsMgr.DiskInUse = func(name string) bool {

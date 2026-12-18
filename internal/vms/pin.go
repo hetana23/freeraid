@@ -82,7 +82,7 @@ func pick(all [][]int, taken map[int]bool, n int) (cpus, host []int, err error) 
 func (m *Manager) choose(ctx context.Context, v VM) (cpus, host []int, err error) {
 	taken := map[int]bool{}
 	for _, o := range m.all() {
-		if o.Performance && o.Name != v.Name && m.state(ctx, o.Name) != "stopped" {
+		if (o.Performance || len(o.Pin) > 0) && o.Name != v.Name && m.state(ctx, o.Name) != "stopped" {
 			b, _ := os.ReadFile(filepath.Join(m.run(o.Name), "cpus"))
 			for _, c := range parseList(string(b)) {
 				taken[c] = true

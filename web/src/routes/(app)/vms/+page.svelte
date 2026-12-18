@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Virtual machines — docs/ko/design-vms.md.
-	import { api, type ISO, type VM, type VMDevice, type VMInput, type VMSnapshot } from '#lib/api.ts';
+	import { api, type ISO, type VM, type VMInput, type VMSnapshot } from '#lib/api.ts';
 	import { useArray, useSystem, useVMs } from '#lib/live.svelte.ts';
 	import { bytes } from '#lib/format.ts';
 	import Card from '#lib/ui/Card.svelte';
@@ -10,6 +10,7 @@
 	import UsageBar from '#lib/ui/UsageBar.svelte';
 	import VMConsole from '#lib/components/VMConsole.svelte';
 	import ISOPicker from '#lib/components/ISOPicker.svelte';
+	import VMForm from '#lib/components/VMForm.svelte';
 
 	const vms = useVMs();
 	const system = useSystem();
@@ -45,14 +46,6 @@
 	$effect(() => {
 		if (real) api.networkStatus().then((s) => (lans = s.links.flatMap((l, i) => (l.bridge ? [{ id: l.bridge, label: `공유기에 직접 연결 (유선 랜 ${i + 1})` }] : []))), () => {});
 	});
-	// Real devices, loaded when asked for.
-	let devices = $state<{ pci: VMDevice[]; usb: VMDevice[]; iommu: boolean } | null>(null);
-	const showDevices = () => api.vmDevices().then((d) => (devices = d), (e) => (error = message(e)));
-	const kinds: Record<VMDevice['kind'], string> = { gpu: '그래픽카드', audio: '오디오', usb: 'USB', network: '네트워크', storage: '저장장치', other: '기타' };
-	function toggle(list: 'pci' | 'usb', d: VMDevice, on: boolean) {
-		const ids = [d.id, ...(d.group ?? [])];
-		form[list] = on ? [...new Set([...form[list], ...ids])] : form[list].filter((x) => !ids.includes(x));
-	}
 	const loadISOs = () => api.isos().then((l) => (isos = l), () => {});
 	$effect(() => {
 		if (real) loadISOs();
@@ -61,34 +54,20 @@
 	const stateLabel: Record<string, string> = { running: '실행 중', paused: '일시 정지', stopped: '꺼짐', stopping: '끄는 중' };
 	const stateStatus = (s: string) => (s === 'running' ? 'ok' : s === 'stopped' ? 'unknown' : 'warn');
 
-	const blank = (): VMInput => ({ name: '', os: 'linux', cpus: 2, memoryMB: 2048, diskGB: 32, iso: '', autostart: false, performance: false, network: '', pci: [], usb: [] });
-	let form = $state<VMInput>(blank());
-	let editing = $state('');
-	let cores = $derived(system.data?.cpuCores ?? 1);
+	let editing = $state<VM | null>(null);
 	const mem = (mb: number) => (mb < 1024 ? `${mb}MB` : `${mb / 1024}GB`);
 	let totalGB = $derived(Math.round((system.data?.memTotalBytes ?? 0) / 2 ** 30));
-	function pickOS(os: 'linux' | 'windows') {
-		form.os = os;
-		// Windows 11's minimum.
-		form.memoryMB = os === 'windows' ? 4096 : 2048;
-		form.diskGB = os === 'windows' ? 64 : 32;
-	}
-	function edit(v: VM) {
-		editing = v.name;
-		form = { name: v.name, os: v.os as 'linux' | 'windows', cpus: v.cpus ?? v.vcpus, memoryMB: v.memoryMB ?? 2048, diskGB: v.diskGB ?? 32, iso: v.iso ?? '', autostart: !!v.autostart, performance: !!v.performance, network: v.network ?? '', pci: v.pci ?? [], usb: v.usb ?? [] };
-		if (form.pci.length + form.usb.length) showDevices();
-	}
-	function reset() {
-		editing = '';
-		form = blank();
-	}
-	async function save() {
-		const v = { ...form, name: form.name.trim() };
+	async function save(v: VMInput, start: boolean) {
 		const ok = editing
 			? await run('save', () => api.updateVM(v), `${v.name} 을(를) 저장했습니다`)
-			: await run('save', () => api.createVM(v), `${v.name} 을(를) 만들었습니다 — "시작"을 누르고 "화면"에서 설치하세요`);
-		if (ok) reset();
+			: await run('save', () => api.createVM(v), start ? `${v.name} 을(를) 만들었습니다` : `${v.name} 을(를) 만들었습니다 — "시작"을 누르고 "화면"에서 설치하세요`);
+		if (ok) {
+			editing = null;
+			if (start) await run(v.name, () => api.startVM(v.name), `${v.name} 을(를) 만들고 시작했습니다 — "화면"에서 설치하세요`);
+		}
+		return ok;
 	}
+
 
 	// Upload with progress (fetch cannot report it).
 	let upload = $state<{ name: string; pct: number; xhr: XMLHttpRequest } | null>(null);
@@ -106,7 +85,6 @@
 			upload = null;
 			if (xhr.status >= 200 && xhr.status < 300) {
 				notice = `${f.name} 을(를) 올렸습니다`;
-				form.iso ||= f.name;
 			} else if (xhr.status) {
 				let msg = '';
 				try {
@@ -125,7 +103,6 @@
 		picking = false;
 		error = '';
 		notice = `${name} 을(를) 목록에 추가했습니다 (복사하지 않음)`;
-		form.iso ||= name;
 		loadISOs();
 	}
 
@@ -175,7 +152,7 @@
 			<DataTable caption="가상 머신" columns={[{ label: '상태' }, { label: '이름' }, { label: '종류' }, { label: 'CPU', numeric: true }, { label: '메모리', numeric: true }, { label: '작업', hideLabel: true }]} rows={vms.data ?? []} key={(v) => v.name}>
 				{#snippet row(v)}
 					<td><StatusBadge status={stateStatus(v.state)} label={stateLabel[v.state] ?? v.state} /></td>
-					<td><strong>{v.name}</strong>{#if v.error}<div class="caption error">{v.error}</div>{/if}</td>
+					<td><strong>{v.name}</strong>{#if v.description}<div class="caption muted">{v.description}</div>{/if}{#if v.error}<div class="caption error">{v.error}</div>{/if}</td>
 					<td>{v.os === 'windows' ? 'Windows' : v.os === 'linux' ? 'Linux' : v.os}</td>
 					<td class="num">{v.vcpus}</td>
 					<td class="num">{v.memoryMB ? mem(v.memoryMB) : bytes(v.memBytes)}</td>
@@ -183,7 +160,7 @@
 						{#if real}
 							{#if v.state === 'stopped'}
 								<Button variant="primary" disabled={!writable || !!busy} title={!writable ? disabledTitle : undefined} onclick={() => run(v.name, () => api.startVM(v.name), `${v.name} 을(를) 시작했습니다`)}>{busy === v.name ? '시작하는 중…' : '시작'}</Button>
-								<Button disabled={!writable || !!busy} onclick={() => edit(v)}>편집</Button>
+								<Button disabled={!writable || !!busy} onclick={() => ((editing = v), document.getElementById('vm-form')?.scrollIntoView({ behavior: 'smooth' }))}>편집</Button>
 								<Button disabled={!writable || !!busy} title="지금 상태를 저장해 두고 나중에 되돌립니다" onclick={() => openSnaps(v.name)}>스냅샷</Button>
 								<Button disabled={!writable || !!busy} title="같은 디스크와 설정으로 새 VM 을 만듭니다" onclick={() => clone(v.name)}>{busy === 'clone' ? '복사 중…' : '복사'}</Button>
 								<Button variant="danger" disabled={!writable || !!busy} onclick={() => ((deleting = v.name), (withDisk = false))}>지우기…</Button>
@@ -234,67 +211,11 @@
 	</div>
 
 	{#if real}
-		<Card title={editing ? `편집: ${editing}` : '새 가상 머신'}>
-			<form class="form" onsubmit={(e) => { e.preventDefault(); save(); }}>
-				{#if !editing}
-					<div class="seg">
-						<button type="button" class:on={form.os === 'linux'} aria-pressed={form.os === 'linux'} onclick={() => pickOS('linux')}>Linux</button>
-						<button type="button" class:on={form.os === 'windows'} aria-pressed={form.os === 'windows'} onclick={() => pickOS('windows')}>Windows</button>
-					</div>
-					<label><span class="caption muted">이름 (영문 소문자·숫자·-)</span><input bind:value={form.name} placeholder={form.os === 'windows' ? 'win11' : 'ubuntu'} maxlength="31" disabled={!writable} /></label>
-				{/if}
-				<div class="fields">
-					<label><span class="caption muted">CPU (최대 {cores})</span><input type="number" min="1" max={cores} bind:value={form.cpus} disabled={!writable} /></label>
-					<label>
-						<span class="caption muted">메모리 (최대 {totalGB}GB)</span>
-						<select bind:value={form.memoryMB} disabled={!writable}>
-							{#each [...new Set([512, 1024, 2048, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, form.memoryMB])].sort((a, b) => a - b) as m (m)}<option value={m}>{mem(m)}</option>{/each}
-						</select>
-					</label>
-					<label><span class="caption muted">디스크 (GB)</span><input type="number" min="1" bind:value={form.diskGB} disabled={!writable} /></label>
-				</div>
-				<label>
-					<span class="caption muted">설치 ISO</span>
-					<select bind:value={form.iso} disabled={!writable}>
-						<option value="">없음</option>
-						{#each isos as i (i.name)}<option value={i.name}>{i.name}{i.missing ? ' (파일 없음)' : ''}</option>{/each}
-					</select>
-				</label>
-				<label>
-					<span class="caption muted">네트워크</span>
-					<select bind:value={form.network} disabled={!writable}>
-						<option value="">NAS 뒤에 두기 (다른 PC 에서 VM 으로 접속 안 됨)</option>
-						{#each lans as l (l.id)}<option value={l.id}>{l.label}</option>{/each}
-						{#if form.network && !lans.some((l) => l.id === form.network)}<option value={form.network}>꺼진 랜 연결 ({form.network})</option>{/if}
-					</select>
-					{#if !lans.length}<span class="caption muted">VM 이 공유기에서 직접 IP 를 받게 하려면 <a href="/system#network">설정 › 네트워크</a>에서 켜세요.</span>{/if}
-				</label>
-				{#if devices}
-					<fieldset>
-						<legend class="caption muted">실제 장치 연결 — 고른 장치는 VM 만 쓸 수 있습니다</legend>
-						{#if !devices.iommu}<p class="caption warn">그래픽카드 같은 PCI 장치를 연결하려면 BIOS 설정에서 IOMMU(Intel VT-d 또는 AMD-Vi)를 켜세요.</p>{/if}
-						{#each [['usb', devices.usb], ['pci', devices.pci.filter((d) => d.group || !d.blocked || devices!.iommu)]] as [list, all] (list)}
-							{#each all as VMDevice[] as d (d.id)}
-								{@const taken = d.usedBy && d.usedBy !== editing ? `VM ${d.usedBy} 가 사용` : ''}
-								<label class="check caption">
-									<input type="checkbox" checked={form[list as 'pci' | 'usb'].includes(d.id)} disabled={!writable || !!d.blocked || !!taken} onchange={(e) => toggle(list as 'pci' | 'usb', d, e.currentTarget.checked)} />
-									<span>{kinds[d.kind]} · {d.name}{#if d.blocked || taken}<span class="muted">{` — ${d.blocked || taken}`}</span>{:else if d.group?.length}<span class="muted">{` — 묶인 장치 ${d.group.length}개와 함께`}</span>{/if}</span>
-								</label>
-							{/each}
-						{/each}
-					</fieldset>
-				{:else}
-					<button type="button" class="link caption" onclick={showDevices}>그래픽카드·USB 장치 연결</button>
-				{/if}
-				<label class="check caption"><input type="checkbox" bind:checked={form.performance} disabled={!writable} /> 성능 모드 — CPU 코어를 이 VM 전용으로 쓰고 메모리를 고정합니다 (게임·작업용)</label>
-				<label class="check caption"><input type="checkbox" bind:checked={form.autostart} disabled={!writable} /> 서버가 켜질 때 자동 시작</label>
-				<p class="caption muted">디스크는 쓰는 만큼만 공간을 차지합니다.</p>
-				<div class="actions">
-					{#if editing}<Button onclick={reset}>취소</Button>{/if}
-					<Button variant="primary" type="submit" disabled={!writable || !!busy || !form.name.trim()} title={!writable ? disabledTitle : undefined}>{editing ? '저장' : '만들기'}</Button>
-				</div>
-			</form>
-		</Card>
+		<div class="wide" id="vm-form">
+			<Card title={editing ? `편집: ${editing.name}` : '새 가상 머신'}>
+				<VMForm {editing} {isos} {lans} {writable} {totalGB} busy={!!busy} onsave={save} oncancel={() => (editing = null)} onerror={(m) => (error = m)} />
+			</Card>
+		</div>
 
 		<Card title="설치 ISO">
 			<div class="form">
@@ -382,54 +303,11 @@
 		gap: var(--sp-3);
 	}
 
-	fieldset {
-		display: grid;
-		gap: var(--sp-2);
-		border: 1px solid var(--border);
-		border-radius: var(--r-control);
-		padding: var(--sp-2) var(--sp-3);
-		min-width: 0;
-	}
 
-	.link {
-		justify-self: start;
-		background: none;
-		border: 0;
-		padding: 0;
-		color: var(--accent-start);
-		cursor: pointer;
-		text-decoration: underline;
-	}
 
-	.fields {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
-		gap: var(--sp-3);
-		align-items: end;
-	}
 
-	.seg {
-		display: inline-flex;
-		justify-self: start;
-		border: 1px solid var(--border);
-		border-radius: var(--r-control);
-		overflow: hidden;
-	}
 
-	.seg button {
-		background: none;
-		border: 0;
-		padding: var(--sp-1) var(--sp-4);
-		color: var(--text-muted);
-		cursor: pointer;
-		font: inherit;
-	}
 
-	.seg button.on {
-		background: var(--surface-2);
-		color: var(--text);
-		box-shadow: inset 0 -2px 0 var(--accent-start);
-	}
 
 	.check {
 		display: flex;

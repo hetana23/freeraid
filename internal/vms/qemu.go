@@ -30,14 +30,14 @@ const (
 const ovmf = "/usr/share/OVMF/"
 
 // firmware gives a VM its own UEFI variables on first start. Windows gets
-// Secure Boot with Microsoft's keys.
+// (with Secure Boot) Microsoft's keys.
 func (m *Manager) firmware(v VM, dir string) error {
 	dst := filepath.Join(dir, "vars.fd")
-	if _, err := os.Stat(dst); err == nil {
+	if _, err := os.Stat(dst); err == nil || !v.uefi() {
 		return nil
 	}
 	src := ovmf + "OVMF_VARS_4M.fd"
-	if v.OS == "windows" {
+	if v.secureBoot() {
 		src = ovmf + "OVMF_VARS_4M.ms.fd"
 	}
 	b, err := os.ReadFile(src)
@@ -57,12 +57,22 @@ func tap(name string) string {
 	return fmt.Sprintf("vm%08x", h.Sum32())
 }
 
-// network makes sure the bridge exists and adds the VM's port to it.
+// network adds a port on its bridge for every network card of the VM.
 func (m *Manager) network(ctx context.Context, v VM) error {
+	for i, n := range v.nics() {
+		if err := m.port(ctx, n.Network, tapOf(v.Name, i)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// port makes sure the bridge exists and adds port t to it.
+func (m *Manager) port(ctx context.Context, network, t string) error {
 	const dir = "/run/systemd/network"
 	bridge := Bridge
-	if v.Network != "" {
-		bridge = v.Network
+	if network != "" {
+		bridge = network
 		if _, err := os.Stat("/sys/class/net/" + bridge); err != nil {
 			return refuse("VM 이 쓰던 랜 연결이 꺼져 있습니다 — 설정 › 네트워크에서 켜거나 VM 의 네트워크를 바꾸세요")
 		}
@@ -84,7 +94,6 @@ func (m *Manager) network(ctx context.Context, v VM) error {
 		}
 		waitFor("/sys/class/net/" + Bridge)
 	}
-	t := tap(v.Name)
 	if _, err := os.Stat("/sys/class/net/" + t); err != nil {
 		if r, err := m.Run(ctx, "ip", "tuntap", "add", "dev", t, "mode", "tap", "user", "nobody"); err != nil || r.ExitCode != 0 {
 			return fmt.Errorf("VM network port: %v %s", err, r.Output)
@@ -100,12 +109,29 @@ func (m *Manager) network(ctx context.Context, v VM) error {
 // (checked), so no option value can smuggle in another option.
 func (m *Manager) args(v VM, p Paths) []string {
 	dir, rd := filepath.Join(p.Domains, v.Name), m.run(v.Name)
-	cpu, code, rtc := "host", "OVMF_CODE_4M.fd", "base=utc"
-	machine := "q35,accel=kvm,vmport=off"
-	if v.OS == "windows" {
+	pc := v.i440fx()
+	machine := "q35"
+	if pc {
+		machine = "pc"
+	}
+	machine += ",accel=kvm,vmport=off"
+	if v.secureBoot() {
+		machine += ",smm=on"
+	}
+	if len(v.Shares) > 0 { // virtiofs needs memory QEMU can share
+		machine += ",memory-backend=mem0"
+	}
+	cpu := "host"
+	if v.CPUMode == "emulated" {
+		cpu = "qemu64"
+	}
+	if v.hyperV() {
 		// Hyper-V hints: Windows idles and keeps time much better with them.
-		cpu = "host,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_vpindex,hv_runtime,hv_synic,hv_stimer,hv_time,hv_frequencies"
-		code, rtc, machine = "OVMF_CODE_4M.secboot.fd", "base=localtime", machine+",smm=on"
+		cpu += ",hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_vpindex,hv_runtime,hv_synic,hv_stimer,hv_time,hv_frequencies"
+	}
+	rtc := "base=utc"
+	if v.windows() {
+		rtc = "base=localtime"
 	}
 	a := []string{
 		"-name", v.Name, "-nodefaults", "-no-user-config",
@@ -113,51 +139,147 @@ func (m *Manager) args(v VM, p Paths) []string {
 		"-machine", machine, "-cpu", cpu,
 		"-smp", fmt.Sprintf("%d,sockets=1,cores=%d,threads=1", v.CPUs, v.CPUs),
 		"-m", strconv.Itoa(v.MemoryMB), "-rtc", rtc,
-		"-drive", "if=pflash,unit=0,format=raw,readonly=on,file=" + ovmf + code,
-		"-drive", "if=pflash,unit=1,format=raw,file=" + filepath.Join(dir, "vars.fd"),
-		// Direct I/O in its own thread; deleted space goes back to the SSD.
-		"-object", "iothread,id=io0",
-		"-blockdev", "driver=raw,node-name=disk0,discard=unmap,detect-zeroes=unmap,cache.direct=on,file.driver=file,file.aio=native,file.filename=" + filepath.Join(dir, "disk.raw"),
-		"-device", "qemu-xhci", "-device", "usb-tablet",
-		"-vnc", "unix:" + filepath.Join(rd, "vnc.sock"),
-		"-qmp", "unix:" + filepath.Join(rd, "qmp.sock") + ",server=on,wait=off",
 	}
-	if v.Performance { // memory ready at start and never swapped
+	if len(v.Shares) > 0 {
+		a = append(a, "-object", fmt.Sprintf("memory-backend-memfd,id=mem0,size=%dM,share=on", v.MemoryMB))
+	}
+	if v.uefi() {
+		code := "OVMF_CODE_4M.fd"
+		if v.secureBoot() {
+			code = "OVMF_CODE_4M.secboot.fd"
+			a = append(a, "-global", "driver=cfi.pflash01,property=secure,value=on")
+		}
+		a = append(a,
+			"-drive", "if=pflash,unit=0,format=raw,readonly=on,file="+ovmf+code,
+			"-drive", "if=pflash,unit=1,format=raw,file="+filepath.Join(dir, "vars.fd"))
+	} // else SeaBIOS, QEMU's own
+	// Disk I/O in its own thread.
+	a = append(a, "-object", "iothread,id=io0")
+	switch v.USBController {
+	case "ehci": // USB 2.0 with USB 1.1 companions, as on Intel boards
+		a = append(a, "-device", "ich9-usb-ehci1,id=usb,addr=0x1d.7",
+			"-device", "ich9-usb-uhci1,masterbus=usb.0,firstport=0,addr=0x1d.0,multifunction=on",
+			"-device", "ich9-usb-uhci2,masterbus=usb.0,firstport=2,addr=0x1d.1",
+			"-device", "ich9-usb-uhci3,masterbus=usb.0,firstport=4,addr=0x1d.2")
+	case "nec":
+		a = append(a, "-device", "nec-usb-xhci,id=usb")
+	default:
+		a = append(a, "-device", "qemu-xhci,id=usb")
+	}
+	a = append(a, "-device", "usb-tablet,bus=usb.0",
+		"-vnc", "unix:"+filepath.Join(rd, "vnc.sock"),
+		"-qmp", "unix:"+filepath.Join(rd, "qmp.sock")+",server=on,wait=off")
+	if v.Performance || len(v.Pin) > 0 { // memory ready at start and never swapped
 		a = append(a, "-overcommit", "mem-lock=on")
 	}
-	if v.OS == "windows" {
-		a = append(a, "-global", "driver=cfi.pflash01,property=secure,value=on",
-			"-chardev", "socket,id=tpm,path="+filepath.Join(rd, "tpm.sock"), "-tpmdev", "emulator,id=tpm0,chardev=tpm", "-device", "tpm-crb,tpmdev=tpm0",
-			"-device", "VGA")
-	} else {
-		a = append(a, "-device", "virtio-vga", "-device", "virtio-rng-pci")
+	if v.tpm() {
+		tpm := "tpm-crb"
+		if pc {
+			tpm = "tpm-tis"
+		}
+		a = append(a, "-chardev", "socket,id=tpm,path="+filepath.Join(rd, "tpm.sock"), "-tpmdev", "emulator,id=tpm0,chardev=tpm", "-device", tpm+",tpmdev=tpm0")
 	}
-	// q35's SATA controller has six ports (ide.0-5) of one device each:
-	// QEMU does not pick a free one by itself.
+	if dev := videos[v.video()]; dev != "" {
+		a = append(a, "-device", dev)
+	}
+	if !v.windows() {
+		a = append(a, "-device", "virtio-rng-pci")
+	}
+	switch v.Sound {
+	case "ich9":
+		a = append(a, "-audiodev", "none,id=snd0", "-device", "ich9-intel-hda", "-device", "hda-duplex,audiodev=snd0")
+	case "ac97":
+		a = append(a, "-audiodev", "none,id=snd0", "-device", "AC97,audiodev=snd0")
+	}
+
+	// q35's SATA controller has six ports (ide.0-5) of one device each,
+	// i440fx two IDE channels of two: QEMU does not pick a free one.
 	port := 0
-	sata := func() string { port++; return fmt.Sprintf("ide.%d", port-1) }
-	nic := "e1000e"
-	if v.Virtio {
-		nic = "virtio-net-pci"
-		a = append(a, "-device", "virtio-blk-pci,drive=disk0,iothread=io0,bootindex=1")
-	} else {
-		a = append(a, "-device", "ide-hd,drive=disk0,bus="+sata()+",bootindex=1")
+	sata := func() string {
+		port++
+		if pc {
+			return fmt.Sprintf("bus=ide.%d,unit=%d", (port-1)/2, (port-1)%2)
+		}
+		return fmt.Sprintf("bus=ide.%d", port-1)
 	}
-	net := "tap,id=net0,script=no,downscript=no,ifname=" + tap(v.Name)
-	if v.Virtio {
-		net += ",vhost=on"
+	scsi := false
+	usbStick := 0
+	attach := func(node, bus string, boot int) {
+		bi := ""
+		if boot > 0 {
+			bi = fmt.Sprintf(",bootindex=%d", boot)
+		}
+		switch bus {
+		case "virtio":
+			a = append(a, "-device", "virtio-blk-pci,drive="+node+",iothread=io0"+bi)
+		case "scsi":
+			if !scsi {
+				scsi = true
+				a = append(a, "-device", "virtio-scsi-pci,id=scsi0,iothread=io0")
+			}
+			a = append(a, "-device", "scsi-hd,bus=scsi0.0,drive="+node+bi)
+		case "usb":
+			usbStick++
+			a = append(a, "-device", "usb-storage,bus=usb.0,drive="+node+bi)
+		default:
+			a = append(a, "-device", "ide-hd,drive="+node+","+sata()+bi)
+		}
 	}
-	a = append(a, "-netdev", net, "-device", nic+",netdev=net0,mac="+v.MAC)
+	// Deleted space goes back to the SSD; direct I/O.
+	image := func(node, path string, whole bool) string {
+		format := "raw"
+		if strings.HasSuffix(path, ".qcow2") {
+			format = "qcow2"
+		}
+		file := "file.driver=file"
+		if whole {
+			file = "file.driver=host_device"
+		}
+		return "driver=" + format + ",node-name=" + node + ",discard=unmap,detect-zeroes=unmap,cache.direct=on," + file + ",file.aio=native,file.filename=" + path
+	}
+	diskBoot, cdBoot := 1, 2
+	if v.BootFrom == "cd" && v.ISO != "" {
+		diskBoot, cdBoot = 2, 1
+	}
+	a = append(a, "-blockdev", image("disk0", filepath.Join(dir, v.primary()), false))
+	attach("disk0", v.diskBus(), diskBoot)
+	for i, d := range v.Disks {
+		node := fmt.Sprintf("disk%d", i+1)
+		path := filepath.Join(dir, d.File)
+		if d.Device != "" {
+			path = filepath.Join(m.Dev, "disk/by-id", d.Device)
+		}
+		a = append(a, "-blockdev", image(node, path, d.Device != ""))
+		attach(node, d.Bus, 0)
+	}
+
+	for i, n := range v.nics() {
+		net := fmt.Sprintf("tap,id=net%d,script=no,downscript=no,ifname=%s", i, tapOf(v.Name, i))
+		if n.Model == "virtio" {
+			net += ",vhost=on"
+		}
+		a = append(a, "-netdev", net, "-device", fmt.Sprintf("%s,netdev=net%d,mac=%s", nicKinds[n.Model], i, n.MAC))
+	}
 	a = append(a, deviceArgs(v)...)
-	cd := func(i int, path string) {
-		a = append(a, "-drive", fmt.Sprintf("if=none,id=cd%d,media=cdrom,readonly=on,format=raw,file=%s", i, path),
-			"-device", fmt.Sprintf("ide-cd,drive=cd%d,bus=%s,bootindex=%d", i, sata(), i+2))
+	// CDs after the disk: an installed system starts, an empty disk is
+	// skipped (unless asked to start from the CD).
+	for i, path := range v.cds(p.ISOs) {
+		boot := 0
+		if i == 0 && v.ISO != "" {
+			boot = cdBoot
+		} else {
+			boot = cdBoot + 1 + i
+		}
+		a = append(a, "-drive", fmt.Sprintf("if=none,id=cd%d,media=cdrom,readonly=on,format=raw,file=%s", i, path))
+		if v.ISOBus == "usb" {
+			a = append(a, "-device", fmt.Sprintf("usb-bot,id=ucd%d,bus=usb.0", i), "-device", fmt.Sprintf("scsi-cd,bus=ucd%d.0,drive=cd%d,bootindex=%d", i, i, boot))
+		} else {
+			a = append(a, "-device", fmt.Sprintf("ide-cd,drive=cd%d,%s,bootindex=%d", i, sata(), boot))
+		}
 	}
-	if v.ISO != "" { // after the disk: an installed system starts, an empty disk is skipped
-		cd(0, filepath.Join(p.ISOs, v.ISO))
-	}
-	if drv := virtioISO(p.ISOs); v.OS == "windows" && v.Virtio && drv != "" && !strings.Contains(drv, ",") {
-		cd(1, drv)
+	for i := range v.Shares {
+		a = append(a, "-chardev", fmt.Sprintf("socket,id=fs%d,path=%s", i, filepath.Join(rd, fmt.Sprintf("fs%d.sock", i))),
+			"-device", fmt.Sprintf("vhost-user-fs-pci,chardev=fs%d,tag=%s", i, v.Shares[i]))
 	}
 	return a
 }

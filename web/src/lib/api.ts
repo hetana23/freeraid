@@ -426,6 +426,52 @@ export interface VMInput {
 	network: string; // a port's bridge, or "" for the VMs' own network
 	pci: string[];
 	usb: string[];
+	// Details: empty / absent = the default for the OS.
+	description?: string;
+	template?: string;
+	cpuMode?: '' | 'host' | 'emulated';
+	pin?: number[]; // host threads chosen by hand, one per vCPU
+	machine?: '' | 'q35' | 'i440fx';
+	firmware?: '' | 'uefi' | 'bios';
+	secureBoot?: boolean | null;
+	tpm?: boolean | null;
+	hyperv?: boolean | null;
+	usbController?: '' | 'xhci' | 'ehci' | 'nec';
+	video?: '' | 'virtio' | 'vga' | 'vmware' | 'cirrus' | 'none';
+	sound?: '' | 'ich9' | 'ac97' | 'none';
+	diskBus?: '' | VMBus;
+	diskFormat?: '' | 'raw' | 'qcow2';
+	disks?: VMDisk[];
+	isoBus?: '' | 'sata' | 'usb';
+	driverISO?: string; // '' newest virtio-win (Windows), 'none', or a file
+	bootFrom?: '' | 'disk' | 'cd';
+	netModel?: '' | VMNetModel;
+	mac?: string;
+	nics?: VMNic[];
+	shares?: string[];
+}
+export type VMBus = 'virtio' | 'scsi' | 'sata' | 'usb';
+export type VMNetModel = 'virtio' | 'virtio-net' | 'e1000e' | 'e1000' | 'rtl8139' | 'vmxnet3';
+// A disk beyond the first: an image (file set by the server) or a whole disk.
+export interface VMDisk {
+	file?: string;
+	sizeGB?: number;
+	bus?: VMBus;
+	format?: 'raw' | 'qcow2';
+	device?: string; // /dev/disk/by-id name
+}
+export interface VMNic {
+	network: string;
+	model: VMNetModel;
+	mac: string; // '' = new
+}
+// What the VM form can offer on this PC.
+export interface VMOptions {
+	cores: number[][];
+	pinned: number[];
+	shares: string[];
+	disks: { id: string; dev: string; sizeGB: number; blocked?: string; usedBy?: string }[];
+	virtiofs: boolean;
 }
 
 // Something real that can be given to a VM.
@@ -805,6 +851,8 @@ export const api = {
 	netShares: (host: string, user: string, password: string) => post<{ shares: string[]; login: string }>('/net-import/shares', { host, user, password }),
 	cloneVM: (name: string, to: string) => post(`/vms/${encodeURIComponent(name)}/clone`, { name: to }),
 	stopVM: (name: string, force: boolean) => post(`/vms/${encodeURIComponent(name)}/stop${force ? '?force=1' : ''}`),
+	vmOptions: () => get<VMOptions>('/vm-options'),
+	vmCommand: (name: string) => get<{ args: string[] }>(`/vms/${encodeURIComponent(name)}/command`),
 	vmDevices: () => get<{ pci: VMDevice[]; usb: VMDevice[]; iommu: boolean }>('/vm-devices'),
 	openAppPorts: (container: string, ports: string[]) => post('/app-ports', { container, ports }),
 	isos: () => get<ISO[]>('/isos'),

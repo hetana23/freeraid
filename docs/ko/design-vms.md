@@ -125,6 +125,35 @@ Unraid 는 7.1 에서 CPU 고정을 오히려 선택 사항으로 돌렸고, hug
 - **고급:** XML 직접 편집 (libvirt 검증 통과해야 저장)
 - **성능 점검:** IOMMU 켜짐, hugepages 예약, 코어 격리 상태, 호스트 예약분 — 빠진 항목 안내
 
+### VM 만들기 세부 설정 (2026-12-18)
+
+사용자 요청: "VM 초기세팅을 세세하게, Unraid 와 비교해 어느 쪽인지 구별할 수 없게". Unraid 의 VM 만들기 화면에 있는 항목을 모두 갖추고, 기본값은 운영체제에 맞게 채운다. 비워 두면 예전과 같은 기본값이라 이전 VM 정의는 그대로 돈다 (`internal/vms/hw.go`).
+
+| Unraid 항목 | OpenRAID |
+|---|---|
+| 템플릿 (Windows 11/10, Ubuntu, Debian …) | Windows 11·10·Server, Ubuntu, Debian, Fedora, 기타 Linux, 기타 OS(BIOS) — 고르면 아래 값이 채워짐 |
+| 이름, 설명, 자동 시작, 만든 뒤 시작 | 같음 |
+| CPU 모드 (host passthrough / emulated) | 같음 (`qemu64`) |
+| 논리 CPU 를 하나씩 고르기 (코어 지도) | 같음 — 물리 코어·스레드 지도에서 체크, 다른 VM 이 쓰는 스레드 표시. 고르면 그 스레드에 고정 |
+| 메모리 | 한 값 (Unraid 의 초기/최대 메모리 balloon 은 없음) |
+| 머신 (Q35 / i440fx) | 같음 (i440FX 는 PCI 장치를 포트 없이 연결, TPM 은 TIS) |
+| BIOS (OVMF / OVMF TPM / SeaBIOS) | UEFI(OVMF) / BIOS(SeaBIOS), 보안 부팅·TPM 은 각각 켬/끔 |
+| Hyper-V | 켬/끔 (Windows 기본 켬) |
+| USB 컨트롤러 (2.0 EHCI / 3.0 nec / 3.0 qemu XHCI) | 같음 |
+| 설치 ISO, VirtIO 드라이버 ISO, CD 버스 | 같음 (드라이버 ISO: 자동/없음/파일, CD: SATA/USB), 부팅 순서 (디스크 먼저/CD 먼저) |
+| 첫 vDisk: 크기, 형식(raw/qcow2), 버스(VirtIO/SCSI/SATA/USB), 위치 | 같음. 위치는 domains 고정 (어레이 금지, §2) |
+| vDisk 추가, 실제 디스크 연결 | 8개까지. "PC 의 디스크 통째로": NAS 가 쓰지 않는 디스크만, 한 VM 에만 (udev 규칙으로 kvm 그룹) |
+| 공유 폴더 (9p / virtiofs) | virtiofs (virtiofsd 를 nobody:users 로, 공유마다 하나) |
+| 그래픽: VNC + 비디오 드라이버, GPU 패스스루 | 웹 콘솔 + VirtIO/표준 VGA/VMware/Cirrus/없음. QXL 은 SPICE 모듈이 이미지에 없어 뺌. GPU 는 실제 장치 연결 |
+| 사운드 카드 | ICH9 HD Audio / AC97 (소리는 웹 콘솔로 안 나옴 — 실제 소리는 GPU·USB 오디오) |
+| 네트워크: 브리지, MAC, 모델, 카드 추가 | 4개까지, 모델 VirtIO/VirtIO(vhost 없이)/e1000e/e1000/RTL8139/vmxnet3, MAC 직접 입력 |
+| USB·기타 PCI 장치 | 같음 (이전부터) |
+| XML 보기 | "QEMU 명령줄 보기" (읽기 전용) |
+
+스냅샷·복사는 추가 디스크까지 포함한다 (스냅샷에 그때의 정의 `vm.yaml` 을 같이 저장해 되돌릴 때 디스크 목록·크기를 되돌림). 복사본은 모든 카드의 MAC 을 새로 만들고, 통째로 연결한 디스크와 코어 지정은 뺀다.
+
+확인: 하드웨어 조합 6가지를 이 PC 의 실제 QEMU 로 켜 봄 (`OPENRAID_QEMU_SMOKE`, KVM 없이 TCG). 테스트 VM 안의 VM 시험은 `scripts/vm/e2e-vms-detail.sh`.
+
 ## 7. 구현 순서
 
 1. ~~패키지, VM 정의·목록·시작·정지, 만들기 화면, ISO 올리기, 웹 콘솔, NAT 네트워크~~ 완료 (VM 시험)
