@@ -395,6 +395,9 @@ func (m *Manager) HostDisks() []HostDisk {
 			continue
 		}
 		dev, err := filepath.EvalSymlinks(l)
+		if b := filepath.Base(dev); strings.HasPrefix(b, "dm-") || strings.HasPrefix(b, "md") || strings.HasPrefix(b, "loop") {
+			continue // made by the NAS from real disks (encryption, RAID): not a disk of its own
+		}
 		if err != nil || seen[dev] {
 			continue
 		}

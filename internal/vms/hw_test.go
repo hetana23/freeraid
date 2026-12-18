@@ -137,7 +137,7 @@ func TestWholeDisk(t *testing.T) {
 	e := newEnv(t)
 	e.m.Dev = t.TempDir()
 	os.MkdirAll(filepath.Join(e.m.Dev, "disk/by-id"), 0o755)
-	for id, dev := range map[string]string{"ata-FREE_1": "sdb", "ata-ARRAY_1": "sda", "wwn-0x1": "sdb"} {
+	for id, dev := range map[string]string{"ata-FREE_1": "sdb", "ata-ARRAY_1": "sda", "wwn-0x1": "sdb", "dm-name-openraid-disk1": "dm-0"} {
 		os.WriteFile(filepath.Join(e.m.Dev, dev), nil, 0o644)
 		os.Symlink("../../"+dev, filepath.Join(e.m.Dev, "disk/by-id", id))
 	}
