@@ -1,10 +1,12 @@
 <script lang="ts">
-	// The VM's screen in the browser (noVNC, loaded only when opened).
+	// The VM's screen in the browser (noVNC, loaded only when opened): a
+	// dialog over the VM page, or a page of its own (/console?vm=…) for a
+	// separate window or tab.
 	import Button from '#lib/ui/Button.svelte';
 
-	let { name, windows = false, onclose }: { name: string; windows?: boolean; onclose: () => void } = $props();
+	let { name, windows = false, standalone = false, onclose = () => {} }: { name: string; windows?: boolean; standalone?: boolean; onclose?: () => void } = $props();
 	let screen: HTMLDivElement;
-	let dialog: HTMLDialogElement;
+	let dialog: HTMLElement;
 	let status = $state('연결하는 중…');
 	type Client = { disconnect(): void; sendCtrlAltDel(): void; focus(): void };
 	let rfb = $state.raw<Client | null>(null);
@@ -12,7 +14,7 @@
 	$effect(() => {
 		let gone = false;
 		let c: Client | null = null;
-		dialog.showModal();
+		if (!standalone) (dialog as HTMLDialogElement).showModal();
 		import('@novnc/novnc/lib/rfb.js').then(
 			(mod) => {
 				if (gone) return;
@@ -32,15 +34,35 @@
 			c?.disconnect();
 		};
 	});
+
+	const url = $derived(`/console?vm=${encodeURIComponent(name)}`);
+	// Opens the screen in its own window and closes this one: one viewer
+	// at a time keeps the keyboard and mouse in one place.
+	function popOut() {
+		window.open(url, `vm-${name}`, 'popup,width=1280,height=860');
+		(dialog as HTMLDialogElement).close();
+	}
+	function newTab() {
+		window.open(url, '_blank');
+		(dialog as HTMLDialogElement).close();
+	}
+	const fullscreen = () => screen.requestFullscreen?.().then(() => rfb?.focus(), () => {});
 </script>
 
-<dialog bind:this={dialog} {onclose} oncancel={(e) => e.preventDefault()} aria-label={`${name} 화면`}>
+<svelte:head>{#if standalone}<title>{name} 화면 · OpenRAID</title>{/if}</svelte:head>
+
+<svelte:element this={standalone ? 'main' : 'dialog'} bind:this={dialog} class="box" class:standalone {onclose} oncancel={(e: Event) => e.preventDefault()} aria-label={`${name} 화면`}>
 	<header>
 		<strong>{name}</strong>
 		<span class="muted" role="status">{status}</span>
 		<span class="grow"></span>
 		<Button disabled={!rfb || !!status} onclick={() => rfb?.sendCtrlAltDel()}>Ctrl+Alt+Del</Button>
-		<Button onclick={() => dialog.close()}>닫기</Button>
+		<Button disabled={!rfb || !!status} onclick={fullscreen}>전체 화면</Button>
+		{#if !standalone}
+			<Button onclick={popOut}>새 창</Button>
+			<Button onclick={newTab}>새 탭</Button>
+			<Button onclick={() => (dialog as HTMLDialogElement).close()}>닫기</Button>
+		{/if}
 	</header>
 	{#if windows}
 		<details class="hint">
@@ -54,10 +76,10 @@
 		</details>
 	{/if}
 	<div class="screen" bind:this={screen}></div>
-</dialog>
+</svelte:element>
 
 <style>
-	dialog {
+	.box {
 		width: min(96vw, 80rem);
 		height: 92vh;
 		padding: 0;
@@ -67,7 +89,16 @@
 		color: var(--text);
 	}
 
-	dialog[open] {
+	.standalone {
+		width: 100vw;
+		height: 100vh;
+		border: 0;
+		border-radius: 0;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.box:global([open]) {
 		display: flex;
 		flex-direction: column;
 	}
