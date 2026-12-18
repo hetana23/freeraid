@@ -107,6 +107,7 @@
 	}
 
 	let console_ = $state('');
+	const consoleWin = $derived((vms.data ?? []).find((v) => v.name === console_)?.os === 'windows');
 	let deleting = $state('');
 	let withDisk = $state(false);
 
@@ -144,7 +145,7 @@
 	<p class="caption warn intro">SSD 풀이 없어 VM 디스크가 disk1(HDD)에 놓입니다 — 느리고, 디스크가 쉬지 못합니다. 디스크 화면에서 SSD 풀을 만드는 것을 권장합니다.</p>
 {/if}
 
-{#if console_}<VMConsole name={console_} onclose={() => (console_ = '')} />{/if}
+{#if console_}<VMConsole name={console_} windows={consoleWin} onclose={() => (console_ = '')} />{/if}
 
 <div class="grid">
 	<div class="wide">

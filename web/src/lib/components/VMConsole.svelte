@@ -2,7 +2,7 @@
 	// The VM's screen in the browser (noVNC, loaded only when opened).
 	import Button from '#lib/ui/Button.svelte';
 
-	let { name, onclose }: { name: string; onclose: () => void } = $props();
+	let { name, windows = false, onclose }: { name: string; windows?: boolean; onclose: () => void } = $props();
 	let screen: HTMLDivElement;
 	let dialog: HTMLDialogElement;
 	let status = $state('연결하는 중…');
@@ -42,6 +42,17 @@
 		<Button disabled={!rfb || !!status} onclick={() => rfb?.sendCtrlAltDel()}>Ctrl+Alt+Del</Button>
 		<Button onclick={() => dialog.close()}>닫기</Button>
 	</header>
+	{#if windows}
+		<details class="hint">
+			<summary>Windows 설치 중 "설치할 드라이브"가 비어 있으면</summary>
+			<ol>
+				<li>"드라이버 로드" → "찾아보기"를 누릅니다.</li>
+				<li>virtio-win CD → <code>viostor</code> → <code>w11</code> (Windows 10 은 <code>w10</code>) → <code>amd64</code> 를 고르고 "확인".</li>
+				<li>"Red Hat VirtIO SCSI controller"를 고르고 "다음" — 디스크가 나타납니다.</li>
+				<li>설치가 끝나면 Windows 안에서 virtio-win CD 의 <code>virtio-win-guest-tools.exe</code> 를 실행해 네트워크·나머지 드라이버를 한 번에 설치하세요.</li>
+			</ol>
+		</details>
+	{/if}
 	<div class="screen" bind:this={screen}></div>
 </dialog>
 
@@ -67,6 +78,16 @@
 		align-items: center;
 		gap: var(--sp-2);
 		padding: var(--sp-2) var(--sp-3);
+	}
+
+	.hint {
+		padding: 0 var(--sp-3) var(--sp-2);
+		font-size: 0.875rem;
+	}
+
+	.hint ol {
+		margin: var(--sp-1) 0 0;
+		padding-left: 1.25rem;
 	}
 
 	.grow {
