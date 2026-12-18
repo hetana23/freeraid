@@ -167,3 +167,14 @@ func TestWholeDisk(t *testing.T) {
 		t.Errorf("used by: %+v", l[1])
 	}
 }
+
+func TestShareNames(t *testing.T) {
+	e := newEnv(t)
+	e.m.SharesRoot = t.TempDir()
+	for _, d := range []string{"data", "@appstore", "#recycle", ".hidden", "a,b"} {
+		os.Mkdir(filepath.Join(e.m.SharesRoot, d), 0o755)
+	}
+	if got := e.m.ShareNames(); !slices.Equal(got, []string{"data"}) {
+		t.Errorf("shares: %v", got)
+	}
+}

@@ -108,6 +108,16 @@
 	const freeDisks = $derived((opts?.disks ?? []).filter((d) => !d.blocked && (!d.usedBy || d.usedBy === editing?.name)));
 
 	let command = $state<string[] | null>(null);
+	// One option per line, its value next to it.
+	function cmdLines(args: string[]) {
+		const q = (a: string) => (/[\s"']/.test(a) ? JSON.stringify(a) : a);
+		const lines: string[] = [q(args[0])];
+		for (let i = 1; i < args.length; i++) {
+			if (args[i].startsWith('-') && i + 1 < args.length && !args[i + 1].startsWith('-')) lines.push(`${args[i]} ${q(args[++i])}`);
+			else lines.push(q(args[i]));
+		}
+		return lines.join(' \\\n  ');
+	}
 	async function showCommand() {
 		try {
 			command = (await api.vmCommand(editing!.name)).args;
@@ -118,7 +128,10 @@
 
 	async function submit() {
 		const v: VMInput = { ...form, name: form.name.trim(), description: form.description?.trim(), pin: byHand ? form.pin : [] };
-		if (await onsave(v, !editing && startAfter)) form = initial();
+		if (await onsave(v, !editing && startAfter)) {
+			form = initial();
+			byHand = false;
+		}
 	}
 </script>
 
@@ -434,7 +447,7 @@
 		<fieldset class="span">
 			<legend>고급</legend>
 			{#if command}
-				<pre class="cmd">{command.map((a) => (/[\s"']/.test(a) ? JSON.stringify(a) : a)).join(' \\\n  ')}</pre>
+				<pre class="cmd">{cmdLines(command)}</pre>
 				<button type="button" class="link" onclick={() => (command = null)}>닫기</button>
 			{:else}
 				<button type="button" class="link" onclick={showCommand}>QEMU 명령줄 보기 (저장된 설정 기준)</button>

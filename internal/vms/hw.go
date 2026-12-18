@@ -358,7 +358,8 @@ func (m *Manager) ShareNames() []string {
 	}
 	es, _ := os.ReadDir(m.SharesRoot)
 	for _, e := range es {
-		if e.IsDir() && shareRE.MatchString(e.Name()) {
+		// Synology's own folders (@eaDir, @appstore, #recycle …) are not shares.
+		if e.IsDir() && shareRE.MatchString(e.Name()) && !strings.HasPrefix(e.Name(), "@") && !strings.HasPrefix(e.Name(), "#") {
 			out = append(out, e.Name())
 		}
 	}
